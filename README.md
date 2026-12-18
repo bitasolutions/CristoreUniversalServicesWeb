@@ -1,5 +1,7 @@
 # Cristore Services Management
 
+Repository: [bitasolutions/CristoreUniversalServicesWeb](https://github.com/bitasolutions/CristoreUniversalServicesWeb).
+
 A modernization workspace for the existing UniversalServices WinForms application. Port its working code and existing SQL Server 2014 schema part by part into .NET 10 API/Worker hosts and an Angular/Tailwind frontend. Use Dapper. The desktop repository remains read-only; this is not a wholesale business implementation/schema replacement.
 
 Current prototype Development configuration connects to the previously added `app` schema inside local database **universal**; its legacy `dbo` data remains unchanged. The connection is saved in `src/CristoreServicesManagement.Api/appsettings.Development.json`. This prototype is not a completed canonical business-module port or a database-per-tenant implementation. Preserve existing objects and tests; no destructive cleanup.
@@ -22,6 +24,7 @@ Current owner rules: no added/run automated tests; owner manual acceptance after
 - [Modernization plan](Modernization-plan.md)
 
 Database backups, raw exports and local secrets are intentionally ignored by Git. Treat the local evidence directory as confidential; it contains original module/job definitions and reconciliation aggregates. The generated development administrator password is in `secrets/dev-admin-password.txt`; no default password is shipped.
+
 
 
 

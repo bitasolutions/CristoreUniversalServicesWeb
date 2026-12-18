@@ -73,12 +73,12 @@ Next session: read the owner M01.1 manual results, fix that part if needed and u
 
 
 
-## Repository and latest owner request
+## Repository and next owner action
 
-Owner supplied https://github.com/bitasolutions/CristoreUniversalServicesWeb.git and requested repository setup, then the next part. The remote was empty on inspection. This workspace now has a local main branch and origin remote; initial publication is being prepared. SQL migration bytes are preserved through .gitattributes, and local secrets/evidence/build output remain ignored.
+Repository: https://github.com/bitasolutions/CristoreUniversalServicesWeb.git
+Branch: main, tracking origin/main.
+Initial source/documentation commit: e999c48 — pushed successfully.
 
-The owner asked how to perform M01.1 manual checks; no pass/acceptance was reported. A copy-and-run owner guide is in docs/modules/M01.1-quick-start.md. Setup/migration/route commands remain unexecuted by the agent. M01.2 stays pending that acceptance; do not treat repository setup as module acceptance.
+The owner explicitly approved the reviewed 112-file payload after automatic publication review requested confirmation. Source, migrations, agent rules, UI references and legacy analysis/validation documents were published. Password files, raw database evidence/exports/backups, private keys, dependencies and generated build output remain excluded. SQL migration bytes are preserved through .gitattributes.
 
-Repository publication checkpoint: local origin/main initialization and staging are prepared. Automatic approval review rejected the combined commit/push because the 112-file source/documentation snapshot (including legacy discovery/modernization docs) needs explicit payload/destination approval. No commit/push was performed. Private evidence, password files, backups and generated output are excluded. Reviewable staged payload is in ignored .tools/publish-manifest.txt. Owner approval is pending; do not retry publication indirectly or infer M01.1 manual acceptance from repository work.
-
-Owner subsequently explicitly approved publishing the reviewed 112-file source/documentation payload to https://github.com/bitasolutions/CristoreUniversalServicesWeb.git, with private evidence/secrets/backups/generated files excluded. Initial commit/push is now authorized; record the actual publication result after Git completes. M01.1 manual testing remains pending and separate from publication approval.
+The owner asked how to manually check M01.1; no manual pass/acceptance has been reported. Follow docs/modules/M01.1-quick-start.md for exact SSMS/PowerShell setup using a dedicated master registry and the existing universal/test database routing targets. The agent has not executed those setup/migration/routing commands. M01.2 remains pending owner acceptance; repository publication is not module acceptance.
