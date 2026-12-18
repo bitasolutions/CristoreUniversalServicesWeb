@@ -1,0 +1,5 @@
+# Preserve SQL bytes: applied migration journals hash the original file contents.
+*.sql -text
+
+*.png binary
+*.ico binary

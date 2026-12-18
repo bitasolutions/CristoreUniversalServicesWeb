@@ -1,0 +1,30 @@
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+test('login → estate → customer → audited opening → logout', async ({ page }) => {
+  const suffix = Date.now().toString();
+  await page.goto('/');
+  await page.getByLabel('Username', { exact: true }).fill('dev-admin');
+  await page.getByLabel('Password', { exact: true }).fill(readFileSync('../secrets/dev-admin-password.txt', 'utf8').trim());
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await page.getByLabel('Estate code', { exact: true }).fill('E2E-' + suffix);
+  await page.getByLabel('Estate name', { exact: true }).fill('Browser estate ' + suffix);
+  await page.getByLabel('Default service charge').fill('150');
+  await page.getByRole('button', { name: 'Create estate', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Estate created.');
+  await page.getByRole('button', { name: 'Customers', exact: true }).click();
+  await page.getByLabel('Estate', { exact: true }).selectOption({ label: 'Browser estate ' + suffix + ' (E2E-' + suffix + ')' });
+  await page.getByLabel('Customer name', { exact: true }).fill('Browser customer ' + suffix);
+  await page.getByLabel('Contact (original text)').fill('Synthetic contact');
+  await page.getByLabel('Opening amount', { exact: true }).fill('125.50');
+  await page.getByRole('button', { name: 'Register customer', exact: true }).click();
+  const opening = page.getByRole('region', { name: 'Audited opening balance' });
+  await expect(opening).toContainText('KES 125.50');
+  await expect(opening).toContainText('Synthetic test fixture');
+  await expect(opening).toContainText('dev-admin');
+  await expect(opening).toContainText('Audit reference');
+  await page.screenshot({ path: 'test-results/milestone.png', fullPage: true });
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+});

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>dotnet-CristoreServicesManagement.Worker-ded10d87-b7b4-4441-8954-51201b3b102b</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CristoreServicesManagement.Application\CristoreServicesManagement.Application.csproj" />
+    <ProjectReference Include="..\CristoreServicesManagement.Domain\CristoreServicesManagement.Domain.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,7 @@
+{
+  "ConnectionStrings": {
+    "Master": "",
+    "TenantOne": "",
+    "TenantTwo": ""
+  }
+}
