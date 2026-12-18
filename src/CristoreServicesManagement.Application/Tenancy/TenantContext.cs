@@ -8,6 +8,7 @@ public sealed record TenantRegistration(Guid Id, string Code, string Name, strin
 
 public interface ITenantRegistry
 {
+    Task<IReadOnlyList<TenantRegistration>> ListActiveAsync(CancellationToken ct);
     Task<TenantRegistration?> FindByCodeAsync(string code, CancellationToken ct);
     Task<TenantRegistration?> FindByIdAsync(Guid id, CancellationToken ct);
 }

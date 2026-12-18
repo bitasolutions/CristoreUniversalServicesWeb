@@ -1,5 +1,8 @@
 # Module: <name and bounded part>
 
+> Updated owner workflow (18 December 2026): internal backend tests are authorized on isolated databases. Continue verified backend foundation parts; stop for the owner at the UI handoff. Older manual-only gates below are historical where they conflict. See PROGRESS.md and docs/modules/M01.2-backend-plan.md.
+
+
 Status: source trace / planned / in progress / ready for owner manual testing / corrections / owner accepted.
 
 ## Source and scope

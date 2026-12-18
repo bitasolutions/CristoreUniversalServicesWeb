@@ -8,12 +8,13 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
+using CristoreServicesManagement.Infrastructure.SqlServer.Tenancy;
 
 namespace CristoreServicesManagement.Tests;
 
 public sealed class SqlFactAttribute : FactAttribute
 {
-    public SqlFactAttribute() { if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CRISTORE_TEST_CONNECTION"))) Skip = "Set CRISTORE_TEST_CONNECTION to the isolated migrated SQL Server database."; }
+    public SqlFactAttribute() { if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CRISTORE_INTERNAL_SQL_ADMIN"))) Skip = "Set CRISTORE_INTERNAL_SQL_ADMIN to create fresh isolated internal databases."; }
 }
 
 public class SqlFlowTests
@@ -61,8 +62,8 @@ public class SqlFlowTests
     public async Task FiveBadPasswordsLockTheAccount()
     {
         await using var host = new TestHost(); await host.Seed(); using var client = host.Client(); await TestHost.Csrf(client);
-        for (var i = 0; i < 5; i++) Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(host.Username, "bad"))).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(host.Username, host.Password))).StatusCode);
+        for (var i = 0; i < 5; i++) Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(host.Username, "bad", "tenant-a"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(host.Username, host.Password, "tenant-a"))).StatusCode);
         await using var db = host.Database();
         Assert.Equal(5, await db.QuerySingleAsync<int>("SELECT FailedAttempts FROM app.Users WHERE Id=@id", new { id = host.UserId }));
     }
@@ -70,7 +71,7 @@ public class SqlFlowTests
     public async Task CustomerAndOpeningRollBackWhenAuditInsertFails()
     {
         await using var host = new TestHost(); await host.Seed();
-        var store = new SqlApplicationStore(host.Connection, TimeProvider.System);
+        var store = await host.Store();
         var estate = await store.CreateEstate(new(Guid.NewGuid().ToString("N")[..20], "Rollback estate", 1), new(host.UserId, "setup"), default);
         var name = Guid.NewGuid().ToString();
         await Assert.ThrowsAsync<SqlException>(() => store.CreateCustomer(new(estate.Id, name, "test", DateTime.Today, 0, DateTime.Today, "KES", "Rollback fixture"), new(host.UserId, new string('x', 101)), default));
@@ -81,7 +82,7 @@ public class SqlFlowTests
     public async Task ConcurrentRegistrationsGetUniqueAccountsAndAllOpeningSignsPersist()
     {
         await using var host = new TestHost(); await host.Seed();
-        var store = new SqlApplicationStore(host.Connection, TimeProvider.System);
+        var store = await host.Store();
         var actor = new Actor(host.UserId, "concurrency-test");
         var estate = await store.CreateEstate(new(Guid.NewGuid().ToString("N")[..20], "Concurrency estate", 10), actor, default);
         var customers = await Task.WhenAll(new[] { -10m, 0m, 100m }.Select(amount => store.CreateCustomer(new(estate.Id, "Synthetic fixture", "test", DateTime.Today, amount, DateTime.Today, "KES", "Sign fixture"), actor, default)));
@@ -95,15 +96,31 @@ public class SqlFlowTests
 
 internal sealed class TestHost : WebApplicationFactory<Program>
 {
-    public string Connection { get; } = Environment.GetEnvironmentVariable("CRISTORE_TEST_CONNECTION")!;
+    private static readonly Lazy<Task<IsolatedTenantDatabases>> Fixtures = new(async () =>
+    {
+        var databases = new IsolatedTenantDatabases(); await databases.InitializeAsync(); return databases;
+    });
+    private readonly IsolatedTenantDatabases databases = Fixtures.Value.GetAwaiter().GetResult();
+    public string Connection => databases.TenantA;
     public string Username { get; } = "test-" + Guid.NewGuid().ToString("N");
     public string Password { get; } = Guid.NewGuid() + "!synthetic";
     public long UserId { get; private set; }
-    protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseSetting("ConnectionStrings:Application", Connection).UseEnvironment("Testing");
+    protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Testing")
+        .UseSetting("ConnectionStrings:Master", databases.Master)
+        .UseSetting("ConnectionStrings:TenantOne", databases.TenantA)
+        .UseSetting("ConnectionStrings:TenantTwo", databases.TenantB)
+        .UseSetting("ConnectionStrings:Application", "");
     public SqlConnection Database()
     {
-        if (!new SqlConnectionStringBuilder(Connection).InitialCatalog.Equals("CristoreServicesManagement_Test", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Isolated test database required.");
+        if (!new SqlConnectionStringBuilder(Connection).InitialCatalog.StartsWith("CristoreServicesManagement_Internal_", StringComparison.Ordinal)) throw new InvalidOperationException("Fresh isolated internal database required.");
         return new(Connection);
+    }
+    public async Task<SqlApplicationStore> Store()
+    {
+        var settings = new TenantConnectionSettings(name => name switch { "Master" => databases.Master, "TenantOne" => databases.TenantA, "TenantTwo" => databases.TenantB, _ => null });
+        var registry = new SqlTenantRegistry(settings); var accessor = new TenantContextAccessor();
+        await new TenantContextResolver(registry, accessor).ResolveByCodeAsync("tenant-a", default);
+        return new(new SqlTenantConnectionFactory(registry, accessor, settings), TimeProvider.System);
     }
     public HttpClient Client() => CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
     public async Task Seed()
@@ -117,7 +134,7 @@ internal sealed class TestHost : WebApplicationFactory<Program>
     public async Task Login(HttpClient client)
     {
         await Csrf(client);
-        var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(Username, Password));
+        var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(Username, Password, "tenant-a"));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         await Csrf(client);
     }

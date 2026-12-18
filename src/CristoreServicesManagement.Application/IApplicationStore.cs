@@ -8,12 +8,14 @@ public static class Permissions
 }
 
 public sealed record Actor(long Id, string CorrelationId);
-public sealed record UserRecord(long Id, string Username, string PasswordHash, bool Enabled, int FailedAttempts, DateTime? LockedUntilUtc, string SecurityStamp);
+public sealed record UserRecord(long Id, string Username, string PasswordHash, bool Enabled, int FailedAttempts, DateTime? LockedUntilUtc, string SecurityStamp, string RoleName = "user", bool MustChangePassword = false, bool IsProtectedAdministrator = false);
 public interface IApplicationStore
 {
     Task<UserRecord?> FindUser(string username, CancellationToken ct);
     Task<SessionView?> GetSession(long userId, string securityStamp, CancellationToken ct);
     Task<bool> RecordLogin(UserRecord user, bool success, string correlationId, CancellationToken ct);
+    Task<bool> ChangeOwnPassword(UserRecord user, string newHash, string newStamp, Actor actor, CancellationToken ct);
+    Task<IReadOnlyList<AccountView>> VisibleUsers(long actorId, CancellationToken ct);
     Task AuditLogout(Actor actor, CancellationToken ct);
     Task<IReadOnlyList<EstateView>> Estates(CancellationToken ct);
     Task<EstateView> CreateEstate(EstateInput input, Actor actor, CancellationToken ct);

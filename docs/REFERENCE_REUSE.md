@@ -63,3 +63,7 @@ Before adopting a component, inspect its dependencies, services, styles, inputs/
 ## Persisted owner visual references
 
 The supplied table and navigation images were copied unchanged into `docs/ui-reference/table.png` and `docs/ui-reference/navigation.png`. The supplied inline confirmation image is described in UI_RULES.md; no local path was supplied for that third image. The source images' sample text and identities are illustrative, not application data.
+
+## Development migrator source adaptation
+
+Inspected src/SalonSpa.Infrastructure/Persistence/DatabaseMigrationRunner.cs and src/SalonSpa.Api/Extensions/MigrationApplicationBuilderExtensions.cs. Adapted master-first/active-tenant startup application into Infrastructure.SqlServer/Migrations and Api/Tenancy/DevelopmentMigrationExtensions.cs. Retained this project's SQL Server 2014 database-per-tenant factory, checksummed journals, locks and transactional checkpoints; embedded SQL preserves bytes. Did not copy schema/provider substitution, database-server creation, platform tenant bootstrap, account seeds or super-admin logic. Enabled automatically only for Development under the owner's newer instruction. Details: modules/development-migrator.md.

@@ -1,29 +1,40 @@
-import { Component, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { DatePipe, DecimalPipe } from '@angular/common';
-import { Api, Customer, Detail, Estate, Session } from './api';
+import { Component, effect, inject, signal } from '@angular/core';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
+import { AuthService } from './core/auth.service';
+import { LoginComponent } from './features/login/login.component';
+import { DialogHostComponent } from './shared/dialog-host.component';
+import { DialogService } from './shared/dialog.service';
+import { PasswordDialogComponent } from './features/login/password-dialog.component';
+import { IconComponent } from './shared/icon.component';
 
-const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
-@Component({ selector: 'app-root', imports: [FormsModule, DatePipe, DecimalPipe], templateUrl: './app.html', styleUrl: './app.css' })
+@Component({ selector: 'app-root', imports: [RouterLink, RouterOutlet, LoginComponent, DialogHostComponent, IconComponent, PasswordDialogComponent], templateUrl: './app.html', styleUrl: './app.css' })
 export class App {
-  private api = inject(Api);
-  session = signal<Session | null>(null); ready = signal(false); busy = signal(false); error = signal(''); notice = signal('');
-  page = signal<'estates' | 'customers'>('estates'); estates = signal<Estate[]>([]); customers = signal<Customer[]>([]); detail = signal<Detail | null>(null);
-  username = ''; password = '';
-  estate = { code: '', name: '', defaultCharge: 0 };
-  customer = this.emptyCustomer();
-  constructor() { void this.restore(); }
-  private emptyCustomer() { return { estateId: 0, name: '', contact: '', billingStartDate: today(), openingAmount: 0, openingDate: today(), currency: 'KES', openingReason: 'Synthetic test opening' }; }
-  can(permission: string) { return this.session()?.permissions.includes(permission) ?? false; }
-  private async run(action: () => Promise<void>) { this.busy.set(true); this.error.set(''); this.notice.set(''); try { await action(); } catch (e) { this.error.set(e instanceof Error ? e.message : 'Request failed.'); } finally { this.busy.set(false); } }
-  private async restore() { try { this.session.set(await this.api.request<Session>('/auth/me')); await this.api.refreshCsrf(); await this.load(); } catch { this.session.set(null); } finally { this.ready.set(true); } }
-  async login() { await this.run(async () => { await this.api.refreshCsrf(); this.session.set(await this.api.request<Session>('/auth/login', { username: this.username, password: this.password })); this.password = ''; await this.api.refreshCsrf(); await this.load(); }); }
-  async logout() { await this.run(async () => { await this.api.request('/auth/logout', {}); this.session.set(null); this.estates.set([]); this.customers.set([]); this.detail.set(null); await this.api.refreshCsrf(); }); }
-  async load() {
-    if (this.can('estates.read')) this.estates.set(await this.api.request<Estate[]>('/estates'));
-    if (this.can('customers.read')) this.customers.set(await this.api.request<Customer[]>('/customers'));
+  readonly auth = inject(AuthService);
+  readonly dialogs = inject(DialogService);
+  readonly signingOut = signal(false);
+  readonly changingPassword = signal(false);
+  private readonly router = inject(Router);
+  constructor() {
+    effect(() => {
+      if (!this.auth.session()) this.dialogs.reset();
+      else void this.router.navigateByUrl('/', { onSameUrlNavigation: 'reload' });
+    });
+    void this.auth.restore();
   }
-  async saveEstate() { await this.run(async () => { await this.api.request('/estates', this.estate); this.estate = { code: '', name: '', defaultCharge: 0 }; await this.load(); this.notice.set('Estate created.'); }); }
-  async saveCustomer() { await this.run(async () => { const saved = await this.api.request<Customer>('/customers', this.customer); this.customer = this.emptyCustomer(); await this.load(); if (this.can('opening-balances.read')) this.detail.set(await this.api.request<Detail>('/customers/' + saved.id)); this.notice.set('Customer and audited test opening saved.'); }); }
-  async view(customer: Customer) { await this.run(async () => this.detail.set(await this.api.request<Detail>('/customers/' + customer.id))); }
+  showAccess(): void {
+    const session = this.auth.session(); if (!session) return;
+    this.dialogs.showMessage('My account', `Company: ${session.tenant.name}\nCompany code: ${session.tenant.code}\nUsername: ${session.username}\nRole: ${session.role === 'admin' ? 'Admin' : 'User'}`);
+  }
+  closeAccountMenu(menu: HTMLDetailsElement): void {
+    menu.open = false;
+    menu.querySelector('summary')?.focus();
+  }
+  async signOut(): Promise<void> {
+    if (this.signingOut() || this.auth.busy()) return;
+    this.signingOut.set(true);
+    try {
+      if (!await this.dialogs.confirm('Sign out', 'Sign out of this company workspace?', 'Sign out', 'Cancel')) return;
+      if (!await this.auth.logout()) this.dialogs.showMessage('Could not sign out', this.auth.error());
+    } finally { this.signingOut.set(false); }
+  }
 }

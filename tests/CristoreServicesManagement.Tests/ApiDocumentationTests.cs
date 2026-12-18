@@ -56,5 +56,5 @@ public class ApiDocumentationTests
 
 internal sealed class DocumentationHost(string environment) : WebApplicationFactory<Program>
 {
-    protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment(environment).UseSetting("ConnectionStrings:Application", "");
+    protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment(environment).UseSetting("ConnectionStrings:Application", "").UseSetting("DevelopmentMigrations:Enabled", "false");
 }

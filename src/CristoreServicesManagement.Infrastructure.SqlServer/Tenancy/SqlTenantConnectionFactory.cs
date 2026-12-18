@@ -32,7 +32,7 @@ public sealed class SqlTenantConnectionFactory(ITenantRegistry registry, ITenant
         {
             await connection.DisposeAsync();
             if (ex is SqlException or InvalidOperationException)
-                throw new TenantRoutingException(TenantRoutingFailure.TenantUnavailable);
+                throw new TenantRoutingException(TenantRoutingFailure.DatabaseUnavailable);
             throw;
         }
     }

@@ -1,10 +1,13 @@
 # Module sequence and acceptance gates
 
+> Updated owner workflow (18 December 2026): internal backend tests are authorized on isolated databases. Continue verified backend foundation parts; stop for the owner at the UI handoff. Older manual-only gates below are historical where they conflict. See PROGRESS.md and docs/modules/M01.2-backend-plan.md.
+
+
 Current owner model: port the existing WinForms application and schema, one module/part at a time. This sequence is a recommendation, not authorization to implement every phase in one turn. The owner chooses the active part and manually accepts it before the next begins.
 
 ## Current checkpoint
 
-M01.1 routing infrastructure is implemented and compiled, with pending master migration and owner manual setup/testing in modules/M01.1-routing-handoff.md. It is not enabled for current HTTP authentication; M01.2 tenant-bound login/session integration and M01.3 Admin authorization wait for acceptance. The source map is in modules/M01-tenant-auth-permissions.md. Existing business modules remain prototypes; no new implementation part has owner manual acceptance recorded. See PROGRESS.md.
+M01.1 routing and M01.2/M01.3 tenant-bound login/Admin backend are implemented and internally verified; see PROGRESS.md for measured results. Tenant role migration remains pending for deployed databases. M02.1 tenant-code login/session integration, shared shell and dialogs are now implemented and compiled; owner manual testing is the current gate (modules/M02.1-ui-handoff.md). Canonical legacy business modules remain later parts. The owner resumes manual testing at this UI boundary.
 
 | Part | Scope | Completion gate |
 |---|---|---|
@@ -25,8 +28,8 @@ For every part: source trace → small port plan → implement/reuse → build/t
 - Registry/resolver/factory infrastructure exists, but catalog setup and owner manual routing checks are pending. Current HTTP authentication/business endpoints still use a single configured connection until M01.2 safely binds tenant sessions.
 - Current permission policies require permission claims; a trusted Admin role bypass has not yet been implemented.
 - Current customer/estate/opening persistence uses the earlier parallel app prototype tables. Each actual module needs explicit mapping back to the existing desktop implementation/schema.
-- Current UI is a prototype with inline forms/large page layout; top menu/module hub, shared non-dismissible modal forms and all-screen internal scrolling are not complete.
-- Existing automated tests are historical and must be preserved but not extended/run under the new manual-testing rule.
+- M02.1 now supplies the login/top menu/module hub and shared dialog/viewport foundation; owner manual acceptance is pending. Business lists and modal forms await their individual ports. The old prototype is retained without an active route.
+- Focused backend tests are now authorized and use fresh isolated internal databases. Browser/UI testing and owner acceptance are separate.
 - Existing app schema additions in universal remain present. Do not drop them or treat them as automatic canonical replacements. No financial migration/posting or external dispatch is authorized by this sequence.
 
 

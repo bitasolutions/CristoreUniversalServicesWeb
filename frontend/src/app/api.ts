@@ -1,17 +1,61 @@
-import { Injectable } from '@angular/core';
-export interface Session { id: number; username: string; permissions: string[] }
+import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
+import { inject, Injectable, InjectionToken } from '@angular/core';
+import { firstValueFrom, Subject } from 'rxjs';
+
+export interface TenantSession { id: string; code: string; name: string }
+export interface Session { id: number; username: string; permissions: string[]; role: 'admin' | 'user'; tenant: TenantSession; mustChangePassword: boolean }
+export interface LoginRequest { tenantCode: string; username: string; password: string }
 export interface Estate { id: number; code: string; name: string; defaultCharge: number }
 export interface Customer { id: number; accountNumber: string; estateId: number; name: string; contact: string; billingStartDate: string }
 export interface Opening { amount: number; businessDate: string; currency: string; reason: string; provenance: string; actor: string; recordedUtc: string; correlationId: string }
 export interface Detail { customer: Customer; opening: Opening }
+
+export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL', { providedIn: 'root', factory: () => '/api' });
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string) { super(message); }
+}
 @Injectable({ providedIn: 'root' })
 export class Api {
+  private readonly http = inject(HttpClient);
+  private readonly base = inject(API_BASE_URL);
   private csrf = '';
-  async refreshCsrf() { const r = await fetch('/api/auth/csrf', { credentials: 'same-origin' }); if (!r.ok) throw new Error('Cannot connect to the application.'); this.csrf = (await r.json()).token; }
+  private tenantCode: string | null = null;
+  private readonly expired = new Subject<void>();
+  readonly sessionExpired = this.expired.asObservable();
+  clearCsrf(): void { this.csrf = ''; }
+  setTenantBinding(code: string | null): void { this.tenantCode = code; this.clearCsrf(); }
+  private tenantHeaders(): HttpHeaders {
+    return this.tenantCode ? new HttpHeaders({ 'X-Tenant-Code': this.tenantCode }) : new HttpHeaders();
+  }
+  async refreshCsrf(): Promise<void> {
+    this.clearCsrf();
+    try {
+      const response = await firstValueFrom(this.http.get<{ token: string }>(this.base + '/auth/csrf', { withCredentials: true, headers: this.tenantHeaders() }));
+      if (!response?.token || typeof response.token !== 'string') throw new ApiError(503, 'Cannot connect to the application. Please try again.');
+      this.csrf = response.token;
+    } catch (error) { throw this.failure(error, '/auth/csrf'); }
+  }
   async request<T>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
-    if (method !== 'GET' && !this.csrf) await this.refreshCsrf();
-    const r = await fetch('/api' + path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(method !== 'GET' ? { 'X-CSRF-TOKEN': this.csrf } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    if (!r.ok) { const error = await r.json().catch(() => ({})); throw new Error(r.status === 401 ? 'Sign in failed or your session has expired.' : r.status === 403 ? 'You do not have permission for this action.' : r.status === 429 ? 'Too many attempts. Please wait before trying again.' : error.detail || error.title || 'The request could not be completed.'); }
-    return r.status === 204 ? undefined as T : r.json();
+    const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
+    if (unsafe && !this.csrf) await this.refreshCsrf();
+    let headers = path === '/auth/login' ? new HttpHeaders() : this.tenantHeaders();
+    if (unsafe) headers = headers.set('X-CSRF-TOKEN', this.csrf);
+    try {
+      return await firstValueFrom(this.http.request<T>(method, this.base + path, { body, headers, withCredentials: true }));
+    } catch (error) { throw this.failure(error, path); }
+  }
+  private failure(error: unknown, path: string): ApiError {
+    if (error instanceof ApiError) return error;
+    const status = error instanceof HttpErrorResponse ? error.status : 0;
+    if (status === 401 && path !== '/auth/login') { this.setTenantBinding(null); this.expired.next(); }
+    const message = status === 401
+      ? path === '/auth/login' ? 'Check your company code, username and password. Your account or company may be unavailable.' : 'Your session has ended. Please sign in again.'
+      : status === 403 ? 'This action is not permitted in your current workspace. Refresh your session if your company or access has changed.'
+      : status === 409 ? 'Your workspace changed. Sign out and sign in again before continuing.'
+      : status === 429 ? 'Too many attempts. Please wait a minute before trying again.'
+      : status === 400 ? 'The request could not be accepted. Check your entries and try again.'
+      : status === 0 || status >= 500 ? 'The application is unavailable. Please try again shortly.'
+      : 'The request could not be completed. Please try again.';
+    return new ApiError(status, message);
   }
 }

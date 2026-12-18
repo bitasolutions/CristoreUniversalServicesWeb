@@ -1,0 +1,36 @@
+:host { display: block; height: 100%; min-height: 0; min-width: 0; }
+.app-frame { display: flex; height: 100%; min-height: 0; min-width: 0; flex-direction: column; overflow: hidden; }
+.topbar { position: relative; z-index: 10; display: flex; flex-shrink: 0; align-items: center; min-width: 0; height: 40px; gap: 16px; padding: 0 12px; background: #0b2236; border-bottom: 3px solid transparent; border-image: linear-gradient(90deg, #318acd, #27bf8a, #ffc040, #ef5250) 1; color: #edf6ff; font-size: 13px; }
+.brand { display: inline-flex; flex-shrink: 0; align-items: center; gap: 9px; text-decoration: none; font-weight: 600; color: #7dbbf0; }
+.brand-divider { height: 17px; width: 1px; background: #3b5265; }
+.brand-product { font-weight: 500; color: #c9e4ff; }
+.top-navigation { align-self: stretch; display: flex; min-width: 0; align-items: center; }
+.top-navigation a { display: flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 4px; text-decoration: none; color: #fff; background: #ffffff0b; }
+.tenant-context { margin-left: auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #7dbbf0; }
+.account-menu { position: relative; flex-shrink: 0; max-width: 30%; }
+.account-menu summary { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; list-style: none; }
+.account-menu summary::-webkit-details-marker { display: none; }
+.account-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.account-dropdown { position: absolute; right: 0; top: calc(100% + 9px); width: min(224px, calc(100vw - 24px)); max-height: calc(100dvh - 56px); overflow: auto; border: 1px solid #d6dfe6; border-radius: 7px; background: white; color: #17324c; box-shadow: 0 10px 30px #0b223629; padding: 6px; }
+.account-dropdown p { padding: 7px 10px; font-size: 11px; color: #64748b; border-bottom: 1px solid #edf1f4; }
+.account-dropdown button { display: block; width: 100%; border: 0; border-radius: 4px; background: white; padding: 9px 10px; text-align: left; }
+.account-dropdown button:hover { background: #eff6ff; }
+.topbar-caption { margin-left: auto; font-size: 12px; color: #b4cadc; }
+.main-content { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; overflow: hidden; }
+.route-content { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; overflow: hidden; }
+.route-content > router-outlet { display: none; }
+.workspace-notice { display: flex; flex-shrink: 0; max-height: 30%; align-items: center; gap: 12px; overflow: auto; padding: 8px 16px; background: #fff5d7; color: #855a0e; font-size: 13px; }
+.workspace-notice span { min-width: 0; overflow-wrap: anywhere; }
+.workspace-notice button { margin-left: auto; flex-shrink: 0; }
+.status-panel { display: flex; flex: 1; min-height: 0; flex-direction: column; align-items: center; gap: 16px; overflow: auto; padding: 32px 20px; text-align: center; }
+.status-panel > :first-child { margin-top: auto; }
+.status-panel > :last-child { margin-bottom: auto; }
+.status-panel h1 { font-size: 20px; font-weight: 600; }
+.status-panel p { max-width: 440px; font-size: 14px; color: #64748b; }
+.loading-dot { display: block; width: 24px; height: 24px; border: 3px solid #cbd5e1; border-top-color: #2563eb; border-radius: 50%; }
+@media (max-width: 640px) {
+  .topbar { gap: 8px; padding-inline: 8px; }
+  .brand-product, .brand-divider, .tenant-context, .topbar-caption { display: none; }
+  .account-menu { margin-left: auto; max-width: 40%; }
+  .top-navigation a { padding-inline: 8px; }
+}

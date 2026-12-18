@@ -1,4 +1,11 @@
+> Latest owner instruction: seed Admin/User roles and one protected peter administrator per tenant through migration initialization, including future tenants. Peter must change his password on first login, is visible only to himself, may change only his own password, and has a permanent Admin role. This explicit seed supersedes older no-account-seeding wording. Never reset his password on replay.
+
 # Instructions for Codex, Claude Code and other agents
+
+> Latest owner instruction: run migrations automatically when the API starts in Development and reuse/adapt the salon migrator. This explicitly authorizes Development startup schema upgrades, superseding older no-startup-DDL/pending-approval wording for that environment. Keep production and Worker startup DDL disabled, preserve numbered scripts/checksums and tenant database isolation, and never auto-promote or seed accounts.
+
+
+> Current owner instruction (18 December 2026): internal backend tests are authorized. Continue backend foundation parts after successful internal verification; the owner resumes manual testing at the UI handoff. Use isolated test databases, preserve existing business data and do not apply pending migrations to deployed databases or restart services merely for verification. This instruction supersedes older manual-only test/gate wording below; UI acceptance remains with the owner.
 
 These are the owner's current project rules. Read this file and `docs/MODERNIZATION_RULES.md` before changing this workspace. Read `PROGRESS.md` for the current checkpoint and `docs/RECOMMENDED_PHASES.md` for module order. The latest direct user instruction takes precedence; these rules supersede conflicting older plans, reference-project instructions and generic skill workflows.
 
@@ -15,9 +22,9 @@ These are the owner's current project rules. Read this file and `docs/MODERNIZAT
 
 - Work on one agreed module or bounded part at a time. Inspect the corresponding WinForms form/designer, handlers, models, services, SQL and procedures before implementing it.
 - Record what will be reused, what changes and why, schema/API changes, dependencies and the owner's manual acceptance steps. Implement only that scope.
-- **Do not add automated tests or run test suites.** The owner performs manual testing. Do not run dotnet test, npm test, Playwright, Cypress, Karma or equivalent verification suites unless the owner explicitly requests them. Preserve existing test files.
+- Internal backend tests are authorized by the owner. Add/run focused backend checks using fresh isolated databases; preserve existing tests. The owner resumes manual acceptance at the UI handoff. Browser/UI suites need separate scope.
 - Builds and compiler/type checks remain appropriate for code changes. Use separate temporary build outputs to avoid locking the running application. Documentation-only work does not need a build.
-- After the module builds, provide manual verification steps and mark it **Ready for owner manual testing**. Stop at that checkpoint. Fix reported issues in that module; do not start the next module until the owner accepts the current one.
+- Verify each bounded backend part before progressing to its next dependency. Document internal results separately from owner acceptance. Stop at the UI handoff; complete and owner-test UI/business modules before moving to the next.
 - Do not describe a module as accepted, tenant isolation as proven, or a manual check as passed without the owner's result.
 - Do not stop/restart running applications, run live data experiments, apply migrations, commit or push merely to verify work. Follow explicit owner instructions for those operations. Preparing a migration does not authorize executing it.
 
@@ -27,7 +34,7 @@ These are the owner's current project rules. Read this file and `docs/MODERNIZAT
 - **Never drop tables or columns.** Do not truncate tables or erase records/history to make a port work. When the old structure cannot support the required change, add the necessary new table/column and preserve the old one.
 - Reuse existing canonical tables rather than creating duplicate business entities. Additive tables required for permissions, tenancy or audit are permitted through migrations.
 - Preserve existing identifiers, relationships, amounts, dates and stored procedure contracts. Do not silently normalize history or change financial calculations. Explain required fixes and their impact.
-- Identify each migration as **master/control-plane** or **tenant**. Maintain an independent version/checksum journal per database. Keep scripts pending until execution is explicitly requested.
+- Identify each migration as **master/control-plane** or **tenant**. Maintain an independent version/checksum journal per database. The owner explicitly authorized automatic Development API startup migrations; other environments still require explicit deployment. Production and Worker startup DDL remain disabled.
 - Do not delete existing prototype objects as cleanup. Record a future transition instead.
 
 ## Tenancy and permissions

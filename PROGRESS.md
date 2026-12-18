@@ -1,84 +1,113 @@
+# Latest: protected tenant administrator
+
+Owner requested one protected peter administrator per tenant and seeded Admin/User roles. Implemented additive tenant migration 003_protected_administrator.sql, self-only password API, first-login access gate, hidden account listing, and mandatory Angular password modal. Existing accounts/business data preserved; no role promotion of existing accounts. Future tenant initialization uses the same migration sequence. UI manual acceptance pending.
+
+See docs/modules/protected-tenant-administrator.md for scope and manual steps.
+
+Recorded 18 December 2026:
+
+- Full backend suite on fresh isolated SQL Server 2014 databases: **57 passed, 0 failed, 0 skipped** (27 s), including the new ProtectedAdministratorTests end-to-end check (forced change, self-only change, hidden from other Admin, immutable role/flag/delete, replay keeps changed hash, tenant-b independent). Separate temporary artifacts; running API untouched.
+- Full solution build: **0 warnings, 0 errors**. Frontend `npx ngc -p tsconfig.app.json --noEmit`: success.
+- Development startup (API PID 28300, log .artifacts/dev-api/protected-admin.stdout.log) verified master 0001/0002 and tenants 001/002, and **applied 003_protected_administrator.sql to tenant-a (universal) and tenant-b (Test)**. No other accounts changed or promoted.
+- Owner UI manual testing of M02.1 and the peter password flow: **not yet performed** (owner will test later; work continues meanwhile).
+- Note: the initial peter password is shared across tenants and appears in test source; it is only usable until the mandatory first-login change. Change it in every tenant before any non-local exposure.
+
+Known issue (deferred by owner): API logs show the SQL Server connection negotiating **TLS 1.0**. Investigate SQL Server 2014 TLS 1.2 support/client settings later; no change made.
+
 # Progress — where we are and what is next
 
-Updated: 18 December 2026. Shared checkpoint for Codex and Claude Code. Read AGENTS.md, CLAUDE.md and docs/MODERNIZATION_RULES.md first. Update this file at the end of each work session and whenever the active part or owner acceptance changes.
+Updated: 18 December 2026. Shared checkpoint for Codex and Claude Code. Read AGENTS.md, CLAUDE.md and docs/MODERNIZATION_RULES.md first.
 
 ## Where we are
 
-**Current phase: M01 — tenant, authentication and permission foundation.**
-**Current part: M01.1 — tenant registry/database routing implemented; ready for owner manual setup and testing.**
-**Next action: owner manual checks in docs/modules/M01.1-routing-handoff.md. M01.2 login/session integration waits for acceptance.**
-**Owner manual acceptance: no modernized implementation part accepted yet.**
+**Current phase: M02.1 UI — tenant login and shared workspace shell implemented; ready for owner manual testing.**
+**Next: owner checks M02.1 using docs/modules/M02.1-ui-handoff.md. Fix reported issues before the next UI/business part.**
+**Owner acceptance: UI/business modules have not yet been manually accepted. Internal success is recorded separately.**
 
-The project has an earlier working web prototype, not a completed WinForms port. The owner has clarified that existing WinForms code/business schema must be reused with minimal compatible changes. The module sequence and manual acceptance gates now govern all work.
+The owner's latest instruction authorizes internal backend tests and continuing verified backend parts. The owner resumes manual testing when UI work starts. This supersedes the earlier manual-only backend stop gates. No browser/UI suite, deployed migration or process restart was authorized merely for verification.
 
 | Area | Current status | Next action |
 |---|---|---|
-| Shared agent rules and references | Recorded; owner UI images preserved | Keep current while working |
-| Desktop source comparison for login | Five corresponding login/user files are identical in UniversalServices and UniversalServices-lic | Reuse the primary source, documenting security adaptations |
-| Tenant routing infrastructure | M01.1 implemented and compiled; master migration pending; no runtime acceptance | Owner sets up catalog/two tenant bindings and checks routing using the handoff |
-| Authentication | Prototype cookie login exists; no tenant-bound session | M01.2 after M01.1 owner acceptance |
-| Admin/permissions | Prototype grants exist; role-based Admin bypass is missing | M01.3 trusted tenant role and centralized Admin-or-grant decision |
-| Shared UI shell | Prototype only; final menu/cards/modals/internal scrolling pending | M02 after the appropriate foundation is accepted |
-| Estates, customers, opening balances | Prototype app tables exist; canonical legacy ports not complete | Port separately as M03, M04 and M05 |
-| Billing/payments/external dispatch | Gated; no modernized port accepted | Only after preceding modules and business rules are accepted |
+| Source/rules | Primary WinForms plus UniversalServices-lic compared for login; selected primary files identical; read-only references preserved | Keep porting actual existing workflows and canonical tables |
+| M01.1 registry/routing | 14 focused checks passed on isolated SQL Server 2014; reproduced original CHECK failure before correction | Keep fail-closed context and verified database routing |
+| Local master | Read-only inspection found corrected Code_v2 CHECK enabled/trusted and tenant-a/universal, tenant-b/Test registered | Owner deployment/checksum state remains separate from metadata inspection |
+| M01.2 login/session | Candidate tenantCode required; cookie binds tenant ID/code/version; active registration/user/stamp checked every request; no HTTP Application fallback | Final backend regression, then typed frontend integration |
+| M01.3 Admin/grants | Trusted tenant role; Admin needs zero grants; role migration now applied in both local tenants | Existing universal account can be tested; Test has no web accounts |
+| M02.1 UI | Reactive tenant login, typed session/API, top menu/module hub, shared dialogs and bounded viewport implemented | Ready for owner manual checks; list/business forms remain later parts |
+| M03–M05 business ports | Existing app estate/customer/opening prototypes preserved, not canonical WinForms ports | Trace and port estates, then customers, then opening balances separately |
+| Billing/payments/jobs | Not activated; Worker heartbeat only | Wait for accepted modules and understood financial/reconciliation rules |
 
-## Completed in the current session
+## This session
 
-- Implemented tenant registry/resolver/context/connection-factory infrastructure, adapting the inspected salon patterns while removing default database fallback.
-- Context is request-scoped and cannot switch tenants. Each new connection rechecks active registration/binding version and verifies the actual SQL server/database identity.
-- Prepared master 0001_tenant_registry.sql: catalog, registry-change audit, reader role and constraints; no tenant/business changes or seeds. Added explicit migrate-master and read-only tenant-route operator commands.
-- Registered services in API dependency injection without enabling header-selected routing for current cookies or changing login/business behavior. No frontend changes.
-- Compiled the solution into the separate temporary UniversalServicesV3-m01-1-build folder: succeeded with 0 warnings and 0 errors. No automated tests were added/run and no test files changed.
-- No migrations/routing commands/live SQL were executed. No databases were provisioned, no services stopped/restarted, and no reference repository was changed.
-- Manual setup, precise commands and pending acceptance cases are in docs/modules/M01.1-routing-handoff.md.
+- Updated shared rules to permit focused internal backend verification and progression to the UI handoff.
+- Added isolated SQL fixtures and routing/authentication/authorization checks; existing useful regression checks now use fresh internal databases rather than the existing Test database.
+- Initial routing run: 14 passed. Tenant routing/auth run: 19 passed.
+- First complete backend run: 46 passed, 1 failed because the new runtime-role assertion expected object error 229 for a column denial (actual 230). Corrected the assertion; denial itself worked.
+- Final complete backend suite: **48 passed, 0 failed, 0 skipped**, against actual local SQL Server 2014 (12.0.2000.8), 25 seconds test duration. Full solution build: **0 warnings, 0 errors**. Both used separate temporary artifacts.
+- Internal fixtures use only newly created CristoreServicesManagement_Internal_<random> databases with synthetic rows and are retained for inspection. No deployed business data, reference repositories, running apps, financial records or jobs were changed.
+- Applied baseline migration files remain unchanged. No commit/push or app restart performed.
+- Retained fixture sets (each has Master/A/B): 93eb2877b037, 1409548ffeab, 19e04c833d3a, 8d8bcbeaea7b, 3aff10b0529a, 6f97789f8fa2. These 18 newly created databases contain synthetic evidence only; no automatic destructive cleanup was performed.
+
+## Migrations and deployment
+
+| File | Scope | State |
+|---|---|---|
+| master/0001_tenant_registry.sql | Master/control-plane | Existing owner-applied foundation, preserved byte-for-byte |
+| master/0002_fix_tenant_code_validation.sql | Master/control-plane | Applied/verified and journaled by the newly authorized Development startup migrator |
+| database/universal/001_web_foundation.sql and original isolated 001 | Existing tenant prototype/security baseline | Preserved; do not rerun one foundation over the other |
+| database/universal/002_web_roles.sql | Each tenant's secure web identities | **Applied and journaled in universal and Test** by Development startup |
+
+The role migration adds RoleName default user, a strict role CHECK and role-change audit trigger. No existing account is auto-promoted and no dbo.user passwords/IDs are changed. A new migrate-file operator mode journals one upgrade against the existing selected database, avoiding replay of its different foundation. Bootstrap for an empty identity table now creates Admin with no individual grants.
+
+Development configuration uses Master/TenantOne/TenantTwo matching the owner's local registrations. HTTP no longer reads Application. Existing old cookies must reauthenticate. The new frontend sends tenantCode and expects the tenant-bound server session. The previous prototype is preserved without an active route. Development API startup now applies and verifies prerequisites automatically; Production deployment remains explicit.
+
+## M02.1 UI session
+
+- Owner requested continuation. Implemented the bounded tenant-login/shell/dialog plan in docs/modules/M02.1-ui-plan.md; handoff/manual checklist is docs/modules/M02.1-ui-handoff.md.
+- New active client: HttpClient API and centralized safe errors/CSRF, in-memory AuthService, reactive company login, server-session restoration, mirrored Admin/grants, lazy Home route, dark horizontal navigation/account dropdown and honest module cards.
+- Authenticated requests carry the server-confirmed company code so a different tenant cookie from another browser tab cannot silently redirect a stale screen's action. No browser-trusted database authority or automatic mutation retries.
+- Shared native dialog/message/confirmation controls have explicit actions, safe cancel focus, reference-counted locking and no outside dismissal. Login/module/modal content is bounded for internal scrolling.
+- Preserved the earlier inline prototype under frontend/src/app/prototype; no route exposes it. No business-module SQL/API changes or financial posting.
+- Angular compiler check passed. Final production build succeeded without warnings/errors: initial bundle 348.49 kB (estimated transfer 92.58 kB), plus lazy Home 2.61 kB; output in the temporary UniversalServicesV3-m02-1-frontend-build folder. No browser/UI suite or manual pass claimed.
+- No deployed migrations, database writes, account promotion, process restart, commit or push in this UI part. Existing pending tenant migration is still required before updated API/client testing.
 
 ## What is next
 
-**Owner manual setup/testing of M01.1**, then corrections if needed. This is the current stop point.
+1. Development startup migrations are complete locally. API is running on https://localhost:7115; frontend proxy readiness returns 200. Retry company tenant-a with its existing secure web account. No automatic account promotion.
+2. Start API/frontend deliberately and manually check M02.1 login, session/tenant/Admin, dialogs/keyboard/cancel and short/narrow/zoom scrolling using docs/modules/M02.1-ui-handoff.md.
+3. Record owner results and fix M02.1 issues. Stop here before the next part; no owner UI acceptance has been reported.
+4. After acceptance, consider M02.2 shared table/pager/form conventions and trace the canonical estate port. Later port estates → customers → audited opening balances from existing WinForms/schema, completing and owner-testing each module.
 
-1. Choose/provision the dedicated master database and two owner-controlled tenant database bindings; supply initial tenant codes and protected connection references.
-2. Apply the prepared master migration only when you explicitly choose, configure the read-only registry identity and tenant connection references, and use the read-only route command/checklist.
-3. Check known/missing/unknown/disabled tenants, target mismatch, unique database bindings, registry auditing, immutable per-operation context and checksum replay.
-4. Record owner results/issues and accept this part. Compilation is not runtime/manual acceptance; no current claim of end-to-end tenant isolation.
-5. Only after acceptance begin M01.2 tenant-bound login/session integration. Trusted Admin authorization follows as M01.3. Business-module ports remain later parts.
+## Repository and preserved history
 
-Current HTTP login and business endpoints still use their existing configured Application connection. The routing services are not wired to cookie authentication until M01.2; no header can select a tenant database through this new infrastructure. The Worker remains heartbeat only.
+Repository: https://github.com/bitasolutions/CristoreUniversalServicesWeb.git — main tracks origin/main. e999c48 and 7572dba were previously published under explicit owner approval. Current backend changes are uncommitted/unpushed. Secrets, backups, raw evidence and generated output remain ignored.
 
-## Existing baseline to preserve
+The previous detailed M01.1/manual-only checkpoint is retained in docs/modules/M01.1-progress-history.md as history. Earlier plans, prototype reports and no-tests rules are superseded where they conflict with the latest owner instruction. Never drop tables/columns, erase history, edit applied migrations, activate financial posting or change the read-only desktop/salon repositories.
 
-The workspace contains .NET 10 API/Worker projects, Dapper stores, Angular/Tailwind prototype, Swagger/health endpoints and secure cookie login. Development currently connects to universal using previously added app tables. The frontend HTTPS/proxy startup issue was corrected earlier. Those earlier checks are historical facts, not current owner acceptance.
+## Latest correction — localhost HTTPS privacy warning
 
-Earlier app tables, the local administrator and automated tests remain present. Do not remove them, edit applied migrations, copy more prototype business data into canonical legacy tables, or treat parallel app business models as approved ports. The Worker currently logs heartbeat only. The desktop repository and its existing dbo data were not replaced.
+Owner requested fixing https://localhost:4200. Diagnosis: Angular served an auto-generated untrusted Vite certificate rather than the already trusted ASP.NET localhost certificate. Configured explicit sslCert/sslKey paths and npm prestart preparation via tools/Prepare-FrontendHttps.ps1. Exported only the existing trusted certificate into ignored, access-restricted secrets/https; no trust-store additions or validation bypasses.
 
-## Non-negotiable workflow
+Restarted only the identified frontend server as required for this repair (current PID recorded in ignored .artifacts/https/frontend.pid). API/Worker/databases were untouched. Normal HTTPS validation succeeded and GET / returned 200 with CN=localhost, valid through 17 November 2027. Startup hook verification and configuration deduplication are complete; no browser/UI acceptance is implied. Existing pending tenant migration and owner M02.1 checks remain the next gate.
 
-- Modernize/port existing code and tenant schema; no wholesale rewrite. Work only in UniversalServicesV3.
-- Read-only sources: UniversalServices, UniversalServices-lic and the relevant CristoreSalonSpa frontend/backend patterns listed in docs/REFERENCE_REUSE.md.
-- No added/run automated tests. The owner performs manual verification; preserve existing tests. Build/type-check code changes using separate temporary output.
-- One bounded module/part at a time. Ready for manual testing is not Accepted; move on only after the owner's result/instruction.
-- New numbered additive migrations only. Never drop tables/columns, truncate history or edit applied scripts. Execution requires an explicit owner request.
-- One public URL, separate database per tenant. Trusted tenant Admin has full access without individual permission grants, but cannot bypass tenant/security/business boundaries.
-- Angular/Tailwind, top menu/module cards, no sidebar, modal entry/details, no outside-click dismissal, no document scrolling; bounded panels/tables/dialogs scroll internally.
-- No automatic service restart, live SQL experiments, commit/push or unrelated changes for verification. Financial migration/posting and external dispatch remain gated.
+## Historical login issue — resolved by Development startup below
 
-## Acceptance log
+Owner reported SQL error 207, Invalid column name RoleName. Read-only verification confirms universal has app.Users and app.SchemaJournal with only 001_web_foundation.sql recorded; RoleName is absent. Reviewed upgrade 002_web_roles.sql SHA256: 6F0C52FA890208E2742F3EA7B5AB6806B011FA14B5628EB017895365B279C4C6. At that checkpoint, migration execution awaited authorization. The newer owner instruction below authorized Development startup application and resolved this issue.
 
-| Part | Evidence/state | Owner result |
-|---|---|---|
-| M00 rules/reference alignment | Documentation recorded | Requirements supplied/confirmed by owner; no implementation acceptance implied |
-| M01.0 source trace/plan | docs/modules/M01-tenant-auth-permissions.md | Owner said ok to begin M01.1; no runtime acceptance involved |
-| M01.1 registry/routing | Implemented; build passed; migration pending; handoff in docs/modules/M01.1-routing-handoff.md | Ready for owner manual setup/testing; not accepted |
+Correction to earlier setup assumptions: read-only metadata now shows CristoreServicesManagement_Test has no app.Users, AuditEvents or SchemaJournal. Its tenant-b binding proves routing/connectivity only; authentication there needs explicit foundation provisioning before the role upgrade. Do not run migrate-file against that unmanaged/empty database or mark its web schema ready. Limit the current proposed repair to universal.
 
-Next session: read the owner M01.1 manual results, fix that part if needed and update acceptance before any M01.2 implementation. Do not rerun old foundation plans or automated suites.
+## Latest owner instruction and completed fix — Development startup migrator
 
+Owner explicitly requested automatic migrations when the app runs in Development, adapting the salon reference. This supersedes the earlier pending-approval/manual-before-start requirement for Development. See docs/modules/development-migrator.md for source files, safeguards and configuration.
 
+- Added SqlDatabaseMigrator and embedded numbered SQL resources; adapted the salon master-first/active-tenants sequence to SQL Server 2014 and database-per-tenant validation.
+- Startup runs before listening only for Development plus DevelopmentMigrations:Enabled=true (enabled in Development settings). Production, Staging, Testing and Worker startup do not run DDL.
+- Existing journals/raw hashes are preserved; application locks serialize concurrent runs; each script/checkpoint commits transactionally. Changed hashes, ambiguous/unmanaged schemas and mismatched bindings fail startup. Existing older dbo journal baselines remain supported.
+- Focused startup tests initially passed 7/7. Full final backend suite passed **56/56, 0 failed/skipped**, including the added legacy-journal/unmanaged-schema case. Full solution build succeeded with **0 warnings/errors**. Isolated synthetic fixtures retained; no UI suite run.
+- Ran the newly built Development API under the owner's authorization. Master now journals 0001/0002; universal now journals 001_web_foundation and 002_web_roles; the previously empty Test now journals its additive web foundation and roles in app.SchemaJournal.
+- Verified RoleName column length 100 bytes in both tenant app.Users tables; normal HTTPS readiness returned 200 directly and through https://localhost:4200/health/ready. No credential login attempts or business/financial transactions were generated in the deployed databases.
+- No account seeds, Admin promotion, legacy password changes, data imports, dropped tables/columns or edited applied migration files. Test has **zero web users**: its tenant-b account must be provisioned deliberately before login there.
+- Development API is running from temporary UniversalServicesV3-startup-migrator artifacts, PID 39580; stdout/stderr/PID under ignored .artifacts/dev-api. Frontend/Worker were not restarted in this part. Stop the existing API deliberately before launching another on its ports.
+- Shared rules and development instructions now record automatic Development migrations; no additional approval is needed each startup. Production migration execution still remains an explicit operator action.
 
-## Repository and next owner action
-
-Repository: https://github.com/bitasolutions/CristoreUniversalServicesWeb.git
-Branch: main, tracking origin/main.
-Initial source/documentation commit: e999c48 — pushed successfully.
-
-The owner explicitly approved the reviewed 112-file payload after automatic publication review requested confirmation. Source, migrations, agent rules, UI references and legacy analysis/validation documents were published. Password files, raw database evidence/exports/backups, private keys, dependencies and generated build output remain excluded. SQL migration bytes are preserved through .gitattributes.
-
-The owner asked how to manually check M01.1; no manual pass/acceptance has been reported. Follow docs/modules/M01.1-quick-start.md for exact SSMS/PowerShell setup using a dedicated master registry and the existing universal/test database routing targets. The agent has not executed those setup/migration/routing commands. M01.2 remains pending owner acceptance; repository publication is not module acceptance.
+Current next action: reload https://localhost:4200 and retry tenant-a login; continue the owner M02.1 manual checklist. No owner UI acceptance recorded; no commit/push performed.

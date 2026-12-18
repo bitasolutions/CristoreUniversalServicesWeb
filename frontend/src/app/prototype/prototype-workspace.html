@@ -1,0 +1,57 @@
+<div class="min-h-screen bg-slate-50 text-slate-900">
+  <header class="border-b border-slate-200 bg-white px-6 py-5 flex items-center justify-between gap-4">
+    <div><p class="text-xs font-semibold tracking-widest text-teal-700 uppercase">Cristore</p><h1 class="text-xl font-semibold">Services Management</h1></div>
+    @if (session(); as user) { <div class="flex items-center gap-4"><span class="text-sm text-slate-600">{{ user.username }}</span><button class="secondary" (click)="logout()" [disabled]="busy()">Sign out</button></div> }
+  </header>
+  <div class="bg-amber-50 border-b border-amber-200 px-6 py-3 text-sm text-amber-900">New application workspace · Synthetic opening balances · Financial migration and posting await reconciliation.</div>
+  <main class="mx-auto max-w-7xl px-6 py-8">
+    @if (error()) { <div role="alert" class="mb-6 rounded-lg bg-red-50 border border-red-200 p-4 text-red-800">{{ error() }}</div> }
+    @if (notice()) { <p role="status" class="mb-6 rounded-lg bg-teal-50 p-4 text-teal-900">{{ notice() }}</p> }
+    @if (!ready()) { <p role="status">Loading your workspace…</p> }
+    @else if (!session()) {
+      <section class="mx-auto mt-10 max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+        <p class="eyebrow">Welcome back</p><h2 class="text-2xl font-semibold mt-2">Sign in to your workspace</h2><p class="text-slate-500 mt-2 mb-7">Use the account created by your administrator.</p>
+        <form (ngSubmit)="login()" class="space-y-5">
+          <label>Username<input name="username" [(ngModel)]="username" autocomplete="username" maxlength="100" required /></label>
+          <label>Password<input name="password" type="password" [(ngModel)]="password" autocomplete="current-password" maxlength="1024" required /></label>
+          <button class="primary w-full" [disabled]="busy()">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
+        </form>
+      </section>
+    } @else {
+      <nav aria-label="Workspace" class="flex gap-2 mb-8">
+        <button [class]="page() === 'estates' ? 'primary' : 'secondary'" (click)="page.set('estates')">Estates</button>
+        <button [class]="page() === 'customers' ? 'primary' : 'secondary'" (click)="page.set('customers')">Customers</button>
+      </nav>
+      @if (page() === 'estates') {
+        <div class="mb-6"><p class="eyebrow">Property directory</p><h2 class="text-3xl font-semibold mt-2">Estates</h2><p class="text-slate-500 mt-2">Create the estate before registering its customers.</p></div>
+        <div class="grid gap-6 lg:grid-cols-[1fr_360px]">
+          <section class="panel overflow-x-auto"><h3 class="section-title">Recent estates</h3>
+            @if (!can('estates.read')) { <p class="p-6">Estate viewing permission is required.</p> }
+            @else { <table><thead><tr><th>Code</th><th>Estate</th><th>Default charge</th></tr></thead><tbody>@for (item of estates(); track item.id) { <tr><td class="font-medium">{{ item.code }}</td><td>{{ item.name }}</td><td>{{ item.defaultCharge | number:'1.2-2' }}</td></tr> } @empty { <tr><td colspan="3" class="text-slate-500">No estates yet. Create your first estate to get started.</td></tr> }</tbody></table><p class="list-note">Showing the latest 200 estates.</p> }
+          </section>
+          @if (can('estates.write')) { <section class="panel p-6"><h3 class="font-semibold text-lg mb-5">Create an estate</h3><form (ngSubmit)="saveEstate()" class="space-y-4">
+            <label>Estate code<input name="code" [(ngModel)]="estate.code" maxlength="30" required /></label><label>Estate name<input name="estateName" [(ngModel)]="estate.name" maxlength="150" required /></label><label>Default service charge<input name="charge" type="number" [(ngModel)]="estate.defaultCharge" min="0.01" step="0.01" required /></label>
+            <button class="primary w-full" [disabled]="busy()">Create estate</button>
+          </form></section> }
+        </div>
+      } @else {
+        <div class="mb-6"><p class="eyebrow">Customer directory</p><h2 class="text-3xl font-semibold mt-2">Customers & opening balances</h2><p class="text-slate-500 mt-2">Every test opening retains its reason, date and recorded actor.</p></div>
+        <div class="grid gap-6 lg:grid-cols-[1fr_400px]">
+          <div class="space-y-6">
+            <section class="panel overflow-x-auto"><h3 class="section-title">Recent customers</h3>
+              @if (!can('customers.read')) { <p class="p-6">Customer viewing permission is required.</p> } @else { <table><thead><tr><th>Account</th><th>Customer</th><th></th></tr></thead><tbody>@for (item of customers(); track item.id) { <tr><td>{{ item.accountNumber }}</td><td>{{ item.name }}</td><td>@if (can('opening-balances.read')) { <button class="text-teal-700 font-semibold hover:underline" (click)="view(item)" [disabled]="busy()">View opening<span class="sr-only"> for {{ item.name }}</span></button> }</td></tr> } @empty { <tr><td colspan="3" class="text-slate-500">No customers registered yet.</td></tr> }</tbody></table><p class="list-note">Showing the latest 200 customers.</p> }
+            </section>
+            @if (detail(); as d) { <section class="panel p-6" aria-label="Audited opening balance"><p class="eyebrow">Audited opening</p><h3 class="text-xl font-semibold mt-2">{{ d.customer.name }} <span class="text-sm text-slate-500">{{ d.customer.accountNumber }}</span></h3><p class="text-3xl font-semibold mt-5 mb-2">{{ d.opening.currency }} {{ d.opening.amount | number:'1.2-2' }}</p><p class="text-sm text-slate-500 mb-6">Positive: amount owed · Negative: customer credit</p><dl class="detail-grid"><dt>Business date</dt><dd>{{ d.opening.businessDate | date:'mediumDate' }}</dd><dt>Reason</dt><dd>{{ d.opening.reason }}</dd><dt>Provenance</dt><dd>{{ d.opening.provenance }}</dd><dt>Recorded by</dt><dd>{{ d.opening.actor }}</dd><dt>Recorded at</dt><dd>{{ d.opening.recordedUtc + 'Z' | date:'medium':'UTC' }} UTC</dd><dt>Audit reference</dt><dd class="break-all">{{ d.opening.correlationId }}</dd></dl></section> }
+          </div>
+          @if (can('customers.write')) { <section class="panel p-6"><h3 class="font-semibold text-lg mb-5">Register a customer</h3><form (ngSubmit)="saveCustomer()" class="space-y-4">
+            <label for="customer-estate">Estate</label><select id="customer-estate" name="estate" [(ngModel)]="customer.estateId" required><option [ngValue]="0" disabled>Select an estate</option>@for (estate of estates(); track estate.id) { <option [ngValue]="estate.id">{{ estate.name }} ({{ estate.code }})</option> }</select>
+            <label>Customer name<input name="name" [(ngModel)]="customer.name" maxlength="150" required /></label><label>Contact (original text)<input name="contact" [(ngModel)]="customer.contact" maxlength="100" required /></label><label>Billing start date<input name="start" type="date" [(ngModel)]="customer.billingStartDate" required /></label>
+            <fieldset class="border-t border-slate-200 pt-4 space-y-4"><legend class="font-semibold pt-4">Synthetic opening fixture</legend><label>Opening amount<input name="amount" type="number" step="0.01" [(ngModel)]="customer.openingAmount" required /></label><div class="grid grid-cols-2 gap-3"><label>As of<input name="openingDate" type="date" [(ngModel)]="customer.openingDate" required /></label><label>Currency<input name="currency" [(ngModel)]="customer.currency" pattern="[A-Z]{3}" maxlength="3" required /></label></div><label>Reason<input name="reason" [(ngModel)]="customer.openingReason" maxlength="500" required /></label></fieldset>
+            <button class="primary w-full" [disabled]="busy() || customer.estateId === 0">Register customer</button>
+          </form></section> }
+        </div>
+      }
+    }
+  </main>
+</div>
+

@@ -1,5 +1,8 @@
 # M01 — tenant, authentication and permissions
 
+> Updated owner workflow (18 December 2026): internal backend tests are authorized on isolated databases. Continue verified backend foundation parts; stop for the owner at the UI handoff. Older manual-only gates below are historical where they conflict. See PROGRESS.md and docs/modules/M01.2-backend-plan.md.
+
+
 Updated: 18 December 2026. Current part: **M01.1 routing infrastructure implemented and compiled — awaiting owner manual setup/testing.** M01.0 source trace below is retained as provenance. See M01.1-routing-handoff.md for the implementation/manual checklist.
 
 Owner instruction: start the work and keep PROGRESS.md clear about current position and next steps. Existing rules still apply: port/reuse, no automated tests, no destructive database operations, pending numbered migrations and one manually accepted part at a time.

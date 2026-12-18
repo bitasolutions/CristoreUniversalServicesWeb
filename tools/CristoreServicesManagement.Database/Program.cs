@@ -14,9 +14,9 @@ if (args.Length > 0 && args[0] == "migrate-master") return await MasterMigration
 var legacyFlag = Array.IndexOf(args, "--existing-database");
 var universalMode = legacyFlag >= 0 && legacyFlag + 1 < args.Length && args[legacyFlag + 1].Equals("universal", StringComparison.OrdinalIgnoreCase);
 var isolatedMode = args.Contains("--isolated-test");
-if (args.Length == 0 || args[0] is not ("migrate" or "bootstrap") || universalMode == isolatedMode)
+if (args.Length == 0 || args[0] is not ("migrate" or "migrate-file" or "bootstrap") || universalMode == isolatedMode)
 {
-    Console.Error.WriteLine("Usage: migrate <scripts-directory> | bootstrap <username>, followed by --isolated-test or --existing-database universal. Set CRISTORE_DEPLOY_CONNECTION; bootstrap also requires CRISTORE_ADMIN_PASSWORD.");
+    Console.Error.WriteLine("Usage: migrate <scripts-directory> | migrate-file <upgrade.sql> | bootstrap <username>, followed by --isolated-test or --existing-database universal. Set CRISTORE_DEPLOY_CONNECTION; bootstrap also requires CRISTORE_ADMIN_PASSWORD.");
     return 2;
 }
 var connection = Environment.GetEnvironmentVariable("CRISTORE_DEPLOY_CONNECTION") ?? throw new InvalidOperationException("Set CRISTORE_DEPLOY_CONNECTION.");
@@ -31,9 +31,13 @@ var lockResult = await db.QuerySingleAsync<int>("DECLARE @r int; EXEC @r=sys.sp_
 if (lockResult < 0) throw new InvalidOperationException("Cannot acquire deployment lock.");
 try
 {
-    if (args[0] == "migrate")
+    if (args[0] is "migrate" or "migrate-file")
     {
-        if (args.Length < 3 || !Directory.Exists(args[1])) throw new ArgumentException("Supply an existing migration directory.");
+        var single = args[0] == "migrate-file";
+        if (args.Length < 3 || (single ? !File.Exists(args[1]) : !Directory.Exists(args[1]))) throw new ArgumentException("Supply an existing migration path.");
+        if (single && (!Regex.IsMatch(Path.GetFileName(args[1]), @"^\d{3}_[a-z0-9_]+\.sql$") ||
+            await db.QuerySingleAsync<int>($"SELECT CASE WHEN OBJECT_ID(N'{journal}',N'U') IS NOT NULL AND OBJECT_ID(N'app.Users',N'U') IS NOT NULL THEN 1 ELSE 0 END") != 1))
+            throw new InvalidOperationException("Single-file upgrades require an existing managed web foundation and a numbered SQL migration.");
         // Universal allows additive app-schema deployment only. Never reuse or alter its legacy dbo tables.
         var unknownSql = universalMode
             ? "SELECT CASE WHEN OBJECT_ID(N'app.SchemaJournal',N'U') IS NULL AND EXISTS(SELECT 1 FROM sys.tables WHERE schema_id=SCHEMA_ID(N'app')) THEN 1 ELSE 0 END"
@@ -41,11 +45,11 @@ try
         if (await db.QuerySingleAsync<int>(unknownSql) == 1) throw new InvalidOperationException("Refusing an unmanaged application schema.");
         if (universalMode)
         {
-            if (!File.Exists(Path.Combine(args[1], "001_web_foundation.sql"))) throw new InvalidOperationException("Use database/universal for the explicitly approved additive deployment.");
+            if (!single && !File.Exists(Path.Combine(args[1], "001_web_foundation.sql"))) throw new InvalidOperationException("Use database/universal for the explicitly approved additive deployment.");
             await db.ExecuteAsync("IF SCHEMA_ID(N'app') IS NULL EXEC(N'CREATE SCHEMA app AUTHORIZATION dbo');");
         }
         await db.ExecuteAsync($"IF OBJECT_ID(N'{journal}',N'U') IS NULL CREATE TABLE {journal}(Name nvarchar(255) NOT NULL PRIMARY KEY,Checksum char(64) NOT NULL,AppliedUtc datetime2 NOT NULL);");
-        foreach (var file in Directory.GetFiles(args[1], "*.sql").OrderBy(Path.GetFileName, StringComparer.Ordinal))
+        foreach (var file in (single ? new[] { args[1] } : Directory.GetFiles(args[1], "*.sql")).OrderBy(Path.GetFileName, StringComparer.Ordinal))
         {
             var name = Path.GetFileName(file);
             var bytes = await File.ReadAllBytesAsync(file);
@@ -74,10 +78,11 @@ try
         await using var tx = await db.BeginTransactionAsync();
         if (await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.Users WITH (UPDLOCK,HOLDLOCK)", transaction: tx) != 0)
             throw new InvalidOperationException("Bootstrap is only allowed when no users exist.");
+        if (await db.QuerySingleAsync<int>("SELECT CASE WHEN COL_LENGTH(N'app.Users',N'RoleName') IS NULL THEN 0 ELSE 1 END", transaction: tx) != 1)
+            throw new InvalidOperationException("Apply 002_web_roles.sql before bootstrapping a trusted tenant Admin.");
         var user = new UserRecord(0, username, "", true, 0, null, Guid.NewGuid().ToString());
         var hash = new PasswordHasher<UserRecord>().HashPassword(user, password);
-        var id = await db.QuerySingleAsync<long>("INSERT app.Users(Username,PasswordHash,SecurityStamp) OUTPUT INSERTED.Id VALUES(@username,@hash,@SecurityStamp)", new { username, hash, user.SecurityStamp }, tx);
-        foreach (var permission in Permissions.All) await db.ExecuteAsync("INSERT app.UserPermissions(UserId,Permission) VALUES(@id,@permission)", new { id, permission }, tx);
+        var id = await db.QuerySingleAsync<long>("INSERT app.Users(Username,PasswordHash,SecurityStamp,RoleName) OUTPUT INSERTED.Id VALUES(@username,@hash,@SecurityStamp,N'admin')", new { username, hash, user.SecurityStamp }, tx);
         await db.ExecuteAsync("INSERT app.AuditEvents(ActorId,Action,EntityType,EntityId,Details,RecordedUtc,CorrelationId) VALUES(@id,N'AdministratorBootstrapped',N'User',@id,N'Explicit one-time web administrator bootstrap',SYSUTCDATETIME(),@correlation)", new { id, correlation = Guid.NewGuid().ToString() }, tx);
         await tx.CommitAsync();
         Console.WriteLine("Administrator created. No password was logged.");

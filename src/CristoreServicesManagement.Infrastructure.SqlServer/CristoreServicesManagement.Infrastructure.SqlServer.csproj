@@ -17,4 +17,10 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="../../database/migrations/sqlserver/master/*.sql" LogicalName="Migrations.Master.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../database/universal/*.sql" LogicalName="Migrations.Tenant.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../database/migrations/001_foundation.sql" LogicalName="Migrations.Legacy.001_foundation.sql" />
+  </ItemGroup>
+
 </Project>

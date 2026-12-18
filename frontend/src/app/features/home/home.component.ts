@@ -1,0 +1,47 @@
+import { Component, computed, inject } from '@angular/core';
+import { AuthService } from '../../core/auth.service';
+import { DialogService } from '../../shared/dialog.service';
+import { IconComponent, IconName } from '../../shared/icon.component';
+
+@Component({
+  selector: 'app-home', imports: [IconComponent], host: { class: 'workspace-screen' },
+  template: `
+    <header class="screen-heading">
+      <h1>Hello, <strong>{{ auth.session()?.username }}</strong></h1>
+      <p>Welcome to {{ auth.session()?.tenant?.name }}. Select an available module to get started.</p>
+    </header>
+    <div class="screen-content" tabindex="0" aria-label="Workspace modules">
+      <section class="module-grid" aria-label="Modules">
+        <button type="button" class="module-card module-card-active" (click)="showAccess()">
+          <app-icon name="access" class="module-icon" />
+          <h2>My access</h2><p>View your company, account and access permissions.</p><span class="module-status available">Available</span>
+        </button>
+        @for (module of modules(); track module.name) {
+          <article class="module-card module-card-pending" [attr.aria-label]="module.name + ' — not yet available'">
+            <app-icon [name]="module.icon" class="module-icon" />
+            <h2>{{ module.name }}</h2><p>{{ module.description }}</p><span class="module-status">Not yet available</span>
+          </article>
+        }
+      </section>
+    </div>
+  `
+})
+export class HomeComponent {
+  readonly auth = inject(AuthService);
+  private readonly dialogs = inject(DialogService);
+  readonly modules = computed(() => ([
+    { name: 'Estates', icon: 'estates' as IconName, description: 'Manage the estates your company serves.', grants: ['estates.read', 'estates.write'] },
+    { name: 'Customers', icon: 'customers' as IconName, description: 'Register and manage customers by estate.', grants: ['customers.read', 'customers.write'] },
+    { name: 'Opening balances', icon: 'balance' as IconName, description: 'Review customer opening balances and their audit history.', grants: ['opening-balances.read'] }
+  ]).filter(module => module.grants.some(grant => this.auth.can(grant))));
+
+  showAccess(): void {
+    const session = this.auth.session(); if (!session) return;
+    this.dialogs.showMessage('My access', [
+      `Company: ${session.tenant.name}`, `Company code: ${session.tenant.code}`, `Username: ${session.username}`,
+      `Role: ${session.role === 'admin' ? 'Admin' : 'User'}`, '',
+      session.role === 'admin' ? 'Full access to available modules in your company. Individual permission grants are not required.'
+        : session.permissions.length ? 'Assigned permissions:\n' + session.permissions.join('\n') : 'No action permissions have been assigned. Contact your administrator if you need access.'
+    ].join('\n'));
+  }
+}
