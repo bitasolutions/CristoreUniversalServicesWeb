@@ -8,9 +8,20 @@ export interface LoginRequest { tenantCode: string; username: string; password: 
 /** Canonical desktop dbo.estate (estate_no, estate, start_no, charges). */
 export interface Estate { id: number; code: string; name: string; startNo: number; charges: number }
 export interface EstateInput { code: string; name: string; startNo: number; charges: number }
-export interface Customer { id: number; accountNumber: string; estateId: number; name: string; contact: string; billingStartDate: string }
-export interface Opening { amount: number; businessDate: string; currency: string; reason: string; provenance: string; actor: string; recordedUtc: string; correlationId: string }
-export interface Detail { customer: Customer; opening: Opening }
+/** Canonical desktop dbo.customer. houseCode = estate_no (estate code + number); houseNo = gate_house_no. */
+export interface Customer {
+  id: number; account: string; name: string; mpesaName: string | null; contact1: string; contact2: string; status: string; accountDate: string;
+  category: string; estateId: number | null; estateName: string | null; houseCode: string; houseNo: string; road: string | null; paymentPeriod: number | null;
+  charges: number; previousPayDate: string | null; currentBalance: number; smsAllowed: boolean; whatsAppAllowed: boolean; firstPaymentMonth: string;
+}
+/** openingBalance is used on create only. Dates are yyyy-MM-dd. */
+export interface CustomerInput {
+  name: string; mpesaName: string; contact1: string; contact2: string; status: string; accountDate: string; category: string; estateId: number | null;
+  houseNo: string; road: string; paymentPeriod: number; charges: number; previousPayDate: string | null; openingBalance: number;
+  smsAllowed: boolean; whatsAppAllowed: boolean; firstPaymentMonth: string;
+}
+export interface CustomerPage { items: Customer[]; total: number }
+export interface CustomerDefaults { nextAccount: string; today: string; firstPaymentMonth: string }
 
 export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL', { providedIn: 'root', factory: () => '/api' });
 export class ApiError extends Error {

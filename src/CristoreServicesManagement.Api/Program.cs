@@ -24,6 +24,8 @@ builder.Services.AddTenantRouting(builder.Configuration);
 builder.Services.AddSingleton<SqlDatabaseMigrator>();
 builder.Services.AddScoped<IApplicationStore>(sp => new SqlApplicationStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<ICustomerStore>(sp => new SqlCustomerStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddSingleton<IPasswordHasher<UserRecord>, PasswordHasher<UserRecord>>();
 builder.Services.AddSingleton<IAntiforgeryAdditionalDataProvider, TenantAntiforgeryData>();
 builder.Services.AddAntiforgery(o => { o.HeaderName = "X-CSRF-TOKEN"; o.Cookie.SecurePolicy = CookieSecurePolicy.Always; o.Cookie.SameSite = SameSiteMode.Strict; });
@@ -136,9 +138,13 @@ app.MapGet("/api/estates", async (IApplicationStore store, CancellationToken ct)
 app.MapGet("/api/estates/{id:int}", async (int id, IApplicationStore store, CancellationToken ct) => await store.Estate(id, ct) is { } estate ? Results.Ok(estate) : Results.NotFound()).RequireAuthorization("estates.read");
 app.MapPost("/api/estates", async (EstateInput input, IApplicationStore store, HttpContext ctx, CancellationToken ct) => { var estate = await store.CreateEstate(input, GetActor(ctx), ct); return Results.Created($"/api/estates/{estate.Id}", estate); }).RequireAuthorization("estates.write");
 app.MapPut("/api/estates/{id:int}", async (int id, EstateUpdate update, IApplicationStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateEstate(id, update, GetActor(ctx), ct) is { } estate ? Results.Ok(estate) : Results.NotFound()).RequireAuthorization("estates.write");
-app.MapGet("/api/customers", async (IApplicationStore store, CancellationToken ct) => Results.Ok(await store.Customers(ct))).RequireAuthorization("customers.read");
-app.MapPost("/api/customers", async (CustomerInput input, IApplicationStore store, HttpContext ctx, CancellationToken ct) => { var customer = await store.CreateCustomer(input, GetActor(ctx), ct); return Results.Created($"/api/customers/{customer.Id}", customer); }).RequireAuthorization("customers.write");
-app.MapGet("/api/customers/{id:long}", async (long id, IApplicationStore store, CancellationToken ct) => { var detail = await store.Customer(id, ct); return detail is null ? Results.NotFound() : Results.Ok(detail); }).RequireAuthorization("customers.read", "opening-balances.read");
+app.MapGet("/api/customers", async (string? search, string? status, int? skip, int? take, ICustomerStore store, CancellationToken ct) => Results.Ok(await store.Customers(search, status, skip ?? 0, take ?? 15, ct))).RequireAuthorization("customers.read");
+app.MapGet("/api/customers/defaults", async (ICustomerStore store, CancellationToken ct) => Results.Ok(await store.Defaults(ct))).RequireAuthorization("customers.write");
+// Estate choices for the customer form, so customer editors need no separate estates.read grant (estate list is non-sensitive reference data).
+app.MapGet("/api/customers/estate-options", async (IApplicationStore store, CancellationToken ct) => Results.Ok(await store.Estates(ct))).RequireAuthorization("customers.write");
+app.MapGet("/api/customers/{id:int}", async (int id, ICustomerStore store, CancellationToken ct) => await store.Customer(id, ct) is { } customer ? Results.Ok(customer) : Results.NotFound()).RequireAuthorization("customers.read");
+app.MapPost("/api/customers", async (CustomerInput input, ICustomerStore store, HttpContext ctx, CancellationToken ct) => { var customer = await store.Create(input, GetActor(ctx), ct); return Results.Created($"/api/customers/{customer.Id}", customer); }).RequireAuthorization("customers.write");
+app.MapPut("/api/customers/{id:int}", async (int id, CustomerUpdate update, ICustomerStore store, HttpContext ctx, CancellationToken ct) => await store.Update(id, update, GetActor(ctx), ct) is { } customer ? Results.Ok(customer) : Results.NotFound()).RequireAuthorization("customers.write");
 app.Run();
 
 static Actor GetActor(HttpContext ctx) => new(long.Parse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ctx.TraceIdentifier);

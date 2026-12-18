@@ -49,6 +49,7 @@
 .module-status.available { color: #15803d; background: #edf9f0; }
 .app-dialog { width: min(448px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 0; border-radius: 9px; padding: 0; margin: auto; overflow: hidden; background: #fffefa; color: #1e293b; box-shadow: 0 20px 60px #0003; }
 .app-dialog::backdrop { background: #0009; }
+.app-dialog.app-dialog-wide { width: min(760px, calc(100vw - 32px)); }
 .dialog-layout { display: flex; max-height: calc(100dvh - 32px); min-height: 0; flex-direction: column; }
 .dialog-header { display: flex; flex-shrink: 0; max-height: 40dvh; overflow: auto; align-items: flex-start; gap: 16px; padding: 24px 24px 8px; }
 .dialog-header h2 { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }

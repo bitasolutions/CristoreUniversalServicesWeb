@@ -1,4 +1,16 @@
-# Protected tenant administrator (earlier, 18 December 2026; see M03 below for the latest)
+# Latest: M04 customers — implemented, ready for owner UI testing (18 December 2026)
+
+- **Trace:** customer module traced read-only (both desktop sources identical) and checked against live data. Desktop defects confirmed in data: 699 bare house codes from the edit bug, first-payment-month reset on edit, non-atomic create.
+- **Parity question resolved:** missing 2024 zero OB lines are explained by the InvoicingService cleanup before IsOpeningAcc existed.
+- **Owner decisions:** full create parity (OB line + Cash/Monthly balance row); opening balance read-only after create; estate change gives a new house number; Excel later.
+- **Implemented:** canonical dbo.customer API with an atomic create, stale-edit 409, audit, tenant migration 005 (runtime grants, not yet applied), and the Angular customers list and wide modal.
+- **Verification:** backend 66/66 passed; solution build 0 warnings/errors; Angular type-check and production build passed.
+- **API restarted (owner-approved):** stopped PID 18492; new Development API PID 43048 (log .artifacts/dev-api/m04.stdout.log). Startup **applied 005 to tenant-a (universal) and tenant-b (Test)**; grants verified (no DELETE). Readiness 200 direct and via :4200; /api/customers 401 signed out. No customer data changed: both tenants still have 2,104 customers and next account 103349.
+- **Not yet done:** owner manual checks (docs/modules/M04-customers-handoff.md). Test creates in tenant-b; tenant-a writes real financial rows.
+
+Plan: docs/modules/M04-customers-plan.md. Handoff and checklist: docs/modules/M04-customers-handoff.md. Uncommitted on feature/tenant-auth-ui-foundation. M03, M02.1 and peter UI checks are also still pending.
+
+# Protected tenant administrator (earlier, 18 December 2026; M04 at the top is the latest)
 
 Owner requested one protected peter administrator per tenant and seeded Admin/User roles. Implemented additive tenant migration 003_protected_administrator.sql, self-only password API, first-login access gate, hidden account listing, and mandatory Angular password modal. Existing accounts/business data preserved; no role promotion of existing accounts. Future tenant initialization uses the same migration sequence. UI manual acceptance pending.
 
@@ -14,7 +26,7 @@ Recorded 18 December 2026:
 
 Known issue (deferred by owner): API logs show the SQL Server connection negotiating **TLS 1.0**. Investigate SQL Server 2014 TLS 1.2 support/client settings later; no change made.
 
-# Latest: M03 estates — implemented, ready for owner UI testing (18 December 2026)
+# M03 estates — implemented, ready for owner UI testing (18 December 2026)
 
 Owner chose to continue before M02.1 manual testing.
 

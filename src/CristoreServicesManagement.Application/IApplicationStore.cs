@@ -23,7 +23,16 @@ public interface IApplicationStore
     Task<EstateView> CreateEstate(EstateInput input, Actor actor, CancellationToken ct);
     /// <returns>null when the estate does not exist; throws ConcurrencyConflictException when it changed since loaded.</returns>
     Task<EstateView?> UpdateEstate(int id, EstateUpdate update, Actor actor, CancellationToken ct);
-    Task<IReadOnlyList<CustomerView>> Customers(CancellationToken ct);
-    Task<CustomerView> CreateCustomer(CustomerInput input, Actor actor, CancellationToken ct);
-    Task<CustomerDetail?> Customer(long id, CancellationToken ct);
+}
+
+/// <summary>M04 customers on canonical dbo.customer (desktop Customer/CustomerList/CustomerService port).</summary>
+public interface ICustomerStore
+{
+    Task<CustomerPage> Customers(string? search, string? status, int skip, int take, CancellationToken ct);
+    Task<CustomerView?> Customer(int id, CancellationToken ct);
+    Task<CustomerDefaults> Defaults(CancellationToken ct);
+    /// <summary>Desktop parity: customer + account/house numbering + OB statement line + (Cash, Monthly) balance row, in one transaction.</summary>
+    Task<CustomerView> Create(CustomerInput input, Actor actor, CancellationToken ct);
+    /// <returns>null when not found; throws ConcurrencyConflictException when changed since loaded.</returns>
+    Task<CustomerView?> Update(int id, CustomerUpdate update, Actor actor, CancellationToken ct);
 }

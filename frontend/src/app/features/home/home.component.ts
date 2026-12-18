@@ -39,7 +39,7 @@ export class HomeComponent {
   private readonly dialogs = inject(DialogService);
   readonly modules = computed(() => ([
     { name: 'Estates', icon: 'estates' as IconName, description: 'Manage the estates your company serves.', grants: ['estates.read', 'estates.write'], route: '/estates' },
-    { name: 'Customers', icon: 'customers' as IconName, description: 'Register and manage customers by estate.', grants: ['customers.read', 'customers.write'], route: '' },
+    { name: 'Customers', icon: 'customers' as IconName, description: 'Register and manage customers by estate.', grants: ['customers.read', 'customers.write'], route: '/customers' },
     { name: 'Opening balances', icon: 'balance' as IconName, description: 'Review customer opening balances and their audit history.', grants: ['opening-balances.read'], route: '' }
   ]).filter(module => module.grants.some(grant => this.auth.can(grant)))
     // A card opens its module only when the session can read it; write-only grants show it as unavailable.

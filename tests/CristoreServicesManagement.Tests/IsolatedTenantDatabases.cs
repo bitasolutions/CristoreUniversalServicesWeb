@@ -72,6 +72,8 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime
             await Script(connection, "database/universal/003_protected_administrator.sql");
             await using (var tenant = new SqlConnection(connection)) await tenant.ExecuteAsync(DesktopEstateTable);
             await Script(connection, "database/universal/004_estate_runtime_access.sql");
+            await using (var tenant = new SqlConnection(connection)) await tenant.ExecuteAsync(DesktopCustomerTables);
+            await Script(connection, "database/universal/005_customer_runtime_access.sql");
         }
     }
 
@@ -84,6 +86,43 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime
          start_no int NOT NULL DEFAULT ((1)), charges decimal(15,2) NOT NULL);
         CREATE UNIQUE INDEX estate_no_unique ON dbo.estate(estate_no);
         CREATE UNIQUE INDEX estate_unique ON dbo.estate(estate);
+        """;
+
+    // Synthetic copies of the canonical desktop customer-side tables as inspected read-only in universal
+    // (types, nullability, defaults, keys, unique indexes). company_details is reduced to the columns M04 reads.
+    // Seeded with a numbering row only; no production rows are copied.
+    public const string DesktopCustomerTables = """
+        CREATE TABLE dbo.customer (
+         idcustomer int IDENTITY(1,1) NOT NULL CONSTRAINT PK_customer_copy_idcustomer PRIMARY KEY,
+         account varchar(45) NOT NULL, name varchar(100) NOT NULL, contact1 varchar(10) NOT NULL, contact2 varchar(10) NOT NULL,
+         status varchar(45) NOT NULL, account_date date NOT NULL, category varchar(45) NOT NULL, estate_no varchar(255) NOT NULL,
+         gate_house_no varchar(45) NOT NULL, paymentperiod int NULL DEFAULT ((1)), charges decimal(15,2) NOT NULL DEFAULT ((0.00)),
+         previouspaydate date NULL, mpesaname varchar(255) NULL, estateid int NULL, currentbalance decimal(35,2) NOT NULL DEFAULT ((0.00)),
+         smsallowed bit NOT NULL DEFAULT ((1)), whatsappallowed bit NOT NULL DEFAULT ((0)),
+         FirstPaymentMonth varchar(50) NOT NULL DEFAULT ('January'), CustomerRd varchar(150) NULL);
+        CREATE UNIQUE INDEX account_unique ON dbo.customer(account);
+        CREATE UNIQUE INDEX contact1_unique ON dbo.customer(contact1);
+        CREATE TABLE dbo.customer_statement (
+         idcustomer_statement int IDENTITY(1,1) NOT NULL CONSTRAINT primary7 PRIMARY KEY,
+         invoice_no varchar(45) NOT NULL, cust_acc varchar(45) NOT NULL, date date NOT NULL, amount decimal(15,2) NOT NULL,
+         paid decimal(15,2) NOT NULL DEFAULT ((0.00)), memo varchar(55) NULL, entrydate date NULL, statementcomment varchar(100) NULL,
+         billyear int NULL, IsOpeningAcc bit NOT NULL DEFAULT ((0)));
+        CREATE TABLE dbo.balance (
+         idbalance int IDENTITY(1,1) NOT NULL CONSTRAINT primary2 PRIMARY KEY, account varchar(45) NOT NULL, code varchar(45) NOT NULL DEFAULT ((0)),
+         january decimal(15,0) NOT NULL DEFAULT ((0)), february decimal(15,0) NOT NULL DEFAULT ((0)), march decimal(15,0) NOT NULL DEFAULT ((0)),
+         april decimal(15,0) NOT NULL DEFAULT ((0)), may decimal(15,0) NOT NULL DEFAULT ((0)), june decimal(15,0) NOT NULL DEFAULT ((0)),
+         july decimal(15,0) NOT NULL DEFAULT ((0)), august decimal(15,0) NOT NULL DEFAULT ((0)), september decimal(15,0) NOT NULL DEFAULT ((0)),
+         october decimal(15,0) NOT NULL DEFAULT ((0)), november decimal(15,0) NOT NULL DEFAULT ((0)), december decimal(15,0) NOT NULL DEFAULT ((0)),
+         [year] int NOT NULL DEFAULT ((2000)), estateid int NULL, openingbalance decimal(15,2) NOT NULL DEFAULT ((0.00)),
+         charges decimal(10,2) NOT NULL DEFAULT ((0.00)), bf decimal(10,2) NOT NULL DEFAULT ((0.00)), cbalance decimal(15,2) NOT NULL DEFAULT ((0.00)),
+         StartingMonth int NOT NULL DEFAULT ((1)));
+        CREATE TABLE dbo.system_code (
+         idsystem_code int NOT NULL CONSTRAINT primary30 PRIMARY KEY, customer_acc bigint NOT NULL DEFAULT ((1)), payment_code bigint NOT NULL DEFAULT ((1)),
+         supplier_acc bigint NOT NULL DEFAULT ((1)), expenses_acc bigint NOT NULL DEFAULT ((1)), service_code bigint NOT NULL DEFAULT ((1)),
+         invoice_no bigint NOT NULL DEFAULT ((1)), delivery_no bigint NOT NULL DEFAULT ((1)), estate_code bigint NOT NULL DEFAULT ((1)));
+        INSERT dbo.system_code(idsystem_code,customer_acc) VALUES(1,500000);
+        CREATE TABLE dbo.company_details (idcompany int NOT NULL CONSTRAINT primary5 PRIMARY KEY, CurrentMonthAsStartMonth bit NOT NULL DEFAULT ((0)));
+        INSERT dbo.company_details(idcompany) VALUES(1);
         """;
 
     private Task<int> Register(SqlConnection db, Guid id, string code, string key, string connection) => db.ExecuteAsync(

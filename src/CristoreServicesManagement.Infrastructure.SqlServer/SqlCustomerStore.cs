@@ -1,0 +1,225 @@
+using System.Data.Common;
+using System.Globalization;
+using System.Text.Json;
+using CristoreServicesManagement.Application;
+using CristoreServicesManagement.Application.Tenancy;
+using CristoreServicesManagement.Contracts;
+using CristoreServicesManagement.Domain;
+using Dapper;
+using Microsoft.Data.SqlClient;
+
+namespace CristoreServicesManagement.Infrastructure.SqlServer;
+
+/// <summary>
+/// M04 customers on the canonical desktop tables. Port of Frm/Client/Customer.SaveCustomer, CustomerList and
+/// CustomerService (UniversalServices; identical in -lic). The desktop ran these steps as separate statements;
+/// here create/update are single transactions with locks on the numbering rows. See docs/modules/M04-customers-plan.md.
+/// </summary>
+public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeProvider clock) : ICustomerStore
+{
+    private static readonly TimeZoneInfo Nairobi = TimeZoneInfo.FindSystemTimeZoneById("Africa/Nairobi");
+    private const string Columns = """
+        c.idcustomer AS Id, c.account AS Account, c.name AS Name, c.mpesaname AS MpesaName, c.contact1 AS Contact1, c.contact2 AS Contact2,
+        c.status AS Status, c.account_date AS AccountDate, c.category AS Category, c.estateid AS EstateId, e.estate AS EstateName,
+        c.estate_no AS HouseCode, c.gate_house_no AS HouseNo, c.CustomerRd AS Road, c.paymentperiod AS PaymentPeriod, c.charges AS Charges,
+        c.previouspaydate AS PreviousPayDate, c.currentbalance AS CurrentBalance, c.smsallowed AS SmsAllowed, c.whatsappallowed AS WhatsAppAllowed,
+        c.FirstPaymentMonth AS FirstPaymentMonth
+        """;
+    private const string From = "FROM dbo.customer c LEFT JOIN dbo.estate e ON e.id=c.estateid";
+
+    private DateTime Now() => TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Nairobi).DateTime;
+    private static DbString Ansi(string? value, int length) => new() { Value = value, IsAnsi = true, Length = length };
+    private async Task<SqlConnection> Open(CancellationToken ct) => (SqlConnection)await connections.OpenAsync(ct);
+
+    public async Task<CustomerPage> Customers(string? search, string? status, int skip, int take, CancellationToken ct)
+    {
+        skip = Math.Max(0, skip); take = Math.Clamp(take, 1, 100);
+        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        if (term is { Length: > 100 }) throw new ArgumentException("Search must be at most 100 characters.");
+        if (status is not null && !CustomerRules.Statuses.Contains(status)) throw new ArgumentException("Unknown status filter.");
+        // Desktop filter: name, M-Pesa name, tel 1, tel 2; extended with account and house code. Server-side because the list is large.
+        var pattern = term is null ? null : "%" + term.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";
+        const string where = """
+            WHERE (@status IS NULL OR c.status=@status) AND (@pattern IS NULL OR c.name LIKE @pattern OR c.mpesaname LIKE @pattern
+              OR c.contact1 LIKE @pattern OR c.contact2 LIKE @pattern OR c.account LIKE @pattern OR c.estate_no LIKE @pattern)
+            """;
+        var args = new { status = Ansi(status, 45), pattern = Ansi(pattern, 255), skip, take }; // DbString with a null value binds as SQL NULL
+        await using var c = await Open(ct);
+        var total = await c.QuerySingleAsync<int>(new CommandDefinition($"SELECT COUNT(*) {From} {where}", args, cancellationToken: ct));
+        var items = (await c.QueryAsync<CustomerView>(new CommandDefinition(
+            $"SELECT {Columns} {From} {where} ORDER BY c.idcustomer DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY", args, cancellationToken: ct))).AsList();
+        return new(items, total);
+    }
+
+    public async Task<CustomerView?> Customer(int id, CancellationToken ct)
+    {
+        await using var c = await Open(ct);
+        return await Load(c, null, id, ct);
+    }
+
+    public async Task<CustomerDefaults> Defaults(CancellationToken ct)
+    {
+        await using var c = await Open(ct);
+        var next = await c.QuerySingleOrDefaultAsync<long?>(new CommandDefinition("SELECT TOP (1) customer_acc FROM dbo.system_code ORDER BY idsystem_code", cancellationToken: ct));
+        var today = Now().Date;
+        return new(next is null ? "" : "CA" + next.Value.ToString(CultureInfo.InvariantCulture), today,
+            CustomerRules.DefaultFirstPaymentMonth(today, await CurrentMonthAsStart(c, null, ct)));
+    }
+
+    public async Task<CustomerView> Create(CustomerInput input, Actor actor, CancellationToken ct)
+    {
+        var v = Normalize(input ?? throw new ArgumentException("Customer details are required."));
+        // Deviation: the desktop crashed after inserting a customer without an estate (FlagEstateCode on a null estate),
+        // leaving no statement/balance. An estate is therefore required to create a customer.
+        if (v.EstateId is null) throw new ArgumentException("Select an estate.");
+        var now = Now();
+        await using var c = await Open(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        await EnsureContactUnique(c, tx, 0, v.Contact1, ct);
+        var estate = await LockEstate(c, tx, v.EstateId.Value, ct);
+        var code = await c.QuerySingleOrDefaultAsync<CodeRow>(new CommandDefinition(
+            "SELECT TOP (1) idsystem_code AS Id, customer_acc AS Next FROM dbo.system_code WITH (UPDLOCK, HOLDLOCK) ORDER BY idsystem_code", transaction: tx, cancellationToken: ct))
+            ?? throw new InvalidOperationException("The account numbering record (system_code) is missing.");
+        var account = "CA" + code.Next.ToString(CultureInfo.InvariantCulture);
+        if (await c.QuerySingleAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM dbo.customer WITH (UPDLOCK, HOLDLOCK) WHERE account=@account", new { account = Ansi(account, 45) }, tx, cancellationToken: ct)) > 0)
+            throw new ConcurrencyConflictException($"The next account number {account} is already in use. Check the account numbering before creating customers.");
+        var houseCode = CustomerRules.HouseCode(estate.Code, estate.StartNo);
+
+        var id = await c.QuerySingleAsync<int>(new CommandDefinition("""
+            INSERT dbo.customer(account,name,contact1,contact2,status,account_date,category,estate_no,gate_house_no,paymentperiod,charges,
+              previouspaydate,mpesaname,estateid,currentbalance,smsallowed,whatsappallowed,CustomerRd,FirstPaymentMonth)
+            VALUES(@account,@Name,@Contact1,@Contact2,@Status,@AccountDate,@Category,@houseCode,@HouseNo,@PaymentPeriod,@Charges,
+              @PreviousPayDate,@MpesaName,@EstateId,@OpeningBalance,@SmsAllowed,@WhatsAppAllowed,@Road,@FirstPaymentMonth);
+            SELECT CONVERT(int,SCOPE_IDENTITY());
+            """, Parameters(v, new { account = Ansi(account, 45), houseCode = Ansi(houseCode, 255) }), tx, cancellationToken: ct));
+        // Desktop FlagAccountCodeAsync / FlagEstateCode.
+        await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.system_code SET customer_acc=customer_acc+1 WHERE idsystem_code=@Id", new { code.Id }, tx, cancellationToken: ct));
+        await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.estate SET start_no=start_no+1 WHERE id=@Id", new { estate.Id }, tx, cancellationToken: ct));
+
+        // Desktop SaveStatementAsync: opening-balance line, always written (IsOpeningAcc=1 keeps zero lines from invoicing cleanup).
+        var statement = new
+        {
+            invoice = Ansi($"OB/{account}", 45), account = Ansi(account, 45), date = now.Date, amount = v.OpeningBalance,
+            memo = Ansi($"Opening Balance:FP {v.FirstPaymentMonth}", 55),
+            comment = Ansi("Account Opening: " + (v.AccountDate + now.TimeOfDay).ToString("yyyy-MM-dd h:mm:ss tt", CultureInfo.InvariantCulture), 100),
+            year = now.Year
+        };
+        await c.ExecuteAsync(new CommandDefinition("""
+            INSERT dbo.customer_statement(invoice_no,cust_acc,date,amount,paid,memo,entrydate,statementcomment,billyear,IsOpeningAcc)
+            VALUES(@invoice,@account,@date,@amount,0,@memo,@date,@comment,@year,1)
+            """, statement, tx, cancellationToken: ct));
+
+        // Desktop MonthlyBilling, only for Cash + Monthly (2024+ branch; OpeningBalance/bf/CBalance come from an always-zero field).
+        object? balance = null;
+        if (v.Category == "Cash" && v.PaymentPeriod == 1)
+        {
+            await c.ExecuteAsync(new CommandDefinition("""
+                INSERT dbo.balance(account,code,january,february,march,april,may,june,july,august,september,october,november,december,[year],estateid,charges,cbalance)
+                VALUES(@account,'',0,0,0,0,0,0,0,0,0,0,0,0,@year,@EstateId,@Charges,0)
+                """, new { account = Ansi(account, 45), year = now.Year, v.EstateId, v.Charges }, tx, cancellationToken: ct));
+            var prepaid = CustomerRules.PrepaidMonths(v.AccountDate, v.FirstPaymentMonth, v.Charges);
+            if (prepaid is { } p) // column name comes from the fixed invariant month list, never from input
+                await c.ExecuteAsync(new CommandDefinition($"UPDATE dbo.balance SET [{p.Month.ToLowerInvariant()}]=@Amount WHERE account=@account AND [year]=@year",
+                    new { p.Amount, account = Ansi(account, 45), year = now.Year }, tx, cancellationToken: ct));
+            await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.balance SET openingbalance=0,bf=0,cbalance=0 WHERE account=@account AND [year]=@year",
+                new { account = Ansi(account, 45), year = now.Year }, tx, cancellationToken: ct));
+            balance = new { year = now.Year, prepaid };
+        }
+
+        var created = (await Load(c, tx, id, ct))!;
+        await Audit(c, tx, actor, "CustomerCreated", id, new { after = created, statement = new { invoice = $"OB/{account}", v.OpeningBalance, billYear = now.Year }, balance }, ct);
+        await tx.CommitAsync(ct);
+        return created;
+    }
+
+    public async Task<CustomerView?> Update(int id, CustomerUpdate update, Actor actor, CancellationToken ct)
+    {
+        if (update?.Original is null || update.Changes is null) throw new ArgumentException("Original and changed customer details are required.");
+        await using var c = await Open(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var before = await Load(c, tx, id, ct, locked: true);
+        if (before is null) { await tx.RollbackAsync(ct); return null; }
+        if (!SameAsLoaded(before, update.Original))
+        { await tx.RollbackAsync(ct); throw new ConcurrencyConflictException("This customer was changed since you opened it. Reload it and try again."); }
+        var x = update.Changes;
+        var v = CustomerRules.Normalize(x.Name, x.MpesaName, x.Contact1, x.Contact2, x.Status, x.AccountDate, x.Category, x.EstateId, x.HouseNo, x.Road,
+            x.PaymentPeriod, x.Charges, x.PreviousPayDate, 0, x.SmsAllowed, x.WhatsAppAllowed, x.FirstPaymentMonth, before.Status, before.Category);
+        await EnsureContactUnique(c, tx, id, v.Contact1, ct);
+        // Desktop defect fixed: edits no longer replace the house code with the bare estate code. Owner decision:
+        // unchanged estate keeps the house code; a different estate assigns that estate's next number.
+        var houseCode = before.HouseCode;
+        if (v.EstateId != before.EstateId)
+        {
+            if (v.EstateId is null) throw new ArgumentException("Select an estate.");
+            var estate = await LockEstate(c, tx, v.EstateId.Value, ct);
+            houseCode = CustomerRules.HouseCode(estate.Code, estate.StartNo);
+            await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.estate SET start_no=start_no+1 WHERE id=@Id", new { estate.Id }, tx, cancellationToken: ct));
+        }
+        // Account and opening balance (currentbalance) are not editable here.
+        await c.ExecuteAsync(new CommandDefinition("""
+            UPDATE dbo.customer SET name=@Name,mpesaname=@MpesaName,contact1=@Contact1,contact2=@Contact2,status=@Status,account_date=@AccountDate,
+              category=@Category,estateid=@EstateId,estate_no=@houseCode,gate_house_no=@HouseNo,CustomerRd=@Road,paymentperiod=@PaymentPeriod,
+              charges=@Charges,previouspaydate=@PreviousPayDate,smsallowed=@SmsAllowed,whatsappallowed=@WhatsAppAllowed,FirstPaymentMonth=@FirstPaymentMonth
+            WHERE idcustomer=@id
+            """, Parameters(v, new { id, houseCode = Ansi(houseCode, 255) }), tx, cancellationToken: ct));
+        var after = (await Load(c, tx, id, ct))!;
+        await Audit(c, tx, actor, "CustomerUpdated", id, new { before, after }, ct);
+        await tx.CommitAsync(ct);
+        return after;
+    }
+
+    private static CustomerRules.Values Normalize(CustomerInput x) => CustomerRules.Normalize(x.Name, x.MpesaName, x.Contact1, x.Contact2, x.Status,
+        x.AccountDate, x.Category, x.EstateId, x.HouseNo, x.Road, x.PaymentPeriod, x.Charges, x.PreviousPayDate, x.OpeningBalance,
+        x.SmsAllowed, x.WhatsAppAllowed, x.FirstPaymentMonth);
+
+    private static DynamicParameters Parameters(CustomerRules.Values v, object extra)
+    {
+        var p = new DynamicParameters(extra);
+        p.AddDynamicParams(new
+        {
+            Name = Ansi(v.Name, 100), MpesaName = Ansi(v.MpesaName, 255), Contact1 = Ansi(v.Contact1, 10), Contact2 = Ansi(v.Contact2, 10),
+            Status = Ansi(v.Status, 45), v.AccountDate, Category = Ansi(v.Category, 45), HouseNo = Ansi(v.HouseNo, 45), v.PaymentPeriod, v.Charges,
+            v.PreviousPayDate, v.EstateId, v.OpeningBalance, v.SmsAllowed, v.WhatsAppAllowed, Road = Ansi(v.Road, 150),
+            FirstPaymentMonth = Ansi(v.FirstPaymentMonth, 50)
+        });
+        return p;
+    }
+
+    /// <summary>Compares the stored row with the values the client loaded (legacy NULLs equal empty text).</summary>
+    private static bool SameAsLoaded(CustomerView b, CustomerInput o)
+    {
+        static bool S(string? x, string? y) => string.Equals((x ?? "").Trim(), (y ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+        return S(b.Name, o.Name) && S(b.MpesaName, o.MpesaName) && S(b.Contact1, o.Contact1) && S(b.Contact2, o.Contact2) && S(b.Status, o.Status)
+            && b.AccountDate.Date == o.AccountDate.Date && S(b.Category, o.Category) && (b.EstateId ?? 0) == (o.EstateId ?? 0) && S(b.HouseNo, o.HouseNo)
+            && S(b.Road, o.Road) && (b.PaymentPeriod ?? 0) == o.PaymentPeriod && b.Charges == o.Charges && b.PreviousPayDate?.Date == o.PreviousPayDate?.Date
+            && b.SmsAllowed == o.SmsAllowed && b.WhatsAppAllowed == o.WhatsAppAllowed && S(b.FirstPaymentMonth, o.FirstPaymentMonth);
+    }
+
+    private static Task<CustomerView?> Load(SqlConnection c, DbTransaction? tx, int id, CancellationToken ct, bool locked = false) =>
+        c.QuerySingleOrDefaultAsync<CustomerView>(new CommandDefinition(
+            $"SELECT {Columns} FROM dbo.customer c {(locked ? "WITH (UPDLOCK, HOLDLOCK)" : "")} LEFT JOIN dbo.estate e ON e.id=c.estateid WHERE c.idcustomer=@id",
+            new { id }, tx, cancellationToken: ct));
+
+    private sealed record CodeRow(int Id, long Next);
+    private sealed record EstateRow(int Id, string Code, int StartNo);
+
+    private static async Task<EstateRow> LockEstate(SqlConnection c, DbTransaction tx, int estateId, CancellationToken ct) =>
+        await c.QuerySingleOrDefaultAsync<EstateRow>(new CommandDefinition(
+            "SELECT id AS Id, estate_no AS Code, start_no AS StartNo FROM dbo.estate WITH (UPDLOCK, HOLDLOCK) WHERE id=@estateId", new { estateId }, tx, cancellationToken: ct))
+        ?? throw new ArgumentException("The selected estate is not available.");
+
+    private static async Task EnsureContactUnique(SqlConnection c, DbTransaction tx, int id, string contact1, CancellationToken ct)
+    {
+        // dbo.customer has a unique index on contact1; the desktop showed the raw SQL error.
+        if (await c.QuerySingleAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM dbo.customer WITH (UPDLOCK, HOLDLOCK) WHERE contact1=@contact1 AND idcustomer<>@id",
+                new { contact1 = Ansi(contact1, 10), id }, tx, cancellationToken: ct)) > 0)
+            throw new ArgumentException("Tel number is already used by another customer.");
+    }
+
+    private static async Task<bool> CurrentMonthAsStart(SqlConnection c, DbTransaction? tx, CancellationToken ct) =>
+        await c.QuerySingleOrDefaultAsync<bool?>(new CommandDefinition("SELECT TOP (1) CurrentMonthAsStartMonth FROM dbo.company_details ORDER BY idcompany", transaction: tx, cancellationToken: ct)) ?? false;
+
+    private async Task Audit(SqlConnection c, DbTransaction tx, Actor actor, string action, int id, object details, CancellationToken ct) =>
+        await c.ExecuteAsync(new CommandDefinition("INSERT app.AuditEvents(ActorId,Action,EntityType,EntityId,Details,RecordedUtc,CorrelationId) VALUES(@Id,@action,N'Customer',@entityId,@details,@now,@CorrelationId)",
+            new { actor.Id, action, entityId = id, details = JsonSerializer.Serialize(details), now = clock.GetUtcNow().UtcDateTime, actor.CorrelationId }, tx, cancellationToken: ct));
+}

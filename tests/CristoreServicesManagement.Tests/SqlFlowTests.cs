@@ -20,27 +20,6 @@ public sealed class SqlFactAttribute : FactAttribute
 public class SqlFlowTests
 {
     [SqlFact]
-    public async Task LoginEstateCustomerAndAuditedCreditOpening()
-    {
-        await using var host = new TestHost(); await host.Seed();
-        using var client = host.Client();
-        await host.Login(client);
-        // Prototype customers still reference the preserved app.Estates table until the M04 port.
-        var estateId = await host.PrototypeEstate();
-        var input = new CustomerInput(estateId, "Synthetic customer", "test contact", DateTime.Today, -75.25m, DateTime.Today, "KES", "Credit opening test");
-        var response = await client.PostAsJsonAsync("/api/customers", input);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var customer = (await response.Content.ReadFromJsonAsync<CustomerView>())!;
-        var detail = (await client.GetFromJsonAsync<CustomerDetail>($"/api/customers/{customer.Id}"))!;
-        Assert.Equal(-75.25m, detail.Opening.Amount); Assert.Equal(host.Username, detail.Opening.Actor);
-        Assert.Equal("Synthetic test fixture", detail.Opening.Provenance);
-        Assert.False(string.IsNullOrWhiteSpace(detail.Opening.CorrelationId));
-        await using var db = host.Database();
-        Assert.Equal(1, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.AuditEvents WHERE EntityType=N'Customer' AND EntityId=@Id AND ActorId=@actor", new { customer.Id, actor = host.UserId }));
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/auth/logout", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/me")).StatusCode);
-    }
-    [SqlFact]
     public async Task UnsafeLoginWithoutCsrfAndAnonymousReadsAreRejected()
     {
         await using var host = new TestHost(); using var client = host.Client();
@@ -65,30 +44,6 @@ public class SqlFlowTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(host.Username, host.Password, "tenant-a"))).StatusCode);
         await using var db = host.Database();
         Assert.Equal(5, await db.QuerySingleAsync<int>("SELECT FailedAttempts FROM app.Users WHERE Id=@id", new { id = host.UserId }));
-    }
-    [SqlFact]
-    public async Task CustomerAndOpeningRollBackWhenAuditInsertFails()
-    {
-        await using var host = new TestHost(); await host.Seed();
-        var store = await host.Store();
-        var estateId = await host.PrototypeEstate();
-        var name = Guid.NewGuid().ToString();
-        await Assert.ThrowsAsync<SqlException>(() => store.CreateCustomer(new(estateId, name, "test", DateTime.Today, 0, DateTime.Today, "KES", "Rollback fixture"), new(host.UserId, new string('x', 101)), default));
-        await using var db = host.Database();
-        Assert.Equal(0, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.Customers WHERE Name=@name", new { name }));
-    }
-    [SqlFact]
-    public async Task ConcurrentRegistrationsGetUniqueAccountsAndAllOpeningSignsPersist()
-    {
-        await using var host = new TestHost(); await host.Seed();
-        var store = await host.Store();
-        var actor = new Actor(host.UserId, "concurrency-test");
-        var estateId = await host.PrototypeEstate();
-        var customers = await Task.WhenAll(new[] { -10m, 0m, 100m }.Select(amount => store.CreateCustomer(new(estateId, "Synthetic fixture", "test", DateTime.Today, amount, DateTime.Today, "KES", "Sign fixture"), actor, default)));
-        Assert.Equal(3, customers.Select(c => c.AccountNumber).Distinct().Count());
-        var amounts = new List<decimal>();
-        foreach (var customer in customers) amounts.Add((await store.Customer(customer.Id, default))!.Opening.Amount);
-        Assert.Equal(new[] { -10m, 0m, 100m }, amounts.OrderBy(x => x));
     }
 }
 
@@ -119,11 +74,6 @@ internal sealed class TestHost : WebApplicationFactory<Program>
         var registry = new SqlTenantRegistry(settings); var accessor = new TenantContextAccessor();
         await new TenantContextResolver(registry, accessor).ResolveByCodeAsync("tenant-a", default);
         return new(new SqlTenantConnectionFactory(registry, accessor, settings), TimeProvider.System);
-    }
-    public async Task<long> PrototypeEstate()
-    {
-        await using var db = Database();
-        return await db.QuerySingleAsync<long>("INSERT app.Estates(Code,Name,DefaultCharge) OUTPUT INSERTED.Id VALUES(@code,N'Prototype estate',10)", new { code = Guid.NewGuid().ToString("N")[..20] });
     }
     public HttpClient Client() => CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
     public async Task Seed()

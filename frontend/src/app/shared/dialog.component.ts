@@ -6,7 +6,7 @@ let nextDialogId = 0;
 @Component({
   selector: 'app-dialog',
   template: `
-    <dialog #dialog class="app-dialog" closedby="closerequest" [attr.aria-labelledby]="titleId" [attr.aria-describedby]="description() ? descriptionId : bodyId"
+    <dialog #dialog class="app-dialog" [class.app-dialog-wide]="wide()" closedby="closerequest" [attr.aria-labelledby]="titleId" [attr.aria-describedby]="description() ? descriptionId : bodyId"
       [attr.role]="kind()" aria-modal="true" (cancel)="cancel($event)">
       <div class="dialog-layout">
         <header class="dialog-header">
@@ -26,6 +26,8 @@ export class DialogComponent implements OnDestroy {
   readonly title = input.required<string>();
   readonly description = input('');
   readonly busy = input(false);
+  /** Wider layout for multi-column business forms; height and internal scrolling are unchanged. */
+  readonly wide = input(false);
   readonly kind = input<'dialog' | 'alertdialog'>('dialog');
   readonly dismissed = output<void>();
   readonly titleId = `dialog-title-${++nextDialogId}`;

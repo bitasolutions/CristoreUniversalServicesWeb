@@ -139,34 +139,4 @@ public sealed class SqlApplicationStore : IApplicationStore
     private async Task AuditEstate(SqlConnection c, System.Data.Common.DbTransaction tx, Actor actor, string action, int id, object details, CancellationToken ct) =>
         await c.ExecuteAsync(new CommandDefinition("INSERT app.AuditEvents(ActorId,Action,EntityType,EntityId,Details,RecordedUtc,CorrelationId) VALUES(@Id,@action,N'Estate',@entityId,@details,@now,@CorrelationId)",
             new { actor.Id, action, entityId = id, details = System.Text.Json.JsonSerializer.Serialize(details), now = clock.GetUtcNow().UtcDateTime, actor.CorrelationId }, tx, cancellationToken: ct));
-    public async Task<IReadOnlyList<CustomerView>> Customers(CancellationToken ct)
-    {
-        await using var c = await Open(ct);
-        return (await c.QueryAsync<CustomerView>(new CommandDefinition("SELECT TOP (200) Id,AccountNumber,EstateId,Name,Contact,BillingStartDate FROM app.Customers ORDER BY Id DESC", cancellationToken: ct))).AsList();
-    }
-    public async Task<CustomerView> CreateCustomer(CustomerInput input, Actor actor, CancellationToken ct)
-    {
-        Rules.Text(input.Name, "Name", 150); Rules.Text(input.Contact, "Contact", 100); Rules.Text(input.OpeningReason, "Opening reason", 500);
-        var today = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Africa/Nairobi")).Date;
-        Rules.Amount(input.OpeningAmount); Rules.BusinessDate(input.OpeningDate, today);
-        Rules.BusinessDate(input.BillingStartDate, today, true);
-        if (input.EstateId <= 0 || input.Currency is null || !System.Text.RegularExpressions.Regex.IsMatch(input.Currency, "^[A-Z]{3}$")) throw new ArgumentException("Select an estate and a three-letter uppercase currency.");
-        await using var c = await Open(ct);
-        await using var tx = await c.BeginTransactionAsync(ct);
-        var id = await c.QuerySingleAsync<long>(new CommandDefinition("INSERT app.Customers(EstateId,Name,Contact,BillingStartDate) OUTPUT INSERTED.Id VALUES(@EstateId,@Name,@Contact,@BillingStartDate)", new { input.EstateId, Name = input.Name.Trim(), input.Contact, input.BillingStartDate }, tx, cancellationToken: ct));
-        var now = clock.GetUtcNow().UtcDateTime;
-        await c.ExecuteAsync(new CommandDefinition("INSERT app.OpeningBalances(CustomerId,Amount,BusinessDate,Currency,Reason,Provenance,ActorId,RecordedUtc,CorrelationId) VALUES(@id,@OpeningAmount,@OpeningDate,@Currency,@OpeningReason,N'Synthetic test fixture',@actorId,@now,@CorrelationId)", new { id, input.OpeningAmount, input.OpeningDate, input.Currency, input.OpeningReason, actorId = actor.Id, now, actor.CorrelationId }, tx, cancellationToken: ct));
-        var customer = await c.QuerySingleAsync<CustomerView>(new CommandDefinition("SELECT Id,AccountNumber,EstateId,Name,Contact,BillingStartDate FROM app.Customers WHERE Id=@id", new { id }, tx, cancellationToken: ct));
-        var details = System.Text.Json.JsonSerializer.Serialize(new { customer, input.OpeningAmount, input.OpeningDate, input.Currency, input.OpeningReason, Provenance = "Synthetic test fixture" });
-        await c.ExecuteAsync(new CommandDefinition("INSERT app.AuditEvents(ActorId,Action,EntityType,EntityId,Details,RecordedUtc,CorrelationId) VALUES(@actorId,N'CustomerRegisteredWithOpening',N'Customer',@id,@details,@now,@CorrelationId)", new { actorId = actor.Id, id, details, now, actor.CorrelationId }, tx, cancellationToken: ct));
-        await tx.CommitAsync(ct); return customer;
-    }
-    public async Task<CustomerDetail?> Customer(long id, CancellationToken ct)
-    {
-        await using var c = await Open(ct);
-        using var results = await c.QueryMultipleAsync(new CommandDefinition("SELECT Id,AccountNumber,EstateId,Name,Contact,BillingStartDate FROM app.Customers WHERE Id=@id; SELECT o.CustomerId,o.Amount,o.BusinessDate,o.Currency,o.Reason,o.Provenance,CASE WHEN u.IsProtectedAdministrator=1 THEN N'Protected account' ELSE u.Username END AS Actor,o.RecordedUtc,o.CorrelationId FROM app.OpeningBalances o JOIN app.Users u ON u.Id=o.ActorId WHERE o.CustomerId=@id;", new { id }, cancellationToken: ct));
-        var customer = await results.ReadSingleOrDefaultAsync<CustomerView>();
-        var opening = await results.ReadSingleOrDefaultAsync<OpeningView>();
-        return customer is null || opening is null ? null : new(customer, opening);
-    }
 }

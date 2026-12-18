@@ -8,12 +8,19 @@ public sealed record EstateInput(string Code, string Name, int StartNo, decimal 
 public sealed record EstateView(int Id, string Code, string Name, int StartNo, decimal Charges);
 /// <summary>Original = values as last loaded; the update is rejected with 409 if the row changed since.</summary>
 public sealed record EstateUpdate(EstateInput Original, EstateInput Changes);
-public sealed record CustomerInput(long EstateId, string Name, string Contact, DateTime BillingStartDate,
-    decimal OpeningAmount, DateTime OpeningDate, string Currency, string OpeningReason);
-public sealed record CustomerView(long Id, string AccountNumber, long EstateId, string Name, string Contact, DateTime BillingStartDate);
-public sealed record OpeningView(long CustomerId, decimal Amount, DateTime BusinessDate, string Currency,
-    string Reason, string Provenance, string Actor, DateTime RecordedUtc, string CorrelationId);
-public sealed record CustomerDetail(CustomerView Customer, OpeningView Opening);
+// Canonical desktop dbo.customer. See docs/modules/M04-customers-plan.md.
+// OpeningBalance is used on create only (read-only afterwards; corrections belong to M05).
+public sealed record CustomerInput(string Name, string MpesaName, string Contact1, string? Contact2, string Status, DateTime AccountDate,
+    string Category, int? EstateId, string? HouseNo, string? Road, int PaymentPeriod, decimal Charges, DateTime? PreviousPayDate,
+    decimal OpeningBalance, bool SmsAllowed, bool WhatsAppAllowed, string FirstPaymentMonth);
+/// <summary>HouseCode = dbo.customer.estate_no (estate code + number); HouseNo = gate_house_no.</summary>
+public sealed record CustomerView(int Id, string Account, string Name, string? MpesaName, string Contact1, string Contact2, string Status,
+    DateTime AccountDate, string Category, int? EstateId, string? EstateName, string HouseCode, string HouseNo, string? Road, int? PaymentPeriod,
+    decimal Charges, DateTime? PreviousPayDate, decimal CurrentBalance, bool SmsAllowed, bool WhatsAppAllowed, string FirstPaymentMonth);
+public sealed record CustomerUpdate(CustomerInput Original, CustomerInput Changes);
+public sealed record CustomerPage(IReadOnlyList<CustomerView> Items, int Total);
+/// <summary>NextAccount is indicative only; the server assigns the real account at save.</summary>
+public sealed record CustomerDefaults(string NextAccount, DateTime Today, string FirstPaymentMonth);
 
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public sealed record AccountView(long Id, string Username, string RoleName);
