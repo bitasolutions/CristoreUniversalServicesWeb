@@ -1,5 +1,5 @@
 import { Component, effect, inject, signal } from '@angular/core';
-import { Router, RouterLink, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from './core/auth.service';
 import { LoginComponent } from './features/login/login.component';
 import { DialogHostComponent } from './shared/dialog-host.component';
@@ -7,7 +7,7 @@ import { DialogService } from './shared/dialog.service';
 import { PasswordDialogComponent } from './features/login/password-dialog.component';
 import { IconComponent } from './shared/icon.component';
 
-@Component({ selector: 'app-root', imports: [RouterLink, RouterOutlet, LoginComponent, DialogHostComponent, IconComponent, PasswordDialogComponent], templateUrl: './app.html', styleUrl: './app.css' })
+@Component({ selector: 'app-root', imports: [RouterLink, RouterLinkActive, RouterOutlet, LoginComponent, DialogHostComponent, IconComponent, PasswordDialogComponent], templateUrl: './app.html', styleUrl: './app.css' })
 export class App {
   readonly auth = inject(AuthService);
   readonly dialogs = inject(DialogService);

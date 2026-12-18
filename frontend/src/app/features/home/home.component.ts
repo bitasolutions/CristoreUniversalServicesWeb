@@ -1,10 +1,11 @@
 import { Component, computed, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { DialogService } from '../../shared/dialog.service';
 import { IconComponent, IconName } from '../../shared/icon.component';
 
 @Component({
-  selector: 'app-home', imports: [IconComponent], host: { class: 'workspace-screen' },
+  selector: 'app-home', imports: [IconComponent, RouterLink], host: { class: 'workspace-screen' },
   template: `
     <header class="screen-heading">
       <h1>Hello, <strong>{{ auth.session()?.username }}</strong></h1>
@@ -17,10 +18,17 @@ import { IconComponent, IconName } from '../../shared/icon.component';
           <h2>My access</h2><p>View your company, account and access permissions.</p><span class="module-status available">Available</span>
         </button>
         @for (module of modules(); track module.name) {
+          @if (module.route) {
+            <a class="module-card module-card-active" [routerLink]="module.route">
+              <app-icon [name]="module.icon" class="module-icon" />
+              <h2>{{ module.name }}</h2><p>{{ module.description }}</p><span class="module-status available">Available</span>
+            </a>
+          } @else {
           <article class="module-card module-card-pending" [attr.aria-label]="module.name + ' — not yet available'">
             <app-icon [name]="module.icon" class="module-icon" />
             <h2>{{ module.name }}</h2><p>{{ module.description }}</p><span class="module-status">Not yet available</span>
           </article>
+          }
         }
       </section>
     </div>
@@ -30,10 +38,12 @@ export class HomeComponent {
   readonly auth = inject(AuthService);
   private readonly dialogs = inject(DialogService);
   readonly modules = computed(() => ([
-    { name: 'Estates', icon: 'estates' as IconName, description: 'Manage the estates your company serves.', grants: ['estates.read', 'estates.write'] },
-    { name: 'Customers', icon: 'customers' as IconName, description: 'Register and manage customers by estate.', grants: ['customers.read', 'customers.write'] },
-    { name: 'Opening balances', icon: 'balance' as IconName, description: 'Review customer opening balances and their audit history.', grants: ['opening-balances.read'] }
-  ]).filter(module => module.grants.some(grant => this.auth.can(grant))));
+    { name: 'Estates', icon: 'estates' as IconName, description: 'Manage the estates your company serves.', grants: ['estates.read', 'estates.write'], route: '/estates' },
+    { name: 'Customers', icon: 'customers' as IconName, description: 'Register and manage customers by estate.', grants: ['customers.read', 'customers.write'], route: '' },
+    { name: 'Opening balances', icon: 'balance' as IconName, description: 'Review customer opening balances and their audit history.', grants: ['opening-balances.read'], route: '' }
+  ]).filter(module => module.grants.some(grant => this.auth.can(grant)))
+    // A card opens its module only when the session can read it; write-only grants show it as unavailable.
+    .map(module => ({ ...module, route: module.route && this.auth.can(module.grants[0]) ? module.route : '' })));
 
   showAccess(): void {
     const session = this.auth.session(); if (!session) return;

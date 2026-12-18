@@ -78,20 +78,67 @@ public sealed class SqlApplicationStore : IApplicationStore
         await using var c = await Open(ct);
         await c.ExecuteAsync(new CommandDefinition("INSERT app.AuditEvents(ActorId,Action,EntityType,EntityId,Details,RecordedUtc,CorrelationId) VALUES(@Id,N'Logout',N'User',@Id,N'Session ended',@now,@CorrelationId)", new { actor.Id, actor.CorrelationId, now = clock.GetUtcNow().UtcDateTime }, cancellationToken: ct));
     }
+    // M03 estates: canonical desktop dbo.estate (EstateService/frmEstate port). The prototype app.Estates
+    // table is preserved untouched; only the prototype customer endpoints below still reference it.
+    private const string EstateColumns = "id AS Id, estate_no AS Code, estate AS Name, start_no AS StartNo, charges AS Charges";
+    private static DbString Ansi(string value, int length) => new() { Value = value, IsAnsi = true, Length = length };
+
     public async Task<IReadOnlyList<EstateView>> Estates(CancellationToken ct)
     {
         await using var c = await Open(ct);
-        return (await c.QueryAsync<EstateView>(new CommandDefinition("SELECT TOP (200) Id,Code,Name,DefaultCharge FROM app.Estates ORDER BY Id DESC", cancellationToken: ct))).AsList();
+        return (await c.QueryAsync<EstateView>(new CommandDefinition($"SELECT {EstateColumns} FROM dbo.estate ORDER BY estate_no", cancellationToken: ct))).AsList();
+    }
+    public async Task<EstateView?> Estate(int id, CancellationToken ct)
+    {
+        await using var c = await Open(ct);
+        return await c.QuerySingleOrDefaultAsync<EstateView>(new CommandDefinition($"SELECT {EstateColumns} FROM dbo.estate WHERE id=@id", new { id }, cancellationToken: ct));
     }
     public async Task<EstateView> CreateEstate(EstateInput input, Actor actor, CancellationToken ct)
     {
-        Rules.Text(input.Code, "Code", 30); Rules.Text(input.Name, "Name", 150); Rules.Amount(input.DefaultCharge, true);
+        var v = EstateRules.Normalize(input.Code, input.Name, input.StartNo, input.Charges);
         await using var c = await Open(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
-        var estate = await c.QuerySingleAsync<EstateView>(new CommandDefinition("INSERT app.Estates(Code,Name,DefaultCharge) OUTPUT INSERTED.Id,INSERTED.Code,INSERTED.Name,INSERTED.DefaultCharge VALUES(@Code,@Name,@DefaultCharge)", new { Code = input.Code.Trim().ToUpperInvariant(), Name = input.Name.Trim(), input.DefaultCharge }, tx, cancellationToken: ct));
-        await c.ExecuteAsync(new CommandDefinition("INSERT app.AuditEvents(ActorId,Action,EntityType,EntityId,Details,RecordedUtc,CorrelationId) VALUES(@Id,N'EstateCreated',N'Estate',@entityId,@details,@now,@CorrelationId)", new { actor.Id, entityId = estate.Id, details = System.Text.Json.JsonSerializer.Serialize(estate), now = clock.GetUtcNow().UtcDateTime, actor.CorrelationId }, tx, cancellationToken: ct));
+        await EnsureEstateUnique(c, tx, 0, v, ct);
+        var id = await c.QuerySingleAsync<int>(new CommandDefinition(
+            "INSERT dbo.estate(estate_no,estate,start_no,charges) VALUES(@Code,@Name,@StartNo,@Charges); SELECT CONVERT(int,SCOPE_IDENTITY());",
+            new { Code = Ansi(v.Code, EstateRules.CodeMax), Name = Ansi(v.Name, EstateRules.NameMax), v.StartNo, v.Charges }, tx, cancellationToken: ct));
+        var estate = await c.QuerySingleAsync<EstateView>(new CommandDefinition($"SELECT {EstateColumns} FROM dbo.estate WHERE id=@id", new { id }, tx, cancellationToken: ct));
+        await AuditEstate(c, tx, actor, "EstateCreated", id, new { after = estate }, ct);
         await tx.CommitAsync(ct); return estate;
     }
+    public async Task<EstateView?> UpdateEstate(int id, EstateUpdate update, Actor actor, CancellationToken ct)
+    {
+        if (update?.Original is null || update.Changes is null) throw new ArgumentException("Original and changed estate values are required.");
+        var v = EstateRules.Normalize(update.Changes.Code, update.Changes.Name, update.Changes.StartNo, update.Changes.Charges);
+        await using var c = await Open(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var before = await c.QuerySingleOrDefaultAsync<EstateView>(new CommandDefinition($"SELECT {EstateColumns} FROM dbo.estate WITH (UPDLOCK, HOLDLOCK) WHERE id=@id", new { id }, tx, cancellationToken: ct));
+        if (before is null) { await tx.RollbackAsync(ct); return null; }
+        // Desktop saved every column from the open form; a stale form could rewind start_no (customer numbering).
+        var o = update.Original;
+        if (!string.Equals(before.Code, o.Code, StringComparison.OrdinalIgnoreCase) || !string.Equals(before.Name, o.Name, StringComparison.OrdinalIgnoreCase)
+            || before.StartNo != o.StartNo || before.Charges != o.Charges)
+        { await tx.RollbackAsync(ct); throw new ConcurrencyConflictException("This estate was changed since you opened it. Reload it and try again."); }
+        await EnsureEstateUnique(c, tx, id, v, ct);
+        await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.estate SET estate_no=@Code,estate=@Name,start_no=@StartNo,charges=@Charges WHERE id=@id",
+            new { id, Code = Ansi(v.Code, EstateRules.CodeMax), Name = Ansi(v.Name, EstateRules.NameMax), v.StartNo, v.Charges }, tx, cancellationToken: ct));
+        var after = await c.QuerySingleAsync<EstateView>(new CommandDefinition($"SELECT {EstateColumns} FROM dbo.estate WHERE id=@id", new { id }, tx, cancellationToken: ct));
+        await AuditEstate(c, tx, actor, "EstateUpdated", id, new { before, after }, ct);
+        await tx.CommitAsync(ct); return after;
+    }
+    private static async Task EnsureEstateUnique(SqlConnection c, System.Data.Common.DbTransaction tx, int id, EstateRules.Values v, CancellationToken ct)
+    {
+        // Desktop checked the code only and counted the row being edited (so edits always failed). The database
+        // collation is case-insensitive and both columns have unique indexes, which remain the final guard.
+        var clash = await c.QueryFirstOrDefaultAsync<int?>(new CommandDefinition(
+            "SELECT TOP (1) CASE WHEN estate_no=@Code THEN 1 ELSE 2 END AS Clash FROM dbo.estate WITH (UPDLOCK, HOLDLOCK) WHERE (estate_no=@Code OR estate=@Name) AND id<>@id ORDER BY Clash",
+            new { id, Code = Ansi(v.Code, EstateRules.CodeMax), Name = Ansi(v.Name, EstateRules.NameMax) }, tx, cancellationToken: ct));
+        if (clash == 1) throw new ArgumentException("Estate code is not unique.");
+        if (clash == 2) throw new ArgumentException("Estate name is not unique.");
+    }
+    private async Task AuditEstate(SqlConnection c, System.Data.Common.DbTransaction tx, Actor actor, string action, int id, object details, CancellationToken ct) =>
+        await c.ExecuteAsync(new CommandDefinition("INSERT app.AuditEvents(ActorId,Action,EntityType,EntityId,Details,RecordedUtc,CorrelationId) VALUES(@Id,@action,N'Estate',@entityId,@details,@now,@CorrelationId)",
+            new { actor.Id, action, entityId = id, details = System.Text.Json.JsonSerializer.Serialize(details), now = clock.GetUtcNow().UtcDateTime, actor.CorrelationId }, tx, cancellationToken: ct));
     public async Task<IReadOnlyList<CustomerView>> Customers(CancellationToken ct)
     {
         await using var c = await Open(ct);

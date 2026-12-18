@@ -4,8 +4,10 @@
 .brand { display: inline-flex; flex-shrink: 0; align-items: center; gap: 9px; text-decoration: none; font-weight: 600; color: #7dbbf0; }
 .brand-divider { height: 17px; width: 1px; background: #3b5265; }
 .brand-product { font-weight: 500; color: #c9e4ff; }
-.top-navigation { align-self: stretch; display: flex; min-width: 0; align-items: center; }
-.top-navigation a { display: flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 4px; text-decoration: none; color: #fff; background: #ffffff0b; }
+.top-navigation { align-self: stretch; display: flex; min-width: 0; align-items: center; gap: 2px; }
+.top-navigation a { display: flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 4px; text-decoration: none; color: #c9dcec; }
+.top-navigation a:hover { color: #fff; background: #ffffff0b; }
+.top-navigation a.nav-active { color: #fff; background: #ffffff1a; }
 .tenant-context { margin-left: auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #7dbbf0; }
 .account-menu { position: relative; flex-shrink: 0; max-width: 30%; }
 .account-menu summary { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; list-style: none; }

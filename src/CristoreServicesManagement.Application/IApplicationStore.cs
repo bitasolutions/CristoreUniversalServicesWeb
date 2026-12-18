@@ -7,6 +7,7 @@ public static class Permissions
     public static readonly string[] All = ["estates.read", "estates.write", "customers.read", "customers.write", "opening-balances.read", "users.manage"];
 }
 
+public sealed class ConcurrencyConflictException(string message) : Exception(message);
 public sealed record Actor(long Id, string CorrelationId);
 public sealed record UserRecord(long Id, string Username, string PasswordHash, bool Enabled, int FailedAttempts, DateTime? LockedUntilUtc, string SecurityStamp, string RoleName = "user", bool MustChangePassword = false, bool IsProtectedAdministrator = false);
 public interface IApplicationStore
@@ -18,7 +19,10 @@ public interface IApplicationStore
     Task<IReadOnlyList<AccountView>> VisibleUsers(long actorId, CancellationToken ct);
     Task AuditLogout(Actor actor, CancellationToken ct);
     Task<IReadOnlyList<EstateView>> Estates(CancellationToken ct);
+    Task<EstateView?> Estate(int id, CancellationToken ct);
     Task<EstateView> CreateEstate(EstateInput input, Actor actor, CancellationToken ct);
+    /// <returns>null when the estate does not exist; throws ConcurrencyConflictException when it changed since loaded.</returns>
+    Task<EstateView?> UpdateEstate(int id, EstateUpdate update, Actor actor, CancellationToken ct);
     Task<IReadOnlyList<CustomerView>> Customers(CancellationToken ct);
     Task<CustomerView> CreateCustomer(CustomerInput input, Actor actor, CancellationToken ct);
     Task<CustomerDetail?> Customer(long id, CancellationToken ct);

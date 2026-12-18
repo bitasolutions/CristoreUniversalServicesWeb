@@ -1,7 +1,9 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Api, Customer, Detail, Estate, Session } from '../api';
+import { Api, Customer, Detail, Session } from '../api';
+// Retired prototype app.Estates shape. /api/estates now serves canonical dbo.estate (M03); this unrouted screen is history only.
+type Estate = { id: number; code: string; name: string; defaultCharge: number };
 
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
 @Component({ selector: 'app-prototype-workspace', imports: [FormsModule, DatePipe, DecimalPipe], templateUrl: './prototype-workspace.html', styleUrl: './prototype-workspace.css' })

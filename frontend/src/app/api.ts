@@ -5,14 +5,17 @@ import { firstValueFrom, Subject } from 'rxjs';
 export interface TenantSession { id: string; code: string; name: string }
 export interface Session { id: number; username: string; permissions: string[]; role: 'admin' | 'user'; tenant: TenantSession; mustChangePassword: boolean }
 export interface LoginRequest { tenantCode: string; username: string; password: string }
-export interface Estate { id: number; code: string; name: string; defaultCharge: number }
+/** Canonical desktop dbo.estate (estate_no, estate, start_no, charges). */
+export interface Estate { id: number; code: string; name: string; startNo: number; charges: number }
+export interface EstateInput { code: string; name: string; startNo: number; charges: number }
 export interface Customer { id: number; accountNumber: string; estateId: number; name: string; contact: string; billingStartDate: string }
 export interface Opening { amount: number; businessDate: string; currency: string; reason: string; provenance: string; actor: string; recordedUtc: string; correlationId: string }
 export interface Detail { customer: Customer; opening: Opening }
 
 export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL', { providedIn: 'root', factory: () => '/api' });
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) { super(message); }
+  /** detail: the server's own safe validation/conflict message (400/409 only), for display inside the active form. */
+  constructor(public readonly status: number, message: string, public readonly detail = '') { super(message); }
 }
 @Injectable({ providedIn: 'root' })
 export class Api {
@@ -56,6 +59,8 @@ export class Api {
       : status === 400 ? 'The request could not be accepted. Check your entries and try again.'
       : status === 0 || status >= 500 ? 'The application is unavailable. Please try again shortly.'
       : 'The request could not be completed. Please try again.';
-    return new ApiError(status, message);
+    const problem = error instanceof HttpErrorResponse && error.error && typeof error.error === 'object' ? error.error as { title?: unknown; detail?: unknown } : null;
+    const detail = typeof problem?.detail === 'string' ? problem.detail : typeof problem?.title === 'string' ? problem.title : '';
+    return new ApiError(status, message, status === 400 || status === 409 ? detail.slice(0, 500) : '');
   }
 }

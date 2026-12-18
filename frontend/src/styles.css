@@ -36,7 +36,7 @@
 .screen-heading p { margin-top: 4px; font-size: 13px; color: #5f7389; overflow-wrap: anywhere; }
 .screen-content { flex: 1; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 16px 20px; }
 .module-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(188px, 100%), 204px)); gap: 16px; align-items: stretch; }
-.module-card { position: relative; display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 10px; overflow: hidden; border: 1px solid #dfe5eb; border-top: 4px solid #2487d0; border-radius: 13px; background: #fff; padding: 24px 16px 16px; text-align: center; box-shadow: 0 1px 2px #17324c0a; }
+.module-card { position: relative; display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 10px; overflow: hidden; border: 1px solid #dfe5eb; border-top: 4px solid #2487d0; border-radius: 13px; background: #fff; padding: 24px 16px 16px; text-align: center; box-shadow: 0 1px 2px #17324c0a; color: inherit; text-decoration: none; }
 .module-card h2 { margin-top: 3px; font-size: 14px; font-weight: 600; }
 .module-card p { flex: 1; font-size: 12px; line-height: 1.8; color: #536d85; }
 .module-icon { width: 46px; height: 46px; margin-bottom: 3px; color: #1678bd; }

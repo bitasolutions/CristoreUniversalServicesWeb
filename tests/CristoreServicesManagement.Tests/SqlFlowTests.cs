@@ -25,10 +25,9 @@ public class SqlFlowTests
         await using var host = new TestHost(); await host.Seed();
         using var client = host.Client();
         await host.Login(client);
-        var estateResponse = await client.PostAsJsonAsync("/api/estates", new EstateInput(Guid.NewGuid().ToString("N")[..20], "Test estate", 150));
-        Assert.Equal(HttpStatusCode.Created, estateResponse.StatusCode);
-        var estate = (await estateResponse.Content.ReadFromJsonAsync<EstateView>())!;
-        var input = new CustomerInput(estate.Id, "Synthetic customer", "test contact", DateTime.Today, -75.25m, DateTime.Today, "KES", "Credit opening test");
+        // Prototype customers still reference the preserved app.Estates table until the M04 port.
+        var estateId = await host.PrototypeEstate();
+        var input = new CustomerInput(estateId, "Synthetic customer", "test contact", DateTime.Today, -75.25m, DateTime.Today, "KES", "Credit opening test");
         var response = await client.PostAsJsonAsync("/api/customers", input);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var customer = (await response.Content.ReadFromJsonAsync<CustomerView>())!;
@@ -54,7 +53,7 @@ public class SqlFlowTests
         await using var host = new TestHost(); await host.Seed(); using var client = host.Client(); await host.Login(client);
         await using var db = host.Database();
         await db.ExecuteAsync("DELETE app.UserPermissions WHERE UserId=@id AND Permission=N'estates.write'", new { id = host.UserId });
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/estates", new EstateInput("DENIED", "Denied", 10))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/estates", new EstateInput("DENY", "DENIED", 1, 10))).StatusCode);
         await db.ExecuteAsync("UPDATE app.Users SET Enabled=0 WHERE Id=@id", new { id = host.UserId });
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/me")).StatusCode);
     }
@@ -72,9 +71,9 @@ public class SqlFlowTests
     {
         await using var host = new TestHost(); await host.Seed();
         var store = await host.Store();
-        var estate = await store.CreateEstate(new(Guid.NewGuid().ToString("N")[..20], "Rollback estate", 1), new(host.UserId, "setup"), default);
+        var estateId = await host.PrototypeEstate();
         var name = Guid.NewGuid().ToString();
-        await Assert.ThrowsAsync<SqlException>(() => store.CreateCustomer(new(estate.Id, name, "test", DateTime.Today, 0, DateTime.Today, "KES", "Rollback fixture"), new(host.UserId, new string('x', 101)), default));
+        await Assert.ThrowsAsync<SqlException>(() => store.CreateCustomer(new(estateId, name, "test", DateTime.Today, 0, DateTime.Today, "KES", "Rollback fixture"), new(host.UserId, new string('x', 101)), default));
         await using var db = host.Database();
         Assert.Equal(0, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.Customers WHERE Name=@name", new { name }));
     }
@@ -84,13 +83,12 @@ public class SqlFlowTests
         await using var host = new TestHost(); await host.Seed();
         var store = await host.Store();
         var actor = new Actor(host.UserId, "concurrency-test");
-        var estate = await store.CreateEstate(new(Guid.NewGuid().ToString("N")[..20], "Concurrency estate", 10), actor, default);
-        var customers = await Task.WhenAll(new[] { -10m, 0m, 100m }.Select(amount => store.CreateCustomer(new(estate.Id, "Synthetic fixture", "test", DateTime.Today, amount, DateTime.Today, "KES", "Sign fixture"), actor, default)));
+        var estateId = await host.PrototypeEstate();
+        var customers = await Task.WhenAll(new[] { -10m, 0m, 100m }.Select(amount => store.CreateCustomer(new(estateId, "Synthetic fixture", "test", DateTime.Today, amount, DateTime.Today, "KES", "Sign fixture"), actor, default)));
         Assert.Equal(3, customers.Select(c => c.AccountNumber).Distinct().Count());
         var amounts = new List<decimal>();
         foreach (var customer in customers) amounts.Add((await store.Customer(customer.Id, default))!.Opening.Amount);
         Assert.Equal(new[] { -10m, 0m, 100m }, amounts.OrderBy(x => x));
-        await Assert.ThrowsAsync<SqlException>(() => store.CreateEstate(new(estate.Code, "Duplicate", 10), actor, default));
     }
 }
 
@@ -121,6 +119,11 @@ internal sealed class TestHost : WebApplicationFactory<Program>
         var registry = new SqlTenantRegistry(settings); var accessor = new TenantContextAccessor();
         await new TenantContextResolver(registry, accessor).ResolveByCodeAsync("tenant-a", default);
         return new(new SqlTenantConnectionFactory(registry, accessor, settings), TimeProvider.System);
+    }
+    public async Task<long> PrototypeEstate()
+    {
+        await using var db = Database();
+        return await db.QuerySingleAsync<long>("INSERT app.Estates(Code,Name,DefaultCharge) OUTPUT INSERTED.Id VALUES(@code,N'Prototype estate',10)", new { code = Guid.NewGuid().ToString("N")[..20] });
     }
     public HttpClient Client() => CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
     public async Task Seed()

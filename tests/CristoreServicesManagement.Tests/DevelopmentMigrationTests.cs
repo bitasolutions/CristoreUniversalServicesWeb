@@ -45,7 +45,7 @@ public class DevelopmentMigrationTests
             {
                 await using var db = new SqlConnection(connection);
                 Assert.Equal(1, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.Users WHERE Username=N'peter' AND MustChangePassword=1 AND IsProtectedAdministrator=1"));
-                Assert.Equal(3, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.SchemaJournal"));
+                Assert.Equal(SqlMigration.Embedded("Tenant").Count(), await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.SchemaJournal"));
                 Assert.Equal(100, await db.QuerySingleAsync<int>("SELECT COL_LENGTH(N'app.Users',N'RoleName')"));
             }
             var user = new UserRecord(0, "internal-login", "", true, 0, null, Guid.NewGuid().ToString());
@@ -101,7 +101,7 @@ public class DevelopmentMigrationTests
         await using var legacy = new SqlConnection(targets.A); await legacy.OpenAsync();
         await legacy.ExecuteAsync("CREATE TABLE dbo.SchemaJournal(Name nvarchar(255) PRIMARY KEY,Checksum char(64) NOT NULL,AppliedUtc datetime2 NOT NULL); INSERT dbo.SchemaJournal VALUES(@Name,@Checksum,'2020-01-01');", new { original.Name, original.Checksum });
         await new SqlDatabaseMigrator().ApplyTenantAsync(legacy);
-        Assert.Equal(3, await legacy.QuerySingleAsync<int>("SELECT COUNT(*) FROM dbo.SchemaJournal"));
+        Assert.Equal(SqlMigration.Embedded("Tenant").Count(), await legacy.QuerySingleAsync<int>("SELECT COUNT(*) FROM dbo.SchemaJournal"));
         Assert.Equal(new DateTime(2020, 1, 1), await legacy.QuerySingleAsync<DateTime>("SELECT AppliedUtc FROM dbo.SchemaJournal WHERE Name=N'001_foundation.sql'"));
         Assert.Equal(original.Checksum, await legacy.QuerySingleAsync<string>("SELECT Checksum FROM dbo.SchemaJournal WHERE Name=N'001_foundation.sql'"));
         Assert.Equal(0, await legacy.QuerySingleAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE object_id=OBJECT_ID(N'app.SchemaJournal')"));

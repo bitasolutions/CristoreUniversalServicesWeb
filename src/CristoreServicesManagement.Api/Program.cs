@@ -59,6 +59,7 @@ app.Use(async (ctx, next) =>
         await Results.Problem(statusCode: status, title: ex.Message).ExecuteAsync(ctx);
     }
     catch (ArgumentException ex) { await Results.Problem(statusCode: 400, title: "Validation failed", detail: ex.Message).ExecuteAsync(ctx); }
+    catch (ConcurrencyConflictException ex) { await Results.Problem(statusCode: 409, title: ex.Message).ExecuteAsync(ctx); }
     catch (SqlException ex) when (ex.Number is 2601 or 2627 or 547)
     { await Results.Problem(statusCode: 409, title: "The code already exists or a referenced record is unavailable.").ExecuteAsync(ctx); }
 });
@@ -132,7 +133,9 @@ app.MapPost("/api/auth/change-password", async (ChangePasswordRequest request, H
 }).RequireAuthorization().RequireRateLimiting("login");
 app.MapGet("/api/users", async (HttpContext ctx, IApplicationStore store, CancellationToken ct) => Results.Ok(await store.VisibleUsers(GetActor(ctx).Id, ct))).RequireAuthorization("users.manage");
 app.MapGet("/api/estates", async (IApplicationStore store, CancellationToken ct) => Results.Ok(await store.Estates(ct))).RequireAuthorization("estates.read");
+app.MapGet("/api/estates/{id:int}", async (int id, IApplicationStore store, CancellationToken ct) => await store.Estate(id, ct) is { } estate ? Results.Ok(estate) : Results.NotFound()).RequireAuthorization("estates.read");
 app.MapPost("/api/estates", async (EstateInput input, IApplicationStore store, HttpContext ctx, CancellationToken ct) => { var estate = await store.CreateEstate(input, GetActor(ctx), ct); return Results.Created($"/api/estates/{estate.Id}", estate); }).RequireAuthorization("estates.write");
+app.MapPut("/api/estates/{id:int}", async (int id, EstateUpdate update, IApplicationStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateEstate(id, update, GetActor(ctx), ct) is { } estate ? Results.Ok(estate) : Results.NotFound()).RequireAuthorization("estates.write");
 app.MapGet("/api/customers", async (IApplicationStore store, CancellationToken ct) => Results.Ok(await store.Customers(ct))).RequireAuthorization("customers.read");
 app.MapPost("/api/customers", async (CustomerInput input, IApplicationStore store, HttpContext ctx, CancellationToken ct) => { var customer = await store.CreateCustomer(input, GetActor(ctx), ct); return Results.Created($"/api/customers/{customer.Id}", customer); }).RequireAuthorization("customers.write");
 app.MapGet("/api/customers/{id:long}", async (long id, IApplicationStore store, CancellationToken ct) => { var detail = await store.Customer(id, ct); return detail is null ? Results.NotFound() : Results.Ok(detail); }).RequireAuthorization("customers.read", "opening-balances.read");

@@ -1,4 +1,4 @@
-# Latest: protected tenant administrator
+# Protected tenant administrator (earlier, 18 December 2026; see M03 below for the latest)
 
 Owner requested one protected peter administrator per tenant and seeded Admin/User roles. Implemented additive tenant migration 003_protected_administrator.sql, self-only password API, first-login access gate, hidden account listing, and mandatory Angular password modal. Existing accounts/business data preserved; no role promotion of existing accounts. Future tenant initialization uses the same migration sequence. UI manual acceptance pending.
 
@@ -13,6 +13,19 @@ Recorded 18 December 2026:
 - Note: the initial peter password is shared across tenants and appears in test source; it is only usable until the mandatory first-login change. Change it in every tenant before any non-local exposure.
 
 Known issue (deferred by owner): API logs show the SQL Server connection negotiating **TLS 1.0**. Investigate SQL Server 2014 TLS 1.2 support/client settings later; no change made.
+
+# Latest: M03 estates — implemented, ready for owner UI testing (18 December 2026)
+
+Owner chose to continue before M02.1 manual testing.
+
+- **Trace:** the estate module in both desktop sources (identical) and the canonical dbo.estate schema were traced read-only.
+- **Owner decisions:** Start No fully editable; filter on code or name; prototype estate endpoints replaced (app.Estates table kept); scope was backend, then UI.
+- **Implemented:** the canonical dbo.estate API, validation with the desktop defects fixed, stale-edit 409, audit, tenant migration 004 (runtime grants, not yet applied anywhere), and the Angular estates list and modal.
+- **Verification:** backend 61/61 passed; solution build 0 warnings/errors; Angular type-check and production build passed.
+- **API restarted (owner-approved):** stopped old PID 28300; new Development API PID 18492 (log .artifacts/dev-api/m03.stdout.log). Startup verified 001–003 and **applied 004 to tenant-a (universal) and tenant-b (Test)**; both now grant app_runtime SELECT/INSERT/UPDATE on dbo.estate. Readiness 200 direct and via :4200; /api/estates 401 when signed out. No estate data changed.
+- **Not yet done:** owner manual checks (docs/modules/M03-estates-handoff.md).
+
+Plan: docs/modules/M03-estates-plan.md. Handoff and checklist: docs/modules/M03-estates-handoff.md. Uncommitted, on branch feature/tenant-auth-ui-foundation. M02.1 and peter UI checks are also still pending.
 
 # Progress — where we are and what is next
 

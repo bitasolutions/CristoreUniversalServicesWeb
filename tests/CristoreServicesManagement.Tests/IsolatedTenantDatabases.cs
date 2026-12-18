@@ -70,8 +70,21 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime
             await Script(connection, "database/universal/001_web_foundation.sql");
             await Script(connection, "database/universal/002_web_roles.sql");
             await Script(connection, "database/universal/003_protected_administrator.sql");
+            await using (var tenant = new SqlConnection(connection)) await tenant.ExecuteAsync(DesktopEstateTable);
+            await Script(connection, "database/universal/004_estate_runtime_access.sql");
         }
     }
+
+    // Synthetic copy of the canonical desktop dbo.estate definition, as inspected read-only in the
+    // universal tenant (column types, default, PK and both unique indexes). No production rows are copied.
+    public const string DesktopEstateTable = """
+        CREATE TABLE dbo.estate (
+         id int IDENTITY(1,1) NOT NULL CONSTRAINT primary9 PRIMARY KEY,
+         estate_no varchar(5) NOT NULL, estate varchar(255) NOT NULL,
+         start_no int NOT NULL DEFAULT ((1)), charges decimal(15,2) NOT NULL);
+        CREATE UNIQUE INDEX estate_no_unique ON dbo.estate(estate_no);
+        CREATE UNIQUE INDEX estate_unique ON dbo.estate(estate);
+        """;
 
     private Task<int> Register(SqlConnection db, Guid id, string code, string key, string connection) => db.ExecuteAsync(
         "INSERT platform.Tenants(Id,Code,Name,ConnectionName,DatabaseServerName,DatabaseName,Enabled) VALUES(@id,@code,@code,@key,@ServerName,@database,1)",

@@ -38,10 +38,10 @@ public sealed class TenantAuthenticationTests(IsolatedTenantDatabases databases)
         var tokenA = a.DefaultRequestHeaders.GetValues("X-CSRF-TOKEN").Single();
         var tokenB = b.DefaultRequestHeaders.GetValues("X-CSRF-TOKEN").Single();
         b.DefaultRequestHeaders.Remove("X-CSRF-TOKEN"); b.DefaultRequestHeaders.Add("X-CSRF-TOKEN", tokenA);
-        Assert.Equal(HttpStatusCode.BadRequest, (await b.PostAsJsonAsync("/api/estates", new EstateInput("CSRF-CROSS", "Denied", 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await b.PostAsJsonAsync("/api/estates", new EstateInput("CSRFX", "DENIED", 1, 1))).StatusCode);
         b.DefaultRequestHeaders.Remove("X-CSRF-TOKEN"); b.DefaultRequestHeaders.Add("X-CSRF-TOKEN", tokenB);
-        var code = Guid.NewGuid().ToString("N")[..20];
-        Assert.Equal(HttpStatusCode.Created, (await a.PostAsJsonAsync("/api/estates", new EstateInput(code, "Isolated A", 1))).StatusCode);
+        var code = Guid.NewGuid().ToString("N")[..5].ToUpperInvariant();
+        Assert.Equal(HttpStatusCode.Created, (await a.PostAsJsonAsync("/api/estates", new EstateInput(code, "ISOLATED A " + code, 1, 1))).StatusCode);
         Assert.DoesNotContain((await b.GetFromJsonAsync<EstateView[]>("/api/estates"))!, e => e.Code == code);
         a.DefaultRequestHeaders.Add("X-Tenant-Code", "tenant-b");
         Assert.Equal(HttpStatusCode.Forbidden, (await a.GetAsync("/api/estates")).StatusCode);
@@ -64,7 +64,7 @@ public sealed class TenantAuthenticationTests(IsolatedTenantDatabases databases)
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/customers")).StatusCode);
         // Admin still needs CSRF for writes.
         client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/estates", new EstateInput("CSRF", "Denied", 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/estates", new EstateInput("CSRF", "DENIED", 1, 1))).StatusCode);
         await db.ExecuteAsync("UPDATE app.Users SET RoleName=N'user' WHERE Id=@Id", user);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/customers")).StatusCode);
         Assert.Equal(1, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.AuditEvents WHERE EntityId=@Id AND Action=N'RoleChanged'", user));
