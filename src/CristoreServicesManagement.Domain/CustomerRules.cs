@@ -79,6 +79,23 @@ public static class CustomerRules
             openingBalance, smsAllowed, whatsAppAllowed, f);
     }
 
+    /// <summary>
+    /// Owner rule (19 Dec 2026): a new account cannot be back-dated into an earlier year or dated in the future.
+    /// The account date must fall between 1 January of the current year and today. Edits apply it only when the date changes.
+    /// </summary>
+    public static void AccountDateInCurrentYear(DateTime accountDate, DateTime today)
+    {
+        if (accountDate.Date > today.Date) throw new ArgumentException("Account date cannot be in the future.");
+        if (accountDate.Year < today.Year) throw new ArgumentException($"Account date must be in {today.Year}; an account cannot start in an earlier year.");
+    }
+
+    /// <summary>The tel numbers a customer row would hold: tel, plus second tel when entered. Both must differ.</summary>
+    public static IReadOnlyList<string> Phones(string contact1, string contact2)
+    {
+        if (contact2.Length > 0 && string.Equals(contact1, contact2, StringComparison.Ordinal)) throw new ArgumentException("Second tel number must differ from the tel number.");
+        return contact2.Length > 0 ? [contact1, contact2] : [contact1];
+    }
+
     private static void Limit(string value, int max, string field)
     {
         if (value.Length > max) throw new ArgumentException($"{field} must be at most {max} characters.");

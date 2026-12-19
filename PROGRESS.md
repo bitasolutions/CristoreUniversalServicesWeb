@@ -1,4 +1,28 @@
-# Latest: M04 customers — implemented, ready for owner UI testing (18 December 2026)
+# Latest: owner UI rules and customers update (M04.1) — ready for owner UI testing (19 December 2026)
+
+- **UI rules (all modules, recorded in docs/UI_RULES.md):** icon row actions; `-` in empty cells; X at the top right of every modal; Save and add another on the bottom left; Save, then a red Cancel.
+- **Customers:** estate filter, then house no.; Active by default; sorted by estate, house no., house code; Account column hidden; Account date shown; new account dates limited to the current year (not future); tel numbers already used by anyone (tel or second tel) refused, checked as you leave the field and again on save. No migration. Details and checklist: docs/modules/M04-customers-handoff.md (M04.1).
+- **Verification:** backend 77/77 passed on isolated databases (3 new customer tests); Angular production build passed with no warnings. Not yet checked in a browser; the running API still has the old build.
+
+# M06 tenant settings — implemented, ready for owner UI testing (19 December 2026)
+
+- **Owner redirect:** skip ahead to creation/update work: tenant details, roles with default permissions, message templates, M-Pesa displays, and the M-Pesa form. Batch plan and owner decisions: docs/modules/M06-M10-settings-roles-messaging-mpesa-plan.md (API settings form; write-only, desktop-compatible secrets; live role permissions; M-Pesa delete, test send and Excel included).
+- **Implemented:** canonical company_details/tblsmssettings API with logo, write-only secrets (desktop-compatible SMS key cipher from server config only), version-token stale check, audit without secrets, and tenant migration 007 (batch permissions + grants; **not yet applied**). Angular Settings screen with three cards and modals.
+- **Verification:** backend 74/74 passed (3 new); solution build 0 warnings/errors; Angular production build passed.
+- **Next:** M10 M-Pesa API settings (same screen), then M08 templates (+ test send), M09 M-Pesa displays, and M07 roles.
+- **Not yet done:** the restart that applies 006 + 007, the SMS cipher configuration (desktop values, server secrets only), and the owner manual checks (docs/modules/M06-tenant-settings-handoff.md).
+
+# M05 opening balances — implemented, ready for owner UI testing (19 December 2026)
+
+- **Trace:** desktop CustomerOpeningBalance and GeneralList (both sources identical) traced read-only and checked against live data. The desktop dialog had no year filter and contradictory statement handling, and it has never left a statement trace in universal.
+- **Owner decisions:** selected year only; set the OB line amount (insert with IsOpeningAcc=1 if missing); reason required and audited; charges mode included. Interpretation (from the data): the OB line follows its own bill year, and the customer charge follows the latest year only (see the plan).
+- **Implemented:** canonical dbo.balance API with year list, search/estate filters, opening and charges corrections in one transaction, stale-edit 409, audit with reason, the new opening-balances.write permission, and tenant migration 006 (widened permission CHECK + column-level statement amount grant; **not yet applied**). Angular screen and modals.
+- **Verification:** backend 71/71 passed (5 new); solution build 0 warnings/errors; Angular production build passed.
+- **Not yet done:** the API restart that applies 006 (API PID 43048 still runs the M04 build), and the owner manual checks (docs/modules/M05-opening-balances-handoff.md). Test in tenant-b; tenant-a holds real balances.
+
+Plan: docs/modules/M05-opening-balances-plan.md. Handoff and checklist: docs/modules/M05-opening-balances-handoff.md. Uncommitted on feature/tenant-auth-ui-foundation. M04, M03, M02.1 and peter UI checks are also still pending.
+
+# M04 customers — implemented, ready for owner UI testing (18 December 2026)
 
 - **Trace:** customer module traced read-only (both desktop sources identical) and checked against live data. Desktop defects confirmed in data: 699 bare house codes from the edit bug, first-payment-month reset on edit, non-atomic create.
 - **Parity question resolved:** missing 2024 zero OB lines are explained by the InvoicingService cleanup before IsOpeningAcc existed.

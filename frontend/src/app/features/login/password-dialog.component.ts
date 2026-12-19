@@ -6,7 +6,7 @@ import { DialogComponent } from '../../shared/dialog.component';
 @Component({
   selector: 'app-password-dialog', imports: [ReactiveFormsModule, DialogComponent],
   template: `
-    <app-dialog [open]="open()" title="Change password" [busy]="auth.busy()" (dismissed)="cancel()"
+    <app-dialog [open]="open()" title="Change password" [busy]="auth.busy()" [closable]="!required()" (dismissed)="cancel()"
       [description]="required() ? 'Change your initial password before continuing.' : 'Only you can change your password.'">
       <form id="password-form" [formGroup]="form" (ngSubmit)="save()" class="grid gap-3">
         <label>Current password<input class="block w-full rounded border p-2" type="password" formControlName="currentPassword" autocomplete="current-password" maxlength="1024" data-dialog-initial-focus /></label>
@@ -16,9 +16,9 @@ import { DialogComponent } from '../../shared/dialog.component';
         @if (error || auth.error()) { <p role="alert">{{ error || auth.error() }}</p> }
       </form>
       <div dialog-actions>
-        @if (!required()) { <button class="secondary" type="button" [disabled]="auth.busy()" (click)="cancel()">Cancel</button> }
-        @else { <button class="secondary" type="button" [disabled]="auth.busy()" (click)="signOut()">Sign out</button> }
         <button class="primary" type="submit" form="password-form" [disabled]="auth.busy()">Change password</button>
+        @if (!required()) { <button class="cancel-button" type="button" [disabled]="auth.busy()" (click)="cancel()">Cancel</button> }
+        @else { <button class="secondary" type="button" [disabled]="auth.busy()" (click)="signOut()">Sign out</button> }
       </div>
     </app-dialog>`
 })

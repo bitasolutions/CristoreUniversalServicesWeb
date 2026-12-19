@@ -96,6 +96,43 @@ Done: the owner-approved restart stopped PID 18492 and started the new API (PID 
 | Narrow / short / zoom / long names | No page scroll; modal body scrolls; buttons reachable | Pending |
 | Desktop afterwards | Web-created customer bills and matches M-Pesa payments like a desktop-created one | Pending |
 
+## Owner changes, 19 December 2026 (M04.1)
+
+- **List:**
+  - Columns: Name, Tel, Estate, House no., House code, Account date, Period, Status, Charges, Opening bal. Account and M-Pesa name are hidden; both can still be searched, and M-Pesa name is still in the form.
+  - Rows with charges 0 are highlighted amber ("No charges set").
+  - Filters: estate, then house no. (enabled once an estate is picked; prefix match). Status defaults to Active.
+  - Sort: estate, house no., house code. Blank house nos. and customers without an estate come last.
+  - Empty cells show `-`; the row action is an icon.
+- **Form:**
+  - Estates are listed by name only.
+  - Required fields are marked with *, including Tel number, which the browser and the server both require.
+  - Account date and Last pay date default to today: the device date at once, then the server date.
+- **New account date:** must be between 1 January of the current year and today (server Nairobi date). Edits apply this only when the date changes, so older customers stay editable.
+- **Tel numbers:**
+  - A tel or second tel already used by any other customer, as tel or second tel, is refused. The two numbers must also differ.
+  - Each number is checked when you leave the field, naming the customer who uses it. The server checks again on save.
+  - Edits check only numbers that changed, so the 2 existing customers who share a second tel stay editable.
+- **First payment month:** unchanged. It defaults to the coming month, or to the current month when the company setting "Current month as start month" is on (owner kept the setting).
+- **Endpoints:**
+  - `GET /api/customers?estateId&houseNo`.
+  - `GET /api/customers/phone-check?number&exceptId` (customers.write).
+  - `/api/customers/estate-options` now needs only customers.read (for the filter).
+  - No migration.
+- **Dialogs (all modules):** X at the top right; Save and add another on the bottom left; Save, then a red Cancel.
+
+| Check | Expected result | Owner result |
+|---|---|---|
+| Open Customers | Active only; sorted by estate, then house no.; columns start Name, Tel; no Account or M-Pesa name column; charges 0 rows highlighted; empty cells show - | Pending |
+| Pick an estate, then type a house no. | House no. box enables only with an estate; results narrow; clearing the estate clears it | Pending |
+| New customer | Account date and Last pay date show today; estates by name only; required fields marked * | Pending |
+| New customer with a 2025 account date, or a future date | Field message; the server refuses too; nothing saved | Pending |
+| New customer without a tel | Tel number highlighted; nothing saved | Pending |
+| Type a tel used by another customer (as tel or second tel), leave the field | "Already used by customer CA… (NAME)"; saving is refused | Pending |
+| Same number in tel and second tel | "Must differ from the tel number." | Pending |
+| Edit an old customer (e.g. 2022 account date) without touching date or tels | Saves normally | Pending |
+| Any dialog: X, Save and add another, Save, Cancel | X closes like Cancel; Save and add another on the left; Cancel red, after Save | Pending |
+
 ## Known limits
 
 - Excel upload/import/export/template is a later part (owner decision).

@@ -34,6 +34,15 @@ Screenshots define appearance and interaction direction. Their banking/purchasin
 5. Provide visible loading, no-results and safe error states. Empty state should explain filters or the available New action, as in the owner reference. No hidden data errors or silent false success.
 6. Make row actions explicit and permission-aware. Confirm consequential actions with the shared confirmation dialog; cancellation must leave data unchanged.
 
+## Owner rules added 19 December 2026
+
+These apply to every list and dialog, existing and new:
+
+- **Table row actions are icons, not words.** Use the shared `row-action` button with an `app-icon` (edit pencil, view eye, or an action-specific icon). Every icon button carries a `title` tooltip and an `aria-label` naming the action and the row.
+- **Empty cells show `-`** (hyphen), never `—`.
+- **Every modal has a closing X at the top right.** It behaves exactly like Escape: it is disabled while a save is in progress and goes through the same unsaved-changes confirmation as Cancel. Hide it only where closing is not allowed, such as a required first password change (`[closable]="false"`).
+- **Dialog footer order:** `Save and add another` alone on the bottom left (where the form offers it). On the right: **Save** first, then **Cancel**, and Cancel has a red background (`cancel-button`). Read-only dialogs keep a single Close. The shared Yes/No confirmation keeps the owner's outlined No and orange Yes.
+
 ## Modal forms, details and messages
 
 - Business create/edit/detail entry happens in modals/dialogs/popups, not long inline or full-page forms. Reuse shared modal patterns rather than implementing a different overlay per module.

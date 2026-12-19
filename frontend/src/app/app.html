@@ -6,6 +6,8 @@
         <a routerLink="/" routerLinkActive="nav-active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page"><app-icon name="home" class="h-4 w-4" /><span>Home</span></a>
         @if (auth.can('estates.read')) { <a routerLink="/estates" routerLinkActive="nav-active" ariaCurrentWhenActive="page"><app-icon name="estates" class="h-4 w-4" /><span>Estates</span></a> }
         @if (auth.can('customers.read')) { <a routerLink="/customers" routerLinkActive="nav-active" ariaCurrentWhenActive="page"><app-icon name="customers" class="h-4 w-4" /><span>Customers</span></a> }
+        @if (auth.can('opening-balances.read')) { <a routerLink="/opening-balances" routerLinkActive="nav-active" ariaCurrentWhenActive="page"><app-icon name="balance" class="h-4 w-4" /><span>Opening balances</span></a> }
+        @if (auth.can('settings.read')) { <a routerLink="/settings" routerLinkActive="nav-active" ariaCurrentWhenActive="page"><app-icon name="settings" class="h-4 w-4" /><span>Settings</span></a> }
       </nav>
       <div class="tenant-context" [title]="user.tenant.name">{{ user.tenant.name }}</div>
       <details class="account-menu" #accountMenu>

@@ -114,7 +114,13 @@ internal sealed class TenantApiHost(IsolatedTenantDatabases databases) : WebAppl
         .UseSetting("ConnectionStrings:Master", databases.Master)
         .UseSetting("ConnectionStrings:TenantOne", databases.TenantA)
         .UseSetting("ConnectionStrings:TenantTwo", databases.TenantB)
-        .UseSetting("ConnectionStrings:Application", "");
+        .UseSetting("ConnectionStrings:Application", "")
+        // Synthetic test-only cipher values (the real desktop values live only in server secrets).
+        .UseSetting("DesktopCompatibility:SmsCipherKey", SyntheticCipherKey)
+        .UseSetting("DesktopCompatibility:SmsCipherIv", SyntheticCipherIv);
+
+    public const string SyntheticCipherKey = "synthetic-test-key-0123456789abc";
+    public const string SyntheticCipherIv = "synthetic-iv-012";
 
     public HttpClient Client() => CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
     public async Task<InternalUser> Seed(string role, bool mirror = false)

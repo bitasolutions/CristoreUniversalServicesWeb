@@ -14,6 +14,11 @@ let nextDialogId = 0;
           <div class="min-w-0"><h2 [id]="titleId">{{ title() }}</h2>
             @if (description()) { <p [id]="descriptionId">{{ description() }}</p> }
           </div>
+          @if (closable()) {
+            <button type="button" class="dialog-close" [disabled]="busy()" aria-label="Close" title="Close" (click)="requestClose()">
+              <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            </button>
+          }
         </header>
         <div class="dialog-body" [id]="bodyId"><ng-content /></div>
         <footer class="dialog-actions"><ng-content select="[dialog-actions]" /></footer>
@@ -29,6 +34,8 @@ export class DialogComponent implements OnDestroy {
   /** Wider layout for multi-column business forms; height and internal scrolling are unchanged. */
   readonly wide = input(false);
   readonly kind = input<'dialog' | 'alertdialog'>('dialog');
+  /** Shows the top-right X. Off only where closing is not allowed (e.g. a required password change). */
+  readonly closable = input(true);
   readonly dismissed = output<void>();
   readonly titleId = `dialog-title-${++nextDialogId}`;
   readonly descriptionId = `dialog-description-${nextDialogId}`;
@@ -52,6 +59,8 @@ export class DialogComponent implements OnDestroy {
     event.preventDefault();
     if (!this.busy()) this.dismissed.emit();
   }
+  /** The X does exactly what Escape does: asks the owner to close; never while a write is in progress. */
+  requestClose(): void { if (!this.busy()) this.dismissed.emit(); }
   private close(): void {
     this.element()?.nativeElement.close(); this.locks.setLocked(this, false);
     if (this.previousFocus?.isConnected) this.previousFocus.focus();

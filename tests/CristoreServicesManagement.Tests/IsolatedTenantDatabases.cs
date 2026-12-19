@@ -74,6 +74,8 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime
             await Script(connection, "database/universal/004_estate_runtime_access.sql");
             await using (var tenant = new SqlConnection(connection)) await tenant.ExecuteAsync(DesktopCustomerTables);
             await Script(connection, "database/universal/005_customer_runtime_access.sql");
+            await Script(connection, "database/universal/006_opening_balances_access.sql");
+            await Script(connection, "database/universal/007_settings_access.sql");
         }
     }
 
@@ -89,7 +91,7 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime
         """;
 
     // Synthetic copies of the canonical desktop customer-side tables as inspected read-only in universal
-    // (types, nullability, defaults, keys, unique indexes). company_details is reduced to the columns M04 reads.
+    // (types, nullability, defaults, keys, unique indexes). company_details and tblsmssettings are full copies (M06).
     // Seeded with a numbering row only; no production rows are copied.
     public const string DesktopCustomerTables = """
         CREATE TABLE dbo.customer (
@@ -121,8 +123,20 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime
          supplier_acc bigint NOT NULL DEFAULT ((1)), expenses_acc bigint NOT NULL DEFAULT ((1)), service_code bigint NOT NULL DEFAULT ((1)),
          invoice_no bigint NOT NULL DEFAULT ((1)), delivery_no bigint NOT NULL DEFAULT ((1)), estate_code bigint NOT NULL DEFAULT ((1)));
         INSERT dbo.system_code(idsystem_code,customer_acc) VALUES(1,500000);
-        CREATE TABLE dbo.company_details (idcompany int NOT NULL CONSTRAINT primary5 PRIMARY KEY, CurrentMonthAsStartMonth bit NOT NULL DEFAULT ((0)));
-        INSERT dbo.company_details(idcompany) VALUES(1);
+        CREATE TABLE dbo.company_details (
+         idcompany int NOT NULL CONSTRAINT primary5 PRIMARY KEY, name varchar(255) NOT NULL, address varchar(110) NULL, contact varchar(50) NULL,
+         footer1 varchar(max) NULL, footer2 varchar(max) NULL, email varchar(100) NOT NULL, image varbinary(max) NOT NULL, lnm varchar(30) NULL,
+         EnableWhatsApp bit NOT NULL DEFAULT ((0)), AutoClear bit NOT NULL DEFAULT ((0)), SendPaymentReceipt bit NOT NULL DEFAULT ((0)),
+         MpesaApi bit NOT NULL DEFAULT ((0)), ServerUrl varchar(150) NULL, UseWhatApi bit NULL DEFAULT ((0)),
+         WhatApibaseUrl varchar(150) NOT NULL DEFAULT ('https://api.apiwap.com/api/v1'), WhatApiKey varchar(150) NOT NULL DEFAULT (''),
+         IsThirdPartyWhatApp bit NOT NULL DEFAULT ((0)), SenderNo varchar(50) NULL, InstanceName varchar(50) NULL,
+         CurrentMonthAsStartMonth bit NOT NULL DEFAULT ((0)), UseSmsGatewayApp bit NOT NULL DEFAULT ((0)));
+        CREATE UNIQUE INDEX name_unique1 ON dbo.company_details(name);
+        INSERT dbo.company_details(idcompany,name,address,contact,email,image,WhatApiKey) VALUES(1,'SYNTHETIC CO','NAIROBI','0700000000','',0x89504E470D0A1A0A,'synthetic-whatsapp-key');
+        CREATE TABLE dbo.tblsmssettings (
+         id int IDENTITY(1,1) NOT NULL CONSTRAINT primary34 PRIMARY KEY, comno varchar(55) NULL, baud int NULL, gsmtimeout int NULL,
+         apiaddress varchar(100) NULL, apikey varchar(100) NULL, senderid varchar(100) NULL, partnerid varchar(100) NULL, mode int NULL, pin int NULL,
+         whatsapp varchar(13) NULL);
         """;
 
     private Task<int> Register(SqlConnection db, Guid id, string code, string key, string connection) => db.ExecuteAsync(

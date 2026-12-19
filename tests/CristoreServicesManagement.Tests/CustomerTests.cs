@@ -113,7 +113,7 @@ public sealed class CustomerTests(IsolatedTenantDatabases databases)
             (ok with { Category = "Invoice" }, "Customer type is not selected."),
             (ok with { FirstPaymentMonth = "Smarch" }, "first payment month is not selected."),
             (ok with { Contact1 = "07123456789" }, "at most 10 characters"),
-            (ok with { Contact1 = taken }, "Tel number is already used"),
+            (ok with { Contact1 = taken }, $"Tel number {taken} is already used"),
             (ok with { EstateId = null }, "Select an estate."),
             (ok with { EstateId = 2147483000 }, "selected estate is not available"),
             (ok with { Charges = -1 }, "Charges must be zero or more"),
@@ -185,11 +185,81 @@ public sealed class CustomerTests(IsolatedTenantDatabases databases)
         foreach (var status in new[] { "Active", "Active", "InActive" })
             ids.Add((await (await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone(), name: marker + " person") with { Status = status })).Content.ReadFromJsonAsync<CustomerView>())!.Id);
         var page = (await client.GetFromJsonAsync<CustomerPage>($"/api/customers?search={marker.ToUpperInvariant()}&take=2"))!;
-        Assert.Equal(3, page.Total); Assert.Equal(ids.OrderDescending().Take(2), page.Items.Select(i => i.Id));
-        Assert.Equal(new[] { ids.Min() }, (await client.GetFromJsonAsync<CustomerPage>($"/api/customers?search={marker}&skip=2&take=2"))!.Items.Select(i => i.Id));
+        Assert.Equal(3, page.Total); Assert.Equal(ids.Order().Take(2), page.Items.Select(i => i.Id)); // same estate and house no.: house code order
+        Assert.Equal(new[] { ids.Max() }, (await client.GetFromJsonAsync<CustomerPage>($"/api/customers?search={marker}&skip=2&take=2"))!.Items.Select(i => i.Id));
         Assert.Equal(1, (await client.GetFromJsonAsync<CustomerPage>($"/api/customers?search={marker}&status=InActive"))!.Total);
         Assert.Equal(0, (await client.GetFromJsonAsync<CustomerPage>($"/api/customers?search={marker[..2]}%25{marker[3..]}"))!.Total);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/customers?status=Closed")).StatusCode);
+    }
+
+    [InternalSqlFact]
+    public async Task ListFiltersByEstateAndHouseNoAndSortsByHouseNoWithinEstate()
+    {
+        var (host, client) = await Admin(); await using var _h = host; using var _c = client;
+        var first = await Estate(); var second = await Estate();
+        async Task<int> Add(int estateId, string houseNo) =>
+            (await (await client.PostAsJsonAsync("/api/customers", Input(estateId, Phone()) with { HouseNo = houseNo })).Content.ReadFromJsonAsync<CustomerView>())!.Id;
+        var c = await Add(first.Id, "C7"); var blank = await Add(first.Id, ""); var a = await Add(first.Id, "A1"); var other = await Add(second.Id, "A1");
+        var page = (await client.GetFromJsonAsync<CustomerPage>($"/api/customers?estateId={first.Id}"))!;
+        Assert.Equal(new[] { a, c, blank }, page.Items.Select(i => i.Id)); // house no. order, blanks last
+        var house = (await client.GetFromJsonAsync<CustomerPage>($"/api/customers?estateId={first.Id}&houseNo=a"))!;
+        Assert.Equal(new[] { a }, house.Items.Select(i => i.Id)); // prefix match, other estate excluded
+        Assert.DoesNotContain(other, house.Items.Select(i => i.Id));
+    }
+
+    [InternalSqlFact]
+    public async Task NewAccountDateMustBeInCurrentYearAndNotInFuture()
+    {
+        var (host, client) = await Admin(); await using var _h = host; using var _c = client;
+        var estate = await Estate();
+        var today = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Africa/Nairobi")).Date;
+        foreach (var (date, message) in new[] { (new DateTime(Year - 1, 12, 31), "earlier year"), (today.AddDays(1), "future") })
+        {
+            var response = await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone(), accountDate: date));
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains(message, await response.Content.ReadAsStringAsync());
+        }
+        var created = (await (await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone(), accountDate: new DateTime(Year, 1, 1)))).Content.ReadFromJsonAsync<CustomerView>())!;
+
+        // A legacy account date stays editable while unchanged; changing it applies the rule.
+        await using var db = new SqlConnection(databases.TenantA);
+        await db.ExecuteAsync("UPDATE dbo.customer SET account_date=@date WHERE idcustomer=@Id", new { date = new DateTime(Year - 3, 4, 12), created.Id });
+        var legacy = (await client.GetFromJsonAsync<CustomerView>($"/api/customers/{created.Id}"))!;
+        var ok = await client.PutAsJsonAsync($"/api/customers/{created.Id}", new CustomerUpdate(AsInput(legacy), AsInput(legacy) with { Road = "Thika Rd" }));
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var edited = (await ok.Content.ReadFromJsonAsync<CustomerView>())!;
+        var refused = await client.PutAsJsonAsync($"/api/customers/{created.Id}", new CustomerUpdate(AsInput(edited), AsInput(edited) with { AccountDate = new DateTime(Year - 1, 6, 1) }));
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+    }
+
+    [InternalSqlFact]
+    public async Task TelNumbersCannotBeSharedAsTelOrSecondTel()
+    {
+        var (host, client) = await Admin(); await using var _h = host; using var _c = client;
+        var estate = await Estate();
+        var (p1, p2, p3) = (Phone(), Phone(), Phone());
+        var owner = (await (await client.PostAsJsonAsync("/api/customers", Input(estate.Id, p1) with { Contact2 = p2 })).Content.ReadFromJsonAsync<CustomerView>())!;
+        foreach (var (input, message) in new[]
+        {
+            (Input(estate.Id, p2), $"Tel number {p2} is already used by customer {owner.Account}"),
+            (Input(estate.Id, Phone()) with { Contact2 = p1 }, $"Second tel number {p1} is already used by customer {owner.Account}"),
+            (Input(estate.Id, p3) with { Contact2 = p3 }, "Second tel number must differ"),
+        })
+        {
+            var response = await client.PostAsJsonAsync("/api/customers", input);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains(message, await response.Content.ReadAsStringAsync());
+        }
+        var check = (await client.GetFromJsonAsync<PhoneCheck>($"/api/customers/phone-check?number={p2}"))!;
+        Assert.Equal((true, owner.Account), (check.InUse, check.Account));
+        Assert.False((await client.GetFromJsonAsync<PhoneCheck>($"/api/customers/phone-check?number={p2}&exceptId={owner.Id}"))!.InUse);
+
+        // A legacy shared second tel does not block unrelated edits of either customer.
+        var other = (await (await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone()))).Content.ReadFromJsonAsync<CustomerView>())!;
+        await using var db = new SqlConnection(databases.TenantA);
+        await db.ExecuteAsync("UPDATE dbo.customer SET contact2=@p2 WHERE idcustomer=@Id", new { p2, other.Id });
+        var legacy = (await client.GetFromJsonAsync<CustomerView>($"/api/customers/{other.Id}"))!;
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"/api/customers/{other.Id}", new CustomerUpdate(AsInput(legacy), AsInput(legacy) with { Road = "Thika Rd" }))).StatusCode);
     }
 
     [InternalSqlFact]
@@ -204,7 +274,8 @@ public sealed class CustomerTests(IsolatedTenantDatabases databases)
         await db.ExecuteAsync("INSERT app.UserPermissions(UserId,Permission) VALUES(@Id,N'customers.read')", user);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/customers")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/customers/defaults")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/customers/estate-options")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/customers/estate-options")).StatusCode); // list estate filter
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/customers/phone-check?number=0700000000")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone()))).StatusCode);
         await db.ExecuteAsync("INSERT app.UserPermissions(UserId,Permission) VALUES(@Id,N'customers.write')", user);
         Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone()))).StatusCode);
@@ -219,7 +290,8 @@ public sealed class CustomerTests(IsolatedTenantDatabases databases)
         {
             Assert.True(await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM dbo.customer") > 0);
             foreach (var sql in new[] { "DELETE dbo.customer WHERE 1=0", "DELETE dbo.customer_statement WHERE 1=0", "DELETE dbo.balance WHERE 1=0", "UPDATE dbo.customer_statement SET paid=paid WHERE 1=0" })
-                Assert.Equal(229, (await Assert.ThrowsAsync<SqlException>(() => db.ExecuteAsync(sql))).Number);
+                // 229 = object permission denied; 230 = column permission denied (006 grants UPDATE on the amount column only).
+                Assert.Contains((await Assert.ThrowsAsync<SqlException>(() => db.ExecuteAsync(sql))).Number, new[] { 229, 230 });
         }
         finally { await db.ExecuteAsync("REVERT"); }
     }

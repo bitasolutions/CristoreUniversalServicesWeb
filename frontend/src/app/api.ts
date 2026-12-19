@@ -22,6 +22,41 @@ export interface CustomerInput {
 }
 export interface CustomerPage { items: Customer[]; total: number }
 export interface CustomerDefaults { nextAccount: string; today: string; firstPaymentMonth: string }
+/** Another customer already uses the number as tel or second tel; the server refuses it on save. */
+export interface PhoneCheck { inUse: boolean; account: string | null; name: string | null }
+
+/** M05: one canonical dbo.balance year row (id = idbalance). paid = sum of the twelve month columns. statement* = the OB/{account} line, if any (detail only). */
+export interface BalanceRow {
+  id: number; account: string; name: string | null; houseCode: string | null; estateId: number | null; estateName: string | null; year: number;
+  charges: number; bf: number; openingBalance: number; cBalance: number; paid: number; customerCharges: number | null;
+  statementAmount: number | null; statementYear: number | null; firstYear: number | null; lastYear: number | null;
+}
+export interface BalancePage { items: BalanceRow[]; total: number }
+/** Values as loaded; a correction is rejected with 409 if the row changed since. */
+export interface BalanceSnapshot { charges: number; bf: number; openingBalance: number; cBalance: number; paid: number }
+
+/** M06: canonical dbo.company_details. Secrets are write-only: only whatApiKeySet is returned; send newWhatApiKey to replace. */
+export interface CompanySettings {
+  id: number; name: string; address: string; contact: string; email: string; footer1: string; footer2: string; lnm: string;
+  sendPaymentReceipt: boolean; autoClear: boolean; enableWhatsApp: boolean; mpesaApi: boolean; serverUrl: string; useWhatApi: boolean;
+  whatApiBaseUrl: string; whatApiKeySet: boolean; instanceName: string; senderNo: string; currentMonthAsStartMonth: boolean;
+  useSmsGatewayApp: boolean; hasLogo: boolean; version: string;
+}
+export interface CompanySettingsInput {
+  name: string; address: string; contact: string; email: string; footer1: string; footer2: string; lnm: string;
+  sendPaymentReceipt: boolean; autoClear: boolean; enableWhatsApp: boolean; mpesaApi: boolean; serverUrl: string; useWhatApi: boolean;
+  whatApiBaseUrl: string; newWhatApiKey: string | null; instanceName: string; senderNo: string; currentMonthAsStartMonth: boolean;
+  useSmsGatewayApp: boolean; logoBase64: string | null;
+}
+/** M06: canonical dbo.tblsmssettings. apiKeyEditable is false until the server cipher is configured. */
+export interface SmsSettings {
+  id: number; comNo: string; baud: number | null; gsmTimeOut: number | null; apiAddress: string; apiKeySet: boolean; apiKeyEditable: boolean;
+  senderId: string; partnerId: string; mode: number | null; pin: number | null; whatsApp: string; version: string;
+}
+export interface SmsSettingsInput {
+  comNo: string; baud: number | null; gsmTimeOut: number | null; apiAddress: string; newApiKey: string | null; senderId: string; partnerId: string;
+  mode: number | null; pin: number | null; whatsApp: string;
+}
 
 export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL', { providedIn: 'root', factory: () => '/api' });
 export class ApiError extends Error {

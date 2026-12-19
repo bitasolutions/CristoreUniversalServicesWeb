@@ -56,8 +56,8 @@ const PAGE = 15;
                   <td class="px-3 py-2 text-right tabular-nums">{{ estate.startNo }}</td>
                   <td class="px-3 py-2 text-right tabular-nums">{{ estate.charges | number: '1.2-2' }}</td>
                   <td class="px-3 py-1 text-right">
-                    <button type="button" class="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-white" (click)="openEstate(estate)"
-                      [attr.aria-label]="(canWrite() ? 'Edit estate ' : 'View estate ') + estate.code">{{ canWrite() ? 'Edit' : 'View' }}</button>
+                    <button type="button" class="row-action" (click)="openEstate(estate)" [attr.title]="canWrite() ? 'Edit' : 'View'"
+                      [attr.aria-label]="(canWrite() ? 'Edit estate ' : 'View estate ') + estate.code"><app-icon [name]="canWrite() ? 'edit' : 'view'" class="h-4 w-4" /></button>
                   </td>
                 </tr>
               }

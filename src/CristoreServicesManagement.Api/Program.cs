@@ -26,6 +26,12 @@ builder.Services.AddScoped<IApplicationStore>(sp => new SqlApplicationStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<ICustomerStore>(sp => new SqlCustomerStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<IOpeningBalanceStore>(sp => new SqlOpeningBalanceStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddSingleton<IDesktopSecretProtector>(new DesktopSecretProtector(
+    builder.Configuration["DesktopCompatibility:SmsCipherKey"], builder.Configuration["DesktopCompatibility:SmsCipherIv"]));
+builder.Services.AddScoped<ISettingsStore>(sp => new SqlSettingsStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IDesktopSecretProtector>()));
 builder.Services.AddSingleton<IPasswordHasher<UserRecord>, PasswordHasher<UserRecord>>();
 builder.Services.AddSingleton<IAntiforgeryAdditionalDataProvider, TenantAntiforgeryData>();
 builder.Services.AddAntiforgery(o => { o.HeaderName = "X-CSRF-TOKEN"; o.Cookie.SecurePolicy = CookieSecurePolicy.Always; o.Cookie.SameSite = SameSiteMode.Strict; });
@@ -138,13 +144,29 @@ app.MapGet("/api/estates", async (IApplicationStore store, CancellationToken ct)
 app.MapGet("/api/estates/{id:int}", async (int id, IApplicationStore store, CancellationToken ct) => await store.Estate(id, ct) is { } estate ? Results.Ok(estate) : Results.NotFound()).RequireAuthorization("estates.read");
 app.MapPost("/api/estates", async (EstateInput input, IApplicationStore store, HttpContext ctx, CancellationToken ct) => { var estate = await store.CreateEstate(input, GetActor(ctx), ct); return Results.Created($"/api/estates/{estate.Id}", estate); }).RequireAuthorization("estates.write");
 app.MapPut("/api/estates/{id:int}", async (int id, EstateUpdate update, IApplicationStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateEstate(id, update, GetActor(ctx), ct) is { } estate ? Results.Ok(estate) : Results.NotFound()).RequireAuthorization("estates.write");
-app.MapGet("/api/customers", async (string? search, string? status, int? skip, int? take, ICustomerStore store, CancellationToken ct) => Results.Ok(await store.Customers(search, status, skip ?? 0, take ?? 15, ct))).RequireAuthorization("customers.read");
+app.MapGet("/api/customers", async (string? search, string? status, int? estateId, string? houseNo, int? skip, int? take, ICustomerStore store, CancellationToken ct) => Results.Ok(await store.Customers(search, status, estateId, houseNo, skip ?? 0, take ?? 15, ct))).RequireAuthorization("customers.read");
 app.MapGet("/api/customers/defaults", async (ICustomerStore store, CancellationToken ct) => Results.Ok(await store.Defaults(ct))).RequireAuthorization("customers.write");
 // Estate choices for the customer form, so customer editors need no separate estates.read grant (estate list is non-sensitive reference data).
-app.MapGet("/api/customers/estate-options", async (IApplicationStore store, CancellationToken ct) => Results.Ok(await store.Estates(ct))).RequireAuthorization("customers.write");
+// Read access too: the list filters by estate.
+app.MapGet("/api/customers/estate-options", async (IApplicationStore store, CancellationToken ct) => Results.Ok(await store.Estates(ct))).RequireAuthorization("customers.read");
+app.MapGet("/api/customers/phone-check", async (string? number, int? exceptId, ICustomerStore store, CancellationToken ct) => Results.Ok(await store.PhoneInUse(number, exceptId, ct))).RequireAuthorization("customers.write");
 app.MapGet("/api/customers/{id:int}", async (int id, ICustomerStore store, CancellationToken ct) => await store.Customer(id, ct) is { } customer ? Results.Ok(customer) : Results.NotFound()).RequireAuthorization("customers.read");
 app.MapPost("/api/customers", async (CustomerInput input, ICustomerStore store, HttpContext ctx, CancellationToken ct) => { var customer = await store.Create(input, GetActor(ctx), ct); return Results.Created($"/api/customers/{customer.Id}", customer); }).RequireAuthorization("customers.write");
 app.MapPut("/api/customers/{id:int}", async (int id, CustomerUpdate update, ICustomerStore store, HttpContext ctx, CancellationToken ct) => await store.Update(id, update, GetActor(ctx), ct) is { } customer ? Results.Ok(customer) : Results.NotFound()).RequireAuthorization("customers.write");
+app.MapGet("/api/opening-balances/years", async (IOpeningBalanceStore store, CancellationToken ct) => Results.Ok(await store.Years(ct))).RequireAuthorization("opening-balances.read");
+// Estate filter choices, so opening-balance readers need no separate estates.read grant.
+app.MapGet("/api/opening-balances/estate-options", async (IApplicationStore store, CancellationToken ct) => Results.Ok(await store.Estates(ct))).RequireAuthorization("opening-balances.read");
+app.MapGet("/api/opening-balances", async (int year, string? search, int? estateId, int? skip, int? take, IOpeningBalanceStore store, CancellationToken ct) => Results.Ok(await store.Rows(year, search, estateId, skip ?? 0, take ?? 15, ct))).RequireAuthorization("opening-balances.read");
+app.MapGet("/api/opening-balances/{id:int}", async (int id, IOpeningBalanceStore store, CancellationToken ct) => await store.Row(id, ct) is { } row ? Results.Ok(row) : Results.NotFound()).RequireAuthorization("opening-balances.read");
+app.MapPut("/api/opening-balances/{id:int}/opening", async (int id, OpeningBalanceChange change, IOpeningBalanceStore store, HttpContext ctx, CancellationToken ct) => await store.ChangeOpening(id, change, GetActor(ctx), ct) is { } row ? Results.Ok(row) : Results.NotFound()).RequireAuthorization("opening-balances.write");
+app.MapPut("/api/opening-balances/{id:int}/charges", async (int id, BalanceChargesChange change, IOpeningBalanceStore store, HttpContext ctx, CancellationToken ct) => await store.ChangeCharges(id, change, GetActor(ctx), ct) is { } row ? Results.Ok(row) : Results.NotFound()).RequireAuthorization("opening-balances.write");
+// M06 tenant settings. A missing settings row returns 204 (the form then creates it).
+app.MapGet("/api/settings/company", async (ISettingsStore store, CancellationToken ct) => await store.Company(ct) is { } s ? Results.Ok(s) : Results.NoContent()).RequireAuthorization("settings.read");
+// The company logo is the tenant header image: any signed-in user of the tenant may see it.
+app.MapGet("/api/settings/company/logo", async (ISettingsStore store, CancellationToken ct) => await store.Logo(ct) is { } logo ? Results.File(logo, CristoreServicesManagement.Domain.SettingsRules.ImageType(logo) ?? "application/octet-stream") : Results.NotFound()).RequireAuthorization();
+app.MapPut("/api/settings/company", async (CompanySettingsUpdate update, ISettingsStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.SaveCompany(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
+app.MapGet("/api/settings/sms", async (ISettingsStore store, CancellationToken ct) => await store.Sms(ct) is { } s ? Results.Ok(s) : Results.NoContent()).RequireAuthorization("settings.read");
+app.MapPut("/api/settings/sms", async (SmsSettingsUpdate update, ISettingsStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.SaveSms(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
 app.Run();
 
 static Actor GetActor(HttpContext ctx) => new(long.Parse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ctx.TraceIdentifier);

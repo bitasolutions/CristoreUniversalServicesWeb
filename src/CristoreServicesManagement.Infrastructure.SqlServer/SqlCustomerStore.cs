@@ -26,28 +26,39 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
         c.FirstPaymentMonth AS FirstPaymentMonth
         """;
     private const string From = "FROM dbo.customer c LEFT JOIN dbo.estate e ON e.id=c.estateid";
+    // Owner order: estate, house no., then house code; customers without an estate and blank house nos. sort last.
+    private const string Order = """
+        CASE WHEN e.estate IS NULL THEN 1 ELSE 0 END, e.estate, CASE WHEN ISNULL(c.gate_house_no,'')='' THEN 1 ELSE 0 END, c.gate_house_no, c.estate_no, c.idcustomer
+        """;
+
+    private static string Like(string value) => value.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]");
 
     private DateTime Now() => TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Nairobi).DateTime;
     private static DbString Ansi(string? value, int length) => new() { Value = value, IsAnsi = true, Length = length };
     private async Task<SqlConnection> Open(CancellationToken ct) => (SqlConnection)await connections.OpenAsync(ct);
 
-    public async Task<CustomerPage> Customers(string? search, string? status, int skip, int take, CancellationToken ct)
+    public async Task<CustomerPage> Customers(string? search, string? status, int? estateId, string? houseNo, int skip, int take, CancellationToken ct)
     {
         skip = Math.Max(0, skip); take = Math.Clamp(take, 1, 100);
         var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         if (term is { Length: > 100 }) throw new ArgumentException("Search must be at most 100 characters.");
         if (status is not null && !CustomerRules.Statuses.Contains(status)) throw new ArgumentException("Unknown status filter.");
+        var house = string.IsNullOrWhiteSpace(houseNo) ? null : houseNo.Trim();
+        if (house is { Length: > 45 }) throw new ArgumentException("House no. filter must be at most 45 characters.");
         // Desktop filter: name, M-Pesa name, tel 1, tel 2; extended with account and house code. Server-side because the list is large.
-        var pattern = term is null ? null : "%" + term.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";
+        var pattern = term is null ? null : "%" + Like(term) + "%";
+        // Owner filter: house no. (gate_house_no), offered once an estate is chosen; prefix match.
+        var housePattern = house is null ? null : Like(house) + "%";
         const string where = """
             WHERE (@status IS NULL OR c.status=@status) AND (@pattern IS NULL OR c.name LIKE @pattern OR c.mpesaname LIKE @pattern
               OR c.contact1 LIKE @pattern OR c.contact2 LIKE @pattern OR c.account LIKE @pattern OR c.estate_no LIKE @pattern)
+              AND (@estateId IS NULL OR c.estateid=@estateId) AND (@housePattern IS NULL OR c.gate_house_no LIKE @housePattern)
             """;
-        var args = new { status = Ansi(status, 45), pattern = Ansi(pattern, 255), skip, take }; // DbString with a null value binds as SQL NULL
+        var args = new { status = Ansi(status, 45), pattern = Ansi(pattern, 255), estateId, housePattern = Ansi(housePattern, 100), skip, take }; // DbString with a null value binds as SQL NULL
         await using var c = await Open(ct);
         var total = await c.QuerySingleAsync<int>(new CommandDefinition($"SELECT COUNT(*) {From} {where}", args, cancellationToken: ct));
         var items = (await c.QueryAsync<CustomerView>(new CommandDefinition(
-            $"SELECT {Columns} {From} {where} ORDER BY c.idcustomer DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY", args, cancellationToken: ct))).AsList();
+            $"SELECT {Columns} {From} {where} ORDER BY {Order} OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY", args, cancellationToken: ct))).AsList();
         return new(items, total);
     }
 
@@ -73,9 +84,11 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
         // leaving no statement/balance. An estate is therefore required to create a customer.
         if (v.EstateId is null) throw new ArgumentException("Select an estate.");
         var now = Now();
+        CustomerRules.AccountDateInCurrentYear(v.AccountDate, now);
+        var phones = CustomerRules.Phones(v.Contact1, v.Contact2);
         await using var c = await Open(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
-        await EnsureContactUnique(c, tx, 0, v.Contact1, ct);
+        await EnsurePhonesFree(c, tx, 0, phones, v.Contact1, ct);
         var estate = await LockEstate(c, tx, v.EstateId.Value, ct);
         var code = await c.QuerySingleOrDefaultAsync<CodeRow>(new CommandDefinition(
             "SELECT TOP (1) idsystem_code AS Id, customer_acc AS Next FROM dbo.system_code WITH (UPDLOCK, HOLDLOCK) ORDER BY idsystem_code", transaction: tx, cancellationToken: ct))
@@ -144,7 +157,12 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
         var x = update.Changes;
         var v = CustomerRules.Normalize(x.Name, x.MpesaName, x.Contact1, x.Contact2, x.Status, x.AccountDate, x.Category, x.EstateId, x.HouseNo, x.Road,
             x.PaymentPeriod, x.Charges, x.PreviousPayDate, 0, x.SmsAllowed, x.WhatsAppAllowed, x.FirstPaymentMonth, before.Status, before.Category);
-        await EnsureContactUnique(c, tx, id, v.Contact1, ct);
+        // New rules apply to what the edit changes, so existing rows (older account dates, 2 legacy shared second tels) stay editable.
+        if (v.AccountDate.Date != before.AccountDate.Date) CustomerRules.AccountDateInCurrentYear(v.AccountDate, Now());
+        var kept = new[] { before.Contact1?.Trim() ?? "", before.Contact2?.Trim() ?? "" };
+        var changed = new[] { v.Contact1, v.Contact2 }.Where(p => p.Length > 0 && !kept.Contains(p)).ToArray();
+        if (changed.Length > 0 || v.Contact1 != kept[0] || v.Contact2 != kept[1]) CustomerRules.Phones(v.Contact1, v.Contact2);
+        if (changed.Length > 0) await EnsurePhonesFree(c, tx, id, changed, v.Contact1, ct);
         // Desktop defect fixed: edits no longer replace the house code with the bare estate code. Owner decision:
         // unchanged estate keeps the house code; a different estate assigns that estate's next number.
         var houseCode = before.HouseCode;
@@ -208,12 +226,29 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
             "SELECT id AS Id, estate_no AS Code, start_no AS StartNo FROM dbo.estate WITH (UPDLOCK, HOLDLOCK) WHERE id=@estateId", new { estateId }, tx, cancellationToken: ct))
         ?? throw new ArgumentException("The selected estate is not available.");
 
-    private static async Task EnsureContactUnique(SqlConnection c, DbTransaction tx, int id, string contact1, CancellationToken ct)
+    private sealed record PhoneOwner(string Account, string Name);
+
+    /// <summary>Another customer whose tel or second tel is this number (owner rule: tel numbers are not shared).</summary>
+    private static Task<PhoneOwner?> PhoneOwnerOf(SqlConnection c, DbTransaction? tx, int exceptId, string number, CancellationToken ct, bool locked = false) =>
+        c.QueryFirstOrDefaultAsync<PhoneOwner>(new CommandDefinition(
+            $"SELECT TOP (1) account AS Account, name AS Name FROM dbo.customer {(locked ? "WITH (UPDLOCK, HOLDLOCK)" : "")} WHERE (contact1=@number OR contact2=@number) AND idcustomer<>@exceptId ORDER BY idcustomer",
+            new { number = Ansi(number, 10), exceptId }, tx, cancellationToken: ct));
+
+    public async Task<PhoneCheck> PhoneInUse(string? number, int? exceptId, CancellationToken ct)
     {
-        // dbo.customer has a unique index on contact1; the desktop showed the raw SQL error.
-        if (await c.QuerySingleAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM dbo.customer WITH (UPDLOCK, HOLDLOCK) WHERE contact1=@contact1 AND idcustomer<>@id",
-                new { contact1 = Ansi(contact1, 10), id }, tx, cancellationToken: ct)) > 0)
-            throw new ArgumentException("Tel number is already used by another customer.");
+        var n = (number ?? "").Trim();
+        if (n.Length is 0 or > 10) throw new ArgumentException("Enter a tel number of up to 10 characters.");
+        await using var c = await Open(ct);
+        var owner = await PhoneOwnerOf(c, null, exceptId ?? 0, n, ct);
+        return new(owner is not null, owner?.Account, owner?.Name);
+    }
+
+    private static async Task EnsurePhonesFree(SqlConnection c, DbTransaction tx, int id, IEnumerable<string> phones, string contact1, CancellationToken ct)
+    {
+        // dbo.customer has a unique index on contact1 only; the owner also refuses a number used as anyone's second tel.
+        foreach (var phone in phones)
+            if (await PhoneOwnerOf(c, tx, id, phone, ct, locked: true) is { } owner)
+                throw new ArgumentException($"{(phone == contact1 ? "Tel number" : "Second tel number")} {phone} is already used by customer {owner.Account} ({owner.Name}).");
     }
 
     private static async Task<bool> CurrentMonthAsStart(SqlConnection c, DbTransaction? tx, CancellationToken ct) =>

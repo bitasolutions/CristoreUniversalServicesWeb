@@ -18,6 +18,10 @@
   .primary { @apply rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700; }
   .secondary { @apply rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50; }
   .confirm-button { @apply rounded-md bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700; }
+  /* Owner rule: dialog Cancel is red and sits after Save. */
+  .cancel-button { @apply rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60; }
+  /* Icon-only table row actions (owner rule: icons, not names); each has an aria-label and title. */
+  .row-action { @apply inline-flex h-7 w-7 items-center justify-center rounded border border-slate-300 text-slate-700 hover:bg-white hover:text-blue-700; }
   .eyebrow { @apply text-xs font-semibold tracking-widest text-blue-700 uppercase; }
   .error-notice { @apply rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800; }
   .field-help { @apply text-xs leading-relaxed text-slate-500; }
@@ -55,6 +59,9 @@
 .dialog-header h2 { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
 .dialog-header p { margin-top: 8px; font-size: 13px; color: #64748b; overflow-wrap: anywhere; }
 .dialog-symbol { display: flex; width: 38px; height: 38px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 50%; background: #fff4c2; color: #c58e00; font-size: 23px; }
+.dialog-close { display: flex; width: 32px; height: 32px; flex-shrink: 0; margin: -4px -8px 0 auto; align-items: center; justify-content: center; border-radius: 6px; color: #64748b; }
+.dialog-close:hover:not(:disabled) { background: #f1f5f9; color: #0f172a; }
+.dialog-close:disabled { opacity: .5; }
 .dialog-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 8px 24px; }
 .dialog-body:empty { display: none; }
 .dialog-actions { flex-shrink: 0; padding: 18px 24px 24px; }

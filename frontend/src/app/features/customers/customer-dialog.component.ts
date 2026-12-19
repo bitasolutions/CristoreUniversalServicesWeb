@@ -13,6 +13,8 @@ const CATEGORIES = ['Cash', 'Credit'];
 const twoDecimals = (control: AbstractControl): ValidationErrors | null =>
   control.value === null || Math.round(control.value * 100) / 100 === control.value ? null : { decimals: true };
 const day = (value: string | null | undefined) => value ? value.slice(0, 10) : '';
+/** Today on this device, so the dates are never blank; the server date replaces it as soon as the defaults load. */
+const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** Port of desktop Frm/Client/Customer: Save (close), Save More (clear for another), Close (no save). */
 @Component({
@@ -20,9 +22,9 @@ const day = (value: string | null | undefined) => value ? value.slice(0, 10) : '
   template: `
     <app-dialog [open]="open()" [wide]="true" [busy]="busy()" (dismissed)="cancel()"
       [title]="!canWrite() ? 'Customer details' : customerId() ? 'Edit customer' : 'New customer'"
-      [description]="customerId() ? 'Account ' + account() + ' · House code ' + (houseCodeNote() || '—') : 'Account ' + (account() || '…') + ' (assigned on save) · ' + houseCodeNote()">
+      [description]="customerId() ? 'Account ' + account() + ' · House code ' + (houseCodeNote() || '-') : 'Account ' + (account() || '…') + ' (assigned on save) · ' + houseCodeNote()">
       <form id="customer-form" [formGroup]="form" (ngSubmit)="save(false)" class="grid gap-3 sm:grid-cols-3" novalidate>
-        <label class="sm:col-span-2">Full name
+        <label class="sm:col-span-2">Full name<span class="text-red-600" aria-hidden="true"> *</span>
           <input class="mt-1 uppercase" formControlName="name" maxlength="100" autocomplete="off" data-dialog-initial-focus [attr.aria-invalid]="invalid('name')" />
         </label>
         <label>Status
@@ -30,7 +32,7 @@ const day = (value: string | null | undefined) => value ? value.slice(0, 10) : '
             @for (s of statusOptions(); track s) { <option [value]="s">{{ s }}</option> }
           </select>
         </label>
-        <label class="sm:col-span-2">M-Pesa name
+        <label class="sm:col-span-2">M-Pesa name<span class="text-red-600" aria-hidden="true"> *</span>
           <span class="mt-1 flex gap-2"><input formControlName="mpesaName" maxlength="255" autocomplete="off" [attr.aria-invalid]="invalid('mpesaName')" />
             @if (canWrite()) { <button type="button" class="secondary shrink-0 !px-2 !py-1 text-xs" [disabled]="busy()" (click)="copyName()">Same as name</button> }
           </span>
@@ -40,25 +42,36 @@ const day = (value: string | null | undefined) => value ? value.slice(0, 10) : '
             @for (c of categoryOptions(); track c) { <option [value]="c">{{ c }}</option> }
           </select>
         </label>
-        <label>Tel number<input class="mt-1" formControlName="contact1" maxlength="10" inputmode="tel" autocomplete="off" [attr.aria-invalid]="invalid('contact1')" /></label>
-        <label>Second tel<input class="mt-1" formControlName="contact2" maxlength="10" inputmode="tel" autocomplete="off" [attr.aria-invalid]="invalid('contact2')" /></label>
-        <label>Account date<input class="mt-1" type="date" formControlName="accountDate" [attr.aria-invalid]="invalid('accountDate')" /></label>
-        <label>Estate
+        <label>Tel number<span class="text-red-600" aria-hidden="true"> *</span><input class="mt-1" formControlName="contact1" required aria-required="true" maxlength="10" inputmode="tel" autocomplete="off" (blur)="checkPhone('contact1')"
+            [attr.aria-invalid]="invalid('contact1') || !!phoneNote().contact1" aria-describedby="customer-tel1-note" />
+          <span id="customer-tel1-note" class="field-error" [class.hidden]="!phoneNote().contact1" role="status">{{ phoneNote().contact1 }}</span>
+        </label>
+        <label>Second tel<input class="mt-1" formControlName="contact2" maxlength="10" inputmode="tel" autocomplete="off" (blur)="checkPhone('contact2')"
+            [attr.aria-invalid]="invalid('contact2') || !!phoneNote().contact2" aria-describedby="customer-tel2-note" />
+          <span id="customer-tel2-note" class="field-error" [class.hidden]="!phoneNote().contact2 && !form.controls.contact2.hasError('same')" role="status">
+            {{ phoneNote().contact2 || 'Must differ from the tel number.' }}</span>
+        </label>
+        <label>Account date<span class="text-red-600" aria-hidden="true"> *</span><input class="mt-1" type="date" formControlName="accountDate" [attr.aria-invalid]="invalid('accountDate')"
+            [attr.min]="customerId() === null ? dateBounds()?.min : null" [attr.max]="customerId() === null ? dateBounds()?.max : null" aria-describedby="customer-date-note" />
+          <span id="customer-date-note" class="field-error" [class.hidden]="!form.controls.accountDate.hasError('earlyDate') && !form.controls.accountDate.hasError('futureDate')">
+            {{ form.controls.accountDate.hasError('futureDate') ? 'Cannot be in the future.' : 'Must be in ' + (dateBounds()?.min ?? '').slice(0, 4) + '.' }}</span>
+        </label>
+        <label>Estate<span class="text-red-600" aria-hidden="true"> *</span>
           <select class="mt-1" formControlName="estateId" [attr.aria-invalid]="invalid('estateId')">
             <option [ngValue]="null">{{ estatesLoading() ? 'Loading estates…' : 'Select an estate' }}</option>
-            @for (e of estates(); track e.id) { <option [ngValue]="e.id">{{ e.code }} — {{ e.name }}</option> }
+            @for (e of estates(); track e.id) { <option [ngValue]="e.id">{{ e.name }}</option> }
           </select>
         </label>
         <label>House no.<input class="mt-1 uppercase" formControlName="houseNo" maxlength="45" autocomplete="off" [attr.aria-invalid]="invalid('houseNo')" /></label>
         <label>Road<input class="mt-1" formControlName="road" maxlength="150" autocomplete="off" [attr.aria-invalid]="invalid('road')" /></label>
-        <label>Payment period
+        <label>Payment period<span class="text-red-600" aria-hidden="true"> *</span>
           <select class="mt-1" formControlName="paymentPeriod" [attr.aria-invalid]="invalid('paymentPeriod')">
             <option [ngValue]="null" disabled>Select</option>
             @for (p of periods; track p.value) { <option [ngValue]="p.value">{{ p.label }}</option> }
           </select>
         </label>
-        <label>Charges<input class="mt-1 text-right" type="number" inputmode="decimal" step="0.01" min="0" formControlName="charges" [attr.aria-invalid]="invalid('charges')" /></label>
-        <label>First payment month
+        <label>Charges<span class="text-red-600" aria-hidden="true"> *</span><input class="mt-1 text-right" type="number" inputmode="decimal" step="0.01" min="0" formControlName="charges" [attr.aria-invalid]="invalid('charges')" /></label>
+        <label>First payment month<span class="text-red-600" aria-hidden="true"> *</span>
           <select class="mt-1" formControlName="firstPaymentMonth" [attr.aria-invalid]="invalid('firstPaymentMonth')">
             @for (m of months; track m) { <option [value]="m">{{ m }}</option> }
           </select>
@@ -78,7 +91,7 @@ const day = (value: string | null | undefined) => value ? value.slice(0, 10) : '
           @else { Saving creates the customer's opening-balance statement line and, for Cash + Monthly customers, this year's balance row, exactly as the desktop does. }
         </p>
         @if (submitted() && form.invalid) {
-          <p class="field-error sm:col-span-3" role="alert">Complete the highlighted entries: name, M-Pesa name, tel number (up to 10 characters), estate, payment period, charges (0 or more, 2 decimals) and first payment month are required.</p>
+          <p class="field-error sm:col-span-3" role="alert">Complete the highlighted entries: name, M-Pesa name, tel number (up to 10 characters), estate, payment period, charges (0 or more, 2 decimals) and first payment month are required. Tel numbers must be unused, and a new account date must be in the current year, not in the future.</p>
         }
         @if (error()) {
           <div role="alert" class="error-notice flex flex-wrap items-center gap-2 sm:col-span-3">
@@ -89,9 +102,9 @@ const day = (value: string | null | undefined) => value ? value.slice(0, 10) : '
       </form>
       <div dialog-actions>
         @if (canWrite()) {
-          <button type="button" class="secondary" [disabled]="busy()" (click)="cancel()">Cancel</button>
-          <button type="button" class="secondary" [disabled]="busy() || conflict()" (click)="save(true)">Save and add another</button>
+          <button type="button" class="secondary mr-auto" [disabled]="busy() || conflict()" (click)="save(true)">Save and add another</button>
           <button type="submit" form="customer-form" class="primary" [disabled]="busy() || conflict()">{{ busy() ? 'Saving…' : 'Save' }}</button>
+          <button type="button" class="cancel-button" [disabled]="busy()" (click)="cancel()">Cancel</button>
         } @else {
           <button type="button" class="primary" (click)="closed.emit()">Close</button>
         }
@@ -120,14 +133,27 @@ export class CustomerDialogComponent {
   private readonly loaded = signal<Customer | null>(null);
   private readonly selectedEstate = signal<number | null>(null);
   private original: CustomerInput | null = null;
+  /** Server today (Nairobi): an account date must fall in [1 Jan this year, today]; edits only when the date changes. */
+  readonly dateBounds = signal<{ min: string; max: string } | null>(null);
+  readonly phoneNote = signal<{ contact1: string; contact2: string }>({ contact1: '', contact2: '' });
+  private originalPhones: string[] = [];
+  private readonly accountDateRule = (control: AbstractControl): ValidationErrors | null => {
+    const bounds = this.dateBounds(); const value = control.value as string;
+    if (!bounds || !value || (this.original && value === this.original.accountDate)) return null;
+    return value < bounds.min ? { earlyDate: true } : value > bounds.max ? { futureDate: true } : null;
+  };
+  private readonly differentPhones = (control: AbstractControl): ValidationErrors | null => {
+    const value = (control.value as string ?? '').trim();
+    return value && value === (control.parent?.get('contact1')?.value as string ?? '').trim() ? { same: true } : null;
+  };
 
   readonly form = new FormGroup({
     name: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(100), Validators.pattern(/\S/)] }),
     mpesaName: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(255), Validators.pattern(/\S/)] }),
     contact1: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(10), Validators.pattern(/\S/)] }),
-    contact2: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(10)] }),
+    contact2: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(10), this.differentPhones] }),
     status: new FormControl('Active', { nonNullable: true, validators: [Validators.required] }),
-    accountDate: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+    accountDate: new FormControl('', { nonNullable: true, validators: [Validators.required, this.accountDateRule] }),
     category: new FormControl('Cash', { nonNullable: true, validators: [Validators.required] }),
     estateId: new FormControl<number | null>(null, [Validators.required]),
     houseNo: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(45)] }),
@@ -159,6 +185,26 @@ export class CustomerDialogComponent {
       const estate = this.estates().find(e => e.id === id);
       if (estate && this.customerId() === null && this.form.controls.estateId.dirty) this.form.controls.charges.setValue(estate.charges);
     });
+    // An earlier "already used" note no longer applies once the number is edited; it is re-checked on leaving the field.
+    this.form.controls.contact1.valueChanges.subscribe(() => {
+      this.phoneNote.update(n => ({ ...n, contact1: '' }));
+      this.form.controls.contact2.updateValueAndValidity({ emitEvent: false });
+    });
+    this.form.controls.contact2.valueChanges.subscribe(() => this.phoneNote.update(n => ({ ...n, contact2: '' })));
+  }
+
+  /** Owner rule: a tel number used by any other customer (as tel or second tel) is refused. The server checks again on save. */
+  async checkPhone(field: 'contact1' | 'contact2'): Promise<void> {
+    const control = this.form.controls[field];
+    const number = control.value.trim();
+    if (!this.canWrite() || !number || control.hasError('maxlength') || this.originalPhones.includes(number)) return;
+    try {
+      const result = await this.customers.phoneCheck(number, this.customerId());
+      if (control.value.trim() !== number || !result.inUse) return; // edited meanwhile, or free
+      this.phoneNote.update(n => ({ ...n, [field]: `Already used by customer ${result.account} (${result.name}).` }));
+      control.setErrors({ ...(control.errors ?? {}), inUse: true });
+      control.markAsTouched();
+    } catch { /* not decisive: the save is checked by the server */ }
   }
 
   invalid(name: keyof typeof this.form.controls): boolean {
@@ -173,13 +219,15 @@ export class CustomerDialogComponent {
     this.loaded.set(customer); this.customerId.set(customer?.id ?? null);
     this.account.set(customer?.account ?? ''); this.currentBalance.set(customer?.currentBalance ?? 0);
     this.original = customer ? this.toInput(customer) : null;
+    this.originalPhones = customer ? [customer.contact1, customer.contact2].map(p => (p ?? '').trim()).filter(p => p) : [];
+    this.phoneNote.set({ contact1: '', contact2: '' });
     if (customer) this.form.reset({
       name: customer.name, mpesaName: customer.mpesaName ?? '', contact1: customer.contact1, contact2: customer.contact2, status: customer.status,
       accountDate: day(customer.accountDate), category: customer.category, estateId: customer.estateId, houseNo: customer.houseNo, road: customer.road ?? '',
       paymentPeriod: customer.paymentPeriod, charges: customer.charges, previousPayDate: day(customer.previousPayDate), openingBalance: customer.currentBalance,
       smsAllowed: customer.smsAllowed, whatsAppAllowed: customer.whatsAppAllowed, firstPaymentMonth: customer.firstPaymentMonth
     });
-    else this.form.reset({ status: 'Active', category: 'Cash', estateId: null, paymentPeriod: 1, charges: null, openingBalance: 0, smsAllowed: true, whatsAppAllowed: false });
+    else this.form.reset({ accountDate: localDay(), previousPayDate: localDay(), status: 'Active', category: 'Cash', estateId: null, paymentPeriod: 1, charges: null, openingBalance: 0, smsAllowed: true, whatsAppAllowed: false });
     this.selectedEstate.set(customer?.estateId ?? null);
     if (this.canWrite()) this.form.enable(); else this.form.disable();
     if (!this.canWrite()) {
@@ -189,8 +237,12 @@ export class CustomerDialogComponent {
     }
     this.estatesLoading.set(true);
     try {
-      const [estates, defaults] = await Promise.all([this.customers.estateOptions(), customer ? Promise.resolve(null) : this.customers.defaults()]);
+      // Defaults are also loaded for edits: they carry the server date that bounds a changed account date.
+      const [estates, defaults] = await Promise.all([this.customers.estateOptions(), this.customers.defaults()]);
       this.estates.set(estates);
+      const today = day(defaults.today);
+      this.dateBounds.set({ min: today.slice(0, 4) + '-01-01', max: today });
+      this.form.controls.accountDate.updateValueAndValidity({ emitEvent: false });
       if (defaults && this.customerId() === null) {
         this.account.set(defaults.nextAccount);
         this.form.patchValue({ accountDate: day(defaults.today), previousPayDate: day(defaults.today), firstPaymentMonth: defaults.firstPaymentMonth });
@@ -228,7 +280,7 @@ export class CustomerDialogComponent {
       this.saved.emit(result);
       if (addAnother) await this.load(null);
       else this.closed.emit();
-      if (id === null) this.dialogs.showMessage('Customer created', `Customer ${result.account} was created with house code ${result.houseCode || '—'}.`);
+      if (id === null) this.dialogs.showMessage('Customer created', `Customer ${result.account} was created with house code ${result.houseCode || '-'}.`);
     } catch (error) {
       // Entered values stay in the form; nothing is retried automatically.
       const failure = error instanceof ApiError ? error : null;

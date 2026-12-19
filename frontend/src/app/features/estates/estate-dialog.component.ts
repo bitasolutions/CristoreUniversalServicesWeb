@@ -52,9 +52,9 @@ const wholeNumber = (control: AbstractControl): ValidationErrors | null =>
       </form>
       <div dialog-actions>
         @if (canWrite()) {
-          <button type="button" class="secondary" [disabled]="busy()" (click)="cancel()">Cancel</button>
-          <button type="button" class="secondary" [disabled]="busy() || conflict()" (click)="save(true)">Save and add another</button>
+          <button type="button" class="secondary mr-auto" [disabled]="busy() || conflict()" (click)="save(true)">Save and add another</button>
           <button type="submit" form="estate-form" class="primary" [disabled]="busy() || conflict()">{{ busy() ? 'Saving…' : 'Save' }}</button>
+          <button type="button" class="cancel-button" [disabled]="busy()" (click)="cancel()">Cancel</button>
         } @else {
           <button type="button" class="primary" (click)="closed.emit()">Close</button>
         }
