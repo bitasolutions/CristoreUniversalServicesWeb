@@ -81,7 +81,7 @@ export class AuthService {
   }
   private validate(session: Session): Session {
     if (!session?.tenant?.id || !session.tenant.code || !session.tenant.name || !session.username ||
-      !Array.isArray(session.permissions) || !['user', 'admin'].includes(session.role))
+      !Array.isArray(session.permissions) || typeof session.role !== 'string' || !session.role.trim())
       throw new ApiError(503, 'The sign-in service needs updating. Please contact your administrator.');
     return session;
   }

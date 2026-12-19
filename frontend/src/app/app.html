@@ -1,37 +1,133 @@
 <div class="app-frame">
   <header class="topbar">
-    <a class="brand" routerLink="/" aria-label="Cristore Services Management home"><app-icon name="grid" class="h-4 w-4" /><span>Cristore</span><span class="brand-divider"></span><span class="brand-product">Services</span></a>
+    <a class="brand" routerLink="/" aria-label="Cristore Services Management home"
+      ><app-icon name="grid" class="h-4 w-4" /><span>Cristore</span
+      ><span class="brand-divider"></span><span class="brand-product">Services</span></a
+    >
     @if (auth.session(); as user) {
       <nav class="top-navigation" aria-label="Main navigation">
-        <a routerLink="/" routerLinkActive="nav-active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page"><app-icon name="home" class="h-4 w-4" /><span>Home</span></a>
-        @if (auth.can('estates.read')) { <a routerLink="/estates" routerLinkActive="nav-active" ariaCurrentWhenActive="page"><app-icon name="estates" class="h-4 w-4" /><span>Estates</span></a> }
-        @if (auth.can('customers.read')) { <a routerLink="/customers" routerLinkActive="nav-active" ariaCurrentWhenActive="page"><app-icon name="customers" class="h-4 w-4" /><span>Customers</span></a> }
-        @if (auth.can('opening-balances.read')) { <a routerLink="/opening-balances" routerLinkActive="nav-active" ariaCurrentWhenActive="page"><app-icon name="balance" class="h-4 w-4" /><span>Opening balances</span></a> }
-        @if (auth.can('settings.read')) { <a routerLink="/settings" routerLinkActive="nav-active" ariaCurrentWhenActive="page"><app-icon name="settings" class="h-4 w-4" /><span>Settings</span></a> }
+        <a
+          routerLink="/"
+          routerLinkActive="nav-active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          ariaCurrentWhenActive="page"
+          ><app-icon name="home" class="h-4 w-4" /><span>Home</span></a
+        >
+        @if (auth.can('estates.read')) {
+          <a routerLink="/estates" routerLinkActive="nav-active" ariaCurrentWhenActive="page"
+            ><app-icon name="estates" class="h-4 w-4" /><span>Estates</span></a
+          >
+        }
+        @if (auth.can('customers.read')) {
+          <a routerLink="/customers" routerLinkActive="nav-active" ariaCurrentWhenActive="page"
+            ><app-icon name="customers" class="h-4 w-4" /><span>Customers</span></a
+          >
+        }
+        @if (auth.can('opening-balances.read')) {
+          <a
+            routerLink="/opening-balances"
+            routerLinkActive="nav-active"
+            ariaCurrentWhenActive="page"
+            ><app-icon name="balance" class="h-4 w-4" /><span>Opening balances</span></a
+          >
+        }
+        @if (auth.can('messages.read')) {
+          <a
+            routerLink="/message-templates"
+            routerLinkActive="nav-active"
+            ariaCurrentWhenActive="page"
+            ><app-icon name="messages" class="h-4 w-4" /><span>Messages</span></a
+          >
+        }
+        @if (auth.can('mpesa.read')) {
+          <a routerLink="/mpesa" routerLinkActive="nav-active" ariaCurrentWhenActive="page"
+            ><app-icon name="mpesa" class="h-4 w-4" /><span>M-Pesa</span></a
+          >
+        }
+        @if (auth.can('users.manage')) {
+          <a routerLink="/users" routerLinkActive="nav-active" ariaCurrentWhenActive="page"
+            ><app-icon name="users" class="h-4 w-4" /><span>Users</span></a
+          >
+        }
+        @if (auth.can('settings.read')) {
+          <a routerLink="/settings" routerLinkActive="nav-active" ariaCurrentWhenActive="page"
+            ><app-icon name="settings" class="h-4 w-4" /><span>Settings</span></a
+          >
+        }
       </nav>
       <div class="tenant-context" [title]="user.tenant.name">{{ user.tenant.name }}</div>
       <details class="account-menu" #accountMenu>
-        <summary [title]="user.username"><span class="account-name">{{ user.username }}</span><span aria-hidden="true">⌄</span><span class="sr-only"> Account options</span></summary>
+        <summary [title]="user.username">
+          <span class="account-name">{{ user.username }}</span><span aria-hidden="true">⌄</span
+          ><span class="sr-only"> Account options</span>
+        </summary>
         <div class="account-dropdown">
           <p>{{ user.role === 'admin' ? 'Tenant Admin' : 'User account' }}</p>
-          <button type="button" (click)="closeAccountMenu(accountMenu); showAccess()">My account</button>
-          <button type="button" (click)="closeAccountMenu(accountMenu); changingPassword.set(true)">Change password</button>
-          <button type="button" [disabled]="auth.busy()" (click)="closeAccountMenu(accountMenu); auth.restore()">Refresh session</button>
-          <button type="button" [disabled]="auth.busy() || signingOut()" (click)="closeAccountMenu(accountMenu); signOut()">Sign out</button>
+          <button type="button" (click)="closeAccountMenu(accountMenu); showAccess()">
+            My account
+          </button>
+          <button type="button" (click)="closeAccountMenu(accountMenu); changingPassword.set(true)">
+            Change password
+          </button>
+          <button
+            type="button"
+            [disabled]="auth.busy()"
+            (click)="closeAccountMenu(accountMenu); auth.restore()"
+          >
+            Refresh session
+          </button>
+          <button
+            type="button"
+            [disabled]="auth.busy() || signingOut()"
+            (click)="closeAccountMenu(accountMenu); signOut()"
+          >
+            Sign out
+          </button>
         </div>
       </details>
-    } @else { <span class="topbar-caption">Your company workspace</span> }
+    } @else {
+      <span class="topbar-caption">Your company workspace</span>
+    }
   </header>
   <main id="main-content" class="main-content">
     @if (auth.state() === 'checking') {
-      <section class="status-panel" role="status"><span class="loading-dot" aria-hidden="true"></span><h1>Opening your workspace…</h1><p>Checking your session.</p></section>
+      <section class="status-panel" role="status">
+        <span class="loading-dot" aria-hidden="true"></span>
+        <h1>Opening your workspace…</h1>
+        <p>Checking your session.</p>
+      </section>
     } @else if (auth.state() === 'unavailable') {
-      <section class="status-panel"><app-icon name="access" class="h-10 w-10 text-blue-600" /><h1>Unable to open your workspace</h1><p role="alert">{{ auth.error() }}</p><button type="button" class="primary" (click)="auth.restore()" [disabled]="auth.busy()">Try again</button></section>
-    } @else if (!auth.session()) { <app-login /> }
-    @else {
-      @if (auth.error()) { <div class="workspace-notice" role="alert"><span>{{ auth.error() }}</span><button type="button" class="secondary" (click)="auth.restore()" [disabled]="auth.busy()">Refresh session</button></div> }
-      @if (!auth.session()?.mustChangePassword) { <div class="route-content"><router-outlet /></div> }
-      <app-password-dialog [required]="!!auth.session()?.mustChangePassword" [open]="changingPassword() || !!auth.session()?.mustChangePassword" (closed)="changingPassword.set(false)" />
+      <section class="status-panel">
+        <app-icon name="access" class="h-10 w-10 text-blue-600" />
+        <h1>Unable to open your workspace</h1>
+        <p role="alert">{{ auth.error() }}</p>
+        <button type="button" class="primary" (click)="auth.restore()" [disabled]="auth.busy()">
+          Try again
+        </button>
+      </section>
+    } @else if (!auth.session()) {
+      <app-login />
+    } @else {
+      @if (auth.error()) {
+        <div class="workspace-notice" role="alert">
+          <span>{{ auth.error() }}</span><button
+            type="button"
+            class="secondary"
+            (click)="auth.restore()"
+            [disabled]="auth.busy()"
+          >
+            Refresh session
+          </button>
+        </div>
+      }
+      @if (!auth.session()?.mustChangePassword) {
+        <div class="route-content"><router-outlet /></div>
+      }
+      <app-password-dialog
+        [required]="!!auth.session()?.mustChangePassword"
+        [open]="changingPassword() || !!auth.session()?.mustChangePassword"
+        (closed)="changingPassword.set(false)"
+      />
     }
   </main>
   <app-dialog-host />

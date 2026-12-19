@@ -40,7 +40,10 @@ public sealed class SqlApplicationStore : IApplicationStore
         var user = await c.QuerySingleOrDefaultAsync<UserRecord>(new CommandDefinition(
             "SELECT Id,Username,PasswordHash,Enabled,FailedAttempts,LockedUntilUtc,SecurityStamp,RoleName,MustChangePassword,IsProtectedAdministrator FROM app.Users WHERE Id=@userId AND SecurityStamp=@securityStamp AND Enabled=1", new { userId, securityStamp }, cancellationToken: ct));
         if (user is null || user.LockedUntilUtc > clock.GetUtcNow().UtcDateTime) return null;
-        var permissions = await c.QueryAsync<string>(new CommandDefinition("SELECT Permission FROM app.UserPermissions WHERE UserId=@userId", new { userId }, cancellationToken: ct));
+        // M07 live role permissions: the role's defaults plus the user's individual extras (re-read on every request).
+        var permissions = await c.QueryAsync<string>(new CommandDefinition(
+            "SELECT Permission FROM app.UserPermissions WHERE UserId=@userId UNION SELECT Permission FROM app.RolePermissions WHERE RoleCode=@RoleName",
+            new { userId, user.RoleName }, cancellationToken: ct));
         return new(user.Id, user.Username, permissions.ToArray(), user.RoleName, MustChangePassword: user.MustChangePassword);
     }
     public async Task<bool> RecordLogin(UserRecord user, bool success, string correlationId, CancellationToken ct)
@@ -66,12 +69,6 @@ public sealed class SqlApplicationStore : IApplicationStore
         return await c.QuerySingleAsync<bool>(new CommandDefinition("app.ChangeOwnPassword",
             new { ActorId = actor.Id, OldHash = user.PasswordHash, Stamp = user.SecurityStamp, NewHash = newHash, NewStamp = newStamp, actor.CorrelationId },
             commandType: System.Data.CommandType.StoredProcedure, cancellationToken: ct));
-    }
-    public async Task<IReadOnlyList<AccountView>> VisibleUsers(long actorId, CancellationToken ct)
-    {
-        await using var c = await Open(ct);
-        return (await c.QueryAsync<AccountView>(new CommandDefinition(
-            "SELECT Id,Username,RoleName FROM app.Users WHERE IsProtectedAdministrator=0 OR Id=@actorId ORDER BY Username", new { actorId }, cancellationToken: ct))).AsList();
     }
     public async Task AuditLogout(Actor actor, CancellationToken ct)
     {

@@ -5,11 +5,11 @@ import { DialogComponent } from '../../shared/dialog.component';
 import { DialogService } from '../../shared/dialog.service';
 import { SettingsService } from './settings.service';
 
-/** Port of desktop Frm/Communication/Settings/SmsSettings (GSM modem + SMS API). The API key is write-only. */
+/** Port of desktop Frm/Communication/Settings/SmsSettings (SMS API). The API key is write-only. GSM modem fields (COM port, baud, timeout) are hidden but kept: their stored values are sent back unchanged for the desktop. */
 @Component({
   selector: 'app-sms-dialog', imports: [ReactiveFormsModule, DialogComponent],
   template: `
-    <app-dialog [open]="open()" [wide]="true" [busy]="busy()" (dismissed)="cancel()" title="SMS settings" description="SMS API and GSM modem settings for this company.">
+    <app-dialog [open]="open()" [wide]="true" [busy]="busy()" (dismissed)="cancel()" title="SMS settings" description="SMS API settings for this company.">
       <form id="sms-form" [formGroup]="form" (ngSubmit)="save()" class="grid gap-3 sm:grid-cols-3" novalidate>
         <label class="sm:col-span-2">SMS API address<input class="mt-1" type="url" formControlName="apiAddress" maxlength="100" autocomplete="off" data-dialog-initial-focus /></label>
         <label>Sender id<input class="mt-1" formControlName="senderId" maxlength="100" autocomplete="off" /></label>
@@ -18,9 +18,6 @@ import { SettingsService } from './settings.service';
             [placeholder]="!current()?.apiKeyEditable && current() ? 'Can only be changed after the server key cipher is configured' : current()?.apiKeySet ? 'Saved — leave empty to keep, or type a new key to replace' : 'Not set'" />
         </label>
         <label>Partner id<input class="mt-1" formControlName="partnerId" maxlength="100" autocomplete="off" /></label>
-        <label>COM port<input class="mt-1" formControlName="comNo" maxlength="55" autocomplete="off" /></label>
-        <label>Baud<input class="mt-1 text-right" type="number" min="0" step="1" formControlName="baud" [attr.aria-invalid]="invalid('baud')" /></label>
-        <label>GSM timeout<input class="mt-1 text-right" type="number" min="0" step="1" formControlName="gsmTimeOut" [attr.aria-invalid]="invalid('gsmTimeOut')" /></label>
         <label>Mode<input class="mt-1 text-right" type="number" min="0" step="1" formControlName="mode" [attr.aria-invalid]="invalid('mode')" /></label>
         <label>Pin<input class="mt-1 text-right" type="number" min="0" step="1" formControlName="pin" [attr.aria-invalid]="invalid('pin')" /></label>
         <label>WhatsApp test number<input class="mt-1" formControlName="whatsApp" maxlength="13" inputmode="tel" placeholder="2547…" [attr.aria-invalid]="invalid('whatsApp')" /></label>
@@ -57,7 +54,7 @@ export class SmsDialogComponent {
     apiAddress: new FormControl('', { nonNullable: true }), senderId: new FormControl('', { nonNullable: true }),
     newApiKey: new FormControl('', { nonNullable: true }), partnerId: new FormControl('', { nonNullable: true }),
     comNo: new FormControl('', { nonNullable: true }),
-    baud: new FormControl<number | null>(null, [Validators.min(0)]), gsmTimeOut: new FormControl<number | null>(null, [Validators.min(0)]),
+    baud: new FormControl<number | null>(null), gsmTimeOut: new FormControl<number | null>(null),
     mode: new FormControl<number | null>(null, [Validators.min(0)]), pin: new FormControl<number | null>(null, [Validators.min(0)]),
     whatsApp: new FormControl('', { nonNullable: true, validators: [Validators.pattern(/^(|[1-9]\d{0,12})$/)] })
   });

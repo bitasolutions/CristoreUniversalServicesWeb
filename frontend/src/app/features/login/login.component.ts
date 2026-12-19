@@ -13,19 +13,25 @@ import { AuthService } from '../../core/auth.service';
         <h1 id="login-title" class="mt-2 text-2xl font-semibold text-slate-900">Welcome back</h1>
         <p class="mt-2 text-sm text-slate-500">Sign in to your company workspace.</p>
         @if (auth.error()) { <p id="login-error" role="alert" class="error-notice mt-5">{{ auth.error() }}</p> }
-        <form id="login-form" [formGroup]="form" (ngSubmit)="submit()" class="mt-6 space-y-4" [attr.aria-busy]="auth.busy()">
-          <label for="tenant-code">Company code</label>
-          <input id="tenant-code" formControlName="tenantCode" autocomplete="organization" autocapitalize="none" spellcheck="false" maxlength="50"
-            [readOnly]="auth.busy()" [attr.aria-invalid]="invalid('tenantCode')" aria-describedby="tenant-help" required />
-          <p id="tenant-help" class="field-help">{{ invalid('tenantCode') ? 'Enter a code starting with a letter or number; use letters, numbers, - or _.' : 'Use the company code provided by your administrator.' }}</p>
-          <label for="username">Username</label>
-          <input id="username" formControlName="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="100"
-            [readOnly]="auth.busy()" [attr.aria-invalid]="invalid('username')" [attr.aria-describedby]="invalid('username') ? 'username-help' : null" required />
-          @if (invalid('username')) { <p id="username-help" class="field-error">Enter your username.</p> }
-          <label for="password">Password</label>
-          <input id="password" formControlName="password" type="password" autocomplete="current-password" maxlength="1024"
-            [readOnly]="auth.busy()" [attr.aria-invalid]="invalid('password')" [attr.aria-describedby]="invalid('password') ? 'password-help' : null" required />
-          @if (invalid('password')) { <p id="password-help" class="field-error">Enter your password.</p> }
+        <form id="login-form" [formGroup]="form" (ngSubmit)="submit()" class="mt-6 space-y-5" [attr.aria-busy]="auth.busy()">
+          <div class="form-field">
+            <label for="tenant-code">Company code</label>
+            <input id="tenant-code" formControlName="tenantCode" autocomplete="organization" autocapitalize="none" spellcheck="false" maxlength="50"
+              [readOnly]="auth.busy()" [attr.aria-invalid]="invalid('tenantCode')" aria-describedby="tenant-help" required />
+            <p id="tenant-help" class="field-help">{{ invalid('tenantCode') ? 'Enter a code starting with a letter or number; use letters, numbers, - or _.' : 'Use the company code provided by your administrator.' }}</p>
+          </div>
+          <div class="form-field">
+            <label for="username">Username</label>
+            <input id="username" formControlName="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="100"
+              [readOnly]="auth.busy()" [attr.aria-invalid]="invalid('username')" [attr.aria-describedby]="invalid('username') ? 'username-help' : null" required />
+            @if (invalid('username')) { <p id="username-help" class="field-error">Enter your username.</p> }
+          </div>
+          <div class="form-field">
+            <label for="password">Password</label>
+            <input id="password" formControlName="password" type="password" autocomplete="current-password" maxlength="1024"
+              [readOnly]="auth.busy()" [attr.aria-invalid]="invalid('password')" [attr.aria-describedby]="invalid('password') ? 'password-help' : null" required />
+            @if (invalid('password')) { <p id="password-help" class="field-error">Enter your password.</p> }
+          </div>
         </form>
       </div>
       <footer class="login-footer"><button type="submit" form="login-form" class="primary w-full" [disabled]="auth.busy()">{{ auth.busy() ? 'Signing in…' : 'Sign in' }}</button></footer>

@@ -24,6 +24,7 @@
   .row-action { @apply inline-flex h-7 w-7 items-center justify-center rounded border border-slate-300 text-slate-700 hover:bg-white hover:text-blue-700; }
   .eyebrow { @apply text-xs font-semibold tracking-widest text-blue-700 uppercase; }
   .error-notice { @apply rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800; }
+  .form-field { @apply flex flex-col gap-1.5; }
   .field-help { @apply text-xs leading-relaxed text-slate-500; }
   .field-error { @apply text-xs text-red-700; }
   .brand-mark { @apply flex size-11 items-center justify-center rounded-xl bg-blue-50 text-xl font-semibold text-blue-700; }

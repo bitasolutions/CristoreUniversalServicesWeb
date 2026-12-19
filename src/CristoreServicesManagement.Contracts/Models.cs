@@ -51,6 +51,45 @@ public sealed record SmsSettingsView(int Id, string ComNo, int? Baud, int? GsmTi
 public sealed record SmsSettingsInput(string? ComNo, int? Baud, int? GsmTimeOut, string? ApiAddress, string? NewApiKey, string? SenderId,
     string? PartnerId, int? Mode, int? Pin, string? WhatsApp);
 public sealed record SmsSettingsUpdate(string? Version, SmsSettingsInput Changes);
+/// <summary>M10 desktop MpesaApiSettings (dbo.tblMpesaApiAuth). Consumer key/secret and initiator password are write-only: only "set" flags are returned.</summary>
+public sealed record MpesaApiSettingsView(int Id, string Shortcode, string HoCode, string Initiator, string BaseUrl, bool KeySet, bool SecretSet,
+    bool SecuritySet, string Version);
+/// <summary>New* secrets: null or empty keeps the stored value; required when none is stored. BaseUrl empty keeps the stored/default address.</summary>
+public sealed record MpesaApiSettingsInput(string? Shortcode, string? HoCode, string? Initiator, string? BaseUrl, string? NewKey, string? NewSecret,
+    string? NewSecurity);
+public sealed record MpesaApiSettingsUpdate(string? Version, MpesaApiSettingsInput Changes);
+
+/// <summary>M08 desktop SmsTemplate (dbo.TblSms). Placeholders: the tokens the message uses, derived from the text on save.</summary>
+/// <summary>M09 desktop ProcessedMpesa (dbo.mpesa_details). Matched = status 1 (posted to the customer's statement).</summary>
+public sealed record MpesaPaymentView(int Id, string TransactionNumber, string? CustomerName, DateTime? EntryDate, string? TransactionDate,
+    string? TransactionTime, string? Tel, decimal? Amount, bool Matched);
+public sealed record MpesaPaymentPage(IReadOnlyList<MpesaPaymentView> Items, int Total, decimal TotalAmount);
+public sealed record MpesaPaymentQuery(DateTime? From, DateTime? To, string? Search, bool UnmatchedOnly);
+/// <summary>Owner decision (19 Dec 2026): only unmatched payments can be deleted; a reason is required and audited.</summary>
+public sealed record MpesaDeleteRequest(string? Reason);
+/// <summary>M09 desktop MpesaFullMessages (dbo.mpesa_message): the raw M-Pesa SMS received.</summary>
+public sealed record MpesaMessageView(int Id, DateTime? Date, string? Message, long? Used);
+public sealed record MpesaMessagePage(IReadOnlyList<MpesaMessageView> Items, int Total);
+
+/// <summary>Desktop SmsSettings test send: fixed text "This is Test Message" to one number through the tenant's SMS API.</summary>
+public sealed record SmsTestRequest(string? Tel);
+public sealed record SmsTestResult(bool Sent, string Mobile, string Description);
+
+public sealed record MessageTemplateView(int Id, string Title, string Template, IReadOnlyList<string> Placeholders, string Version);
+public sealed record MessageTemplatePage(IReadOnlyList<MessageTemplateView> Items, int Total);
+public sealed record MessageTemplateInput(string? Title, string? Template);
+public sealed record MessageTemplateUpdate(string? Version, MessageTemplateInput Changes);
 
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
-public sealed record AccountView(long Id, string Username, string RoleName);
+// M07 roles (default permissions) and web users. Effective permissions = role defaults + individual extras; Admin = everything.
+public sealed record RoleView(int Id, string Code, string Name, bool IsAdmin, bool IsBuiltIn, IReadOnlyList<string> Permissions, int Users, string Version);
+public sealed record RoleInput(string? Name, IReadOnlyList<string>? Permissions);
+public sealed record RoleUpdate(string? Version, RoleInput Changes);
+public sealed record RoleDelete(string? Version);
+/// <summary>Editable: the signed-in manager may change this account (never their own, never the protected administrator).</summary>
+public sealed record UserAccountView(long Id, string Username, string Role, string RoleName, bool Enabled, bool MustChangePassword, bool Locked,
+    IReadOnlyList<string> ExtraPermissions, IReadOnlyList<string> Permissions, bool Self, bool Editable, string Version);
+public sealed record UserCreate(string? Username, string? Role, string? Password, IReadOnlyList<string>? ExtraPermissions);
+public sealed record UserChanges(string? Role, bool Enabled, IReadOnlyList<string>? ExtraPermissions);
+public sealed record UserUpdate(string? Version, UserChanges Changes);
+public sealed record UserPasswordReset(string? Version, string? Password);

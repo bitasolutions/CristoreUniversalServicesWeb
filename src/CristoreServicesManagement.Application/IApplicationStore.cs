@@ -8,6 +8,8 @@ public static class Permissions
 }
 
 public sealed class ConcurrencyConflictException(string message) : Exception(message);
+/// <summary>The caller is signed in and holds the endpoint permission but may not make this particular change (HTTP 403).</summary>
+public sealed class ForbiddenOperationException(string message) : Exception(message);
 public sealed record Actor(long Id, string CorrelationId);
 public sealed record UserRecord(long Id, string Username, string PasswordHash, bool Enabled, int FailedAttempts, DateTime? LockedUntilUtc, string SecurityStamp, string RoleName = "user", bool MustChangePassword = false, bool IsProtectedAdministrator = false);
 public interface IApplicationStore
@@ -16,7 +18,6 @@ public interface IApplicationStore
     Task<SessionView?> GetSession(long userId, string securityStamp, CancellationToken ct);
     Task<bool> RecordLogin(UserRecord user, bool success, string correlationId, CancellationToken ct);
     Task<bool> ChangeOwnPassword(UserRecord user, string newHash, string newStamp, Actor actor, CancellationToken ct);
-    Task<IReadOnlyList<AccountView>> VisibleUsers(long actorId, CancellationToken ct);
     Task AuditLogout(Actor actor, CancellationToken ct);
     Task<IReadOnlyList<EstateView>> Estates(CancellationToken ct);
     Task<EstateView?> Estate(int id, CancellationToken ct);
@@ -60,6 +61,58 @@ public interface ISettingsStore
     Task<CompanySettingsView> SaveCompany(CompanySettingsUpdate update, Actor actor, CancellationToken ct);
     Task<SmsSettingsView?> Sms(CancellationToken ct);
     Task<SmsSettingsView> SaveSms(SmsSettingsUpdate update, Actor actor, CancellationToken ct);
+    Task<MpesaApiSettingsView?> MpesaApi(CancellationToken ct);
+    Task<MpesaApiSettingsView> SaveMpesaApi(MpesaApiSettingsUpdate update, Actor actor, CancellationToken ct);
+}
+
+/// <summary>The signed-in user manager: Admin, or a holder of users.manage limited to the permissions they hold themselves.</summary>
+public sealed record UserManager(Actor Actor, bool IsAdmin, IReadOnlySet<string> Permissions);
+
+/// <summary>M07 roles with default permissions and web user accounts (app schema).</summary>
+public interface IAccessStore
+{
+    Task<IReadOnlyList<RoleView>> Roles(CancellationToken ct);
+    Task<RoleView?> Role(int id, CancellationToken ct);
+    Task<RoleView> CreateRole(RoleInput input, Actor actor, CancellationToken ct);
+    /// <returns>null when the role does not exist.</returns>
+    Task<RoleView?> UpdateRole(int id, RoleUpdate update, Actor actor, CancellationToken ct);
+    /// <returns>false when the role does not exist.</returns>
+    Task<bool> DeleteRole(int id, RoleDelete request, Actor actor, CancellationToken ct);
+    Task<IReadOnlyList<UserAccountView>> Users(UserManager manager, CancellationToken ct);
+    Task<UserAccountView?> User(long id, UserManager manager, CancellationToken ct);
+    /// <param name="passwordHash">Hash of the already validated temporary password.</param>
+    Task<UserAccountView> CreateUser(UserCreate input, string passwordHash, UserManager manager, CancellationToken ct);
+    /// <returns>null when the account does not exist or is hidden from the manager.</returns>
+    Task<UserAccountView?> UpdateUser(long id, UserUpdate update, UserManager manager, CancellationToken ct);
+    /// <returns>null when the account does not exist or is hidden from the manager.</returns>
+    Task<UserAccountView?> ResetPassword(long id, string? version, string passwordHash, UserManager manager, CancellationToken ct);
+}
+
+/// <summary>M08 message templates on canonical dbo.TblSms (type Sms).</summary>
+public interface IMessageTemplateStore
+{
+    Task<MessageTemplatePage> Templates(string? search, int skip, int take, CancellationToken ct);
+    Task<MessageTemplateView?> Template(int id, CancellationToken ct);
+    Task<MessageTemplateView> Create(MessageTemplateInput input, Actor actor, CancellationToken ct);
+    /// <returns>null when the template does not exist.</returns>
+    Task<MessageTemplateView?> Update(int id, MessageTemplateUpdate update, Actor actor, CancellationToken ct);
+}
+
+/// <summary>M09 M-Pesa payments and raw messages (canonical dbo.mpesa_details / mpesa_message).</summary>
+public interface IMpesaStore
+{
+    Task<MpesaPaymentPage> Payments(MpesaPaymentQuery query, int skip, int take, CancellationToken ct);
+    /// <summary>All rows of the filter for the Excel export (capped).</summary>
+    Task<IReadOnlyList<MpesaPaymentView>> PaymentsForExport(MpesaPaymentQuery query, CancellationToken ct);
+    /// <returns>false when the payment does not exist.</returns>
+    Task<bool> DeletePayment(int id, MpesaDeleteRequest request, Actor actor, CancellationToken ct);
+    Task<MpesaMessagePage> Messages(DateTime? day, string? search, int skip, int take, CancellationToken ct);
+}
+
+/// <summary>Sends the desktop SMS settings test message through the tenant's SMS API (live external call).</summary>
+public interface ISmsTestSender
+{
+    Task<SmsTestResult> SendTest(SmsTestRequest request, Actor actor, CancellationToken ct);
 }
 
 /// <summary>Desktop-compatible protection of the SMS API key (desktop AesEncryptionService). Keys come from server secrets only.</summary>
@@ -67,4 +120,6 @@ public interface IDesktopSecretProtector
 {
     bool Configured { get; }
     string Protect(string plainText);
+    /// <summary>Server-side only, for calling the SMS API (desktop CommunicationService.SendMessage). Never returned to a client or logged.</summary>
+    string Unprotect(string cipherText);
 }

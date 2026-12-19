@@ -2,11 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Contracts;
+using CristoreServicesManagement.Infrastructure.SqlServer;
 using Dapper;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CristoreServicesManagement.Tests;
 
@@ -65,7 +68,7 @@ public sealed class TenantAuthenticationTests(IsolatedTenantDatabases databases)
         // Admin still needs CSRF for writes.
         client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/estates", new EstateInput("CSRF", "DENIED", 1, 1))).StatusCode);
-        await db.ExecuteAsync("UPDATE app.Users SET RoleName=N'user' WHERE Id=@Id", user);
+        await db.ExecuteAsync("UPDATE app.Users SET RoleName=@role WHERE Id=@Id", new { user.Id, role = IsolatedTenantDatabases.NoPermissionRole });
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/customers")).StatusCode);
         Assert.Equal(1, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.AuditEvents WHERE EntityId=@Id AND Action=N'RoleChanged'", user));
         await db.ExecuteAsync("INSERT app.UserPermissions(UserId,Permission) VALUES(@Id,N'customers.read')", user);
@@ -110,7 +113,11 @@ internal sealed record InternalUser(long Id, string Username, string Password);
 
 internal sealed class TenantApiHost(IsolatedTenantDatabases databases) : WebApplicationFactory<Program>
 {
+    /// <summary>Stands in for the tenant's SMS API in test sends (no live external call from tests).</summary>
+    public HttpMessageHandler? SmsGateway { get; init; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Testing")
+        .ConfigureTestServices(services => { if (SmsGateway is { } gateway) services.AddHttpClient<ISmsTestSender, SmsTestSender>().ConfigurePrimaryHttpMessageHandler(() => gateway); })
         .UseSetting("ConnectionStrings:Master", databases.Master)
         .UseSetting("ConnectionStrings:TenantOne", databases.TenantA)
         .UseSetting("ConnectionStrings:TenantTwo", databases.TenantB)

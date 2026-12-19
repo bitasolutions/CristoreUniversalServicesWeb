@@ -266,7 +266,7 @@ public sealed class CustomerTests(IsolatedTenantDatabases databases)
     public async Task OrdinaryUsersNeedGrantsAndRuntimeRoleCannotDelete()
     {
         await using var host = new TenantApiHost(databases);
-        var user = await host.Seed("user");
+        var user = await host.Seed(IsolatedTenantDatabases.NoPermissionRole);
         using var client = host.Client(); await host.Login(client, user); await TestHost.Csrf(client);
         var estate = await Estate();
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/customers")).StatusCode);

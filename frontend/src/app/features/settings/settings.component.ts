@@ -1,14 +1,16 @@
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
-import { API_BASE_URL, ApiError, CompanySettings, SmsSettings } from '../../api';
+import { API_BASE_URL, ApiError, CompanySettings, MpesaApiSettings, SmsSettings } from '../../api';
 import { AuthService } from '../../core/auth.service';
 import { IconComponent } from '../../shared/icon.component';
 import { CompanyDialogComponent, CompanySection } from './company-dialog.component';
 import { SmsDialogComponent } from './sms-dialog.component';
+import { MpesaApiDialogComponent } from './mpesa-api-dialog.component';
+import { SmsTestDialogComponent } from './sms-test-dialog.component';
 import { SettingsService } from './settings.service';
 
-/** M06 tenant settings: company header + logo, WhatsApp & payments, SMS. Read-only cards; each edit opens a modal. */
+/** M06/M10 tenant settings: company header + logo, WhatsApp & payments, SMS, M-Pesa API. Read-only cards; each edit opens a modal. */
 @Component({
-  selector: 'app-settings', imports: [IconComponent, CompanyDialogComponent, SmsDialogComponent], host: { class: 'workspace-screen' },
+  selector: 'app-settings', imports: [IconComponent, CompanyDialogComponent, SmsDialogComponent, MpesaApiDialogComponent, SmsTestDialogComponent], host: { class: 'workspace-screen' },
   template: `
     <header class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 pb-3">
       <h1 class="flex min-w-0 items-center gap-2 text-lg font-semibold"><app-icon name="settings" class="h-6 w-6 text-blue-700" />Company settings</h1>
@@ -62,27 +64,53 @@ import { SettingsService } from './settings.service';
               </dl>
             } @else { <p class="text-sm text-slate-500">Create the company details first.</p> }
           </section>
-          <section class="rounded-md border border-slate-300 bg-white p-4 lg:col-span-2" aria-labelledby="sms-title">
+          <section class="rounded-md border border-slate-300 bg-white p-4" aria-labelledby="sms-title">
             <div class="mb-3 flex items-center gap-2">
               <h2 id="sms-title" class="text-base font-semibold">SMS</h2>
               @if (canWrite()) { <button type="button" class="secondary ml-auto" (click)="smsOpen.set(true)">{{ sms() ? 'Edit' : 'Create' }}</button> }
             </div>
             @if (sms(); as s) {
-              <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm sm:grid-cols-[auto_1fr_auto_1fr]">
+              <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                 <dt class="text-slate-500">API address</dt><dd class="truncate" [title]="s.apiAddress">{{ s.apiAddress || '-' }}</dd>
                 <dt class="text-slate-500">API key</dt><dd>{{ s.apiKeySet ? 'Saved' : 'Not set' }}</dd>
                 <dt class="text-slate-500">Sender / partner</dt><dd>{{ s.senderId || '-' }} · {{ s.partnerId || '-' }}</dd>
-                <dt class="text-slate-500">Modem</dt><dd>{{ s.comNo || '-' }} · {{ s.baud ?? '-' }} baud · timeout {{ s.gsmTimeOut ?? '-' }}</dd>
                 <dt class="text-slate-500">Mode</dt><dd>{{ s.mode ?? '-' }}</dd>
                 <dt class="text-slate-500">WhatsApp test no.</dt><dd>{{ s.whatsApp || '-' }}</dd>
               </dl>
+              @if (canSend()) {
+                <div class="mt-3 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+                  <button type="button" class="secondary" [disabled]="!s.apiKeySet || !s.apiAddress" [attr.title]="!s.apiKeySet || !s.apiAddress ? 'Save the SMS API address and key first' : null" (click)="smsTestOpen.set(true)">Test SMS</button>
+                  @if (s.whatsApp) {
+                    <a class="secondary inline-flex items-center" [href]="whatsAppTestUrl(s.whatsApp)" target="_blank" rel="noopener noreferrer"
+                      title="Opens WhatsApp Web with the test message to the WhatsApp test number; press send there">Test WhatsApp</a>
+                  } @else { <button type="button" class="secondary" disabled title="Save a WhatsApp test number first">Test WhatsApp</button> }
+                </div>
+              }
             } @else { <p class="text-sm text-slate-500">No SMS settings yet.</p> }
+          </section>
+          <section class="rounded-md border border-slate-300 bg-white p-4" aria-labelledby="mpesa-api-title">
+            <div class="mb-3 flex items-center gap-2">
+              <h2 id="mpesa-api-title" class="text-base font-semibold">M-Pesa API</h2>
+              @if (canWrite()) { <button type="button" class="secondary ml-auto" (click)="mpesaApiOpen.set(true)">{{ mpesaApi() ? 'Edit' : 'Create' }}</button> }
+            </div>
+            @if (mpesaApi(); as m) {
+              <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                <dt class="text-slate-500">Till no</dt><dd>{{ m.shortcode || '-' }}</dd>
+                <dt class="text-slate-500">Head-office code</dt><dd>{{ m.hoCode || '-' }}</dd>
+                <dt class="text-slate-500">Portal initiator</dt><dd>{{ m.initiator || '-' }}</dd>
+                <dt class="text-slate-500">Base URL</dt><dd class="truncate" [title]="m.baseUrl">{{ m.baseUrl || '-' }}</dd>
+                <dt class="text-slate-500">Key / secret</dt><dd>{{ m.keySet ? 'Saved' : 'Not set' }} · {{ m.secretSet ? 'Saved' : 'Not set' }}</dd>
+                <dt class="text-slate-500">Initiator password</dt><dd>{{ m.securitySet ? 'Saved' : 'Not set' }}</dd>
+              </dl>
+            } @else { <p class="text-sm text-slate-500">No M-Pesa API settings yet.</p> }
           </section>
         </div>
       }
     </div>
     <app-company-dialog [open]="companyOpen()" [section]="section()" [company]="company()" [logoUrl]="logoUrl()" (saved)="onCompany($event)" (closed)="companyOpen.set(false)" />
     <app-sms-dialog [open]="smsOpen()" [sms]="sms()" (saved)="sms.set($event)" (closed)="smsOpen.set(false)" />
+    <app-mpesa-api-dialog [open]="mpesaApiOpen()" [mpesaApi]="mpesaApi()" (saved)="mpesaApi.set($event)" (closed)="mpesaApiOpen.set(false)" />
+    <app-sms-test-dialog [open]="smsTestOpen()" (closed)="smsTestOpen.set(false)" />
   `
 })
 export class SettingsComponent implements OnInit {
@@ -91,12 +119,16 @@ export class SettingsComponent implements OnInit {
   private readonly settings = inject(SettingsService);
   readonly canWrite = computed(() => this.auth.can('settings.write'));
   readonly company = signal<CompanySettings | null>(null);
+  readonly mpesaApi = signal<MpesaApiSettings | null>(null);
   readonly sms = signal<SmsSettings | null>(null);
   readonly loading = signal(false);
   readonly loaded = signal(false);
   readonly error = signal('');
   readonly companyOpen = signal(false);
   readonly smsOpen = signal(false);
+  readonly mpesaApiOpen = signal(false);
+  readonly smsTestOpen = signal(false);
+  readonly canSend = computed(() => this.auth.can('messages.send'));
   readonly section = signal<CompanySection>('header');
   /** The version busts the browser cache after a logo change. */
   readonly logoUrl = computed(() => `${this.base}/settings/company/logo?v=${encodeURIComponent(this.company()?.version ?? '')}`);
@@ -106,13 +138,15 @@ export class SettingsComponent implements OnInit {
   async load(): Promise<void> {
     this.loading.set(true); this.error.set('');
     try {
-      const [company, sms] = await Promise.all([this.settings.company(), this.settings.sms()]);
-      this.company.set(company); this.sms.set(sms); this.loaded.set(true);
+      const [company, sms, mpesaApi] = await Promise.all([this.settings.company(), this.settings.sms(), this.settings.mpesaApi()]);
+      this.company.set(company); this.sms.set(sms); this.mpesaApi.set(mpesaApi); this.loaded.set(true);
     } catch (error) {
       this.error.set(error instanceof ApiError ? error.message : 'Settings could not be loaded.');
     } finally { this.loading.set(false); }
   }
 
+  /** Desktop test WhatsApp: opens WhatsApp Web with the test message (the desktop also pressed send for the user). */
+  whatsAppTestUrl(number: string): string { return `https://web.whatsapp.com/send?phone=${encodeURIComponent(number)}&text=${encodeURIComponent('This is Test Message')}`; }
   editCompany(section: CompanySection): void { this.section.set(section); this.companyOpen.set(true); }
   onCompany(company: CompanySettings): void { this.company.set(company); }
 }

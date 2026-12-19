@@ -81,7 +81,8 @@ internal sealed class TestHost : WebApplicationFactory<Program>
         await using var db = Database();
         var user = new UserRecord(0, Username, "", true, 0, null, Guid.NewGuid().ToString());
         var hash = new PasswordHasher<UserRecord>().HashPassword(user, Password);
-        UserId = await db.QuerySingleAsync<long>("INSERT app.Users(Username,PasswordHash,SecurityStamp) OUTPUT INSERTED.Id VALUES(@Username,@hash,@SecurityStamp)", new { Username, hash, user.SecurityStamp });
+        // Permissions come only from the individual grants below (the built-in User role now carries defaults).
+        UserId = await db.QuerySingleAsync<long>("INSERT app.Users(Username,PasswordHash,SecurityStamp,RoleName) OUTPUT INSERTED.Id VALUES(@Username,@hash,@SecurityStamp,@role)", new { Username, hash, user.SecurityStamp, role = IsolatedTenantDatabases.NoPermissionRole });
         foreach (var p in Permissions.All) await db.ExecuteAsync("INSERT app.UserPermissions(UserId,Permission) VALUES(@id,@p)", new { id = UserId, p });
     }
     public async Task Login(HttpClient client)

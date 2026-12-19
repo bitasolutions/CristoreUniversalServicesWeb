@@ -51,7 +51,7 @@ Admin needs no grants.
 - Each card has Edit (or Create), which opens a modal:
   - Company header: name, address, contact, email, till/paybill, start-month option, footers, and logo choose/replace with preview;
   - WhatsApp & payments: switches, URLs, instance, number, and a write-only key;
-  - SMS: API address, sender id, write-only key, partner id, modem settings, mode, pin, and test number.
+  - SMS: API address, sender id, write-only key, partner id, mode, pin, and test number. Modem settings (COM port, baud, GSM timeout) are hidden in the web UI by owner decision (19 December 2026); stored values are preserved and sent back unchanged.
 - Cancel asks before discarding changes; the backdrop does nothing; the screen scrolls internally.
 
 ## Internal verification (19 December 2026)

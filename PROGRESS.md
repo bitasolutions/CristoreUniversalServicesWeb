@@ -1,4 +1,60 @@
-# Latest: owner UI rules and customers update (M04.1) — ready for owner UI testing (19 December 2026)
+# Latest: M07 roles with default permissions, and users — ready for owner UI testing (19 December 2026)
+
+- **Owner decisions:** scope is roles **and** users; live role permissions (role defaults + individual extras); Admin fixed with full access; the built-in User role defaults to every permission except Manage users.
+- **Users and roles screen** (menu Users, Home card, `users.manage`):
+  - Users tab: create with a temporary password (Generate; change required at first sign-in), edit role / enabled / extra permissions, reset password (unlocks, signs out). Your own account and the protected administrator can't be changed.
+  - Roles tab: name and grouped permission checkboxes; create, edit and delete (unused custom roles only) are **Admin only**.
+  - A non-Admin manager can only give roles and extras within their own permissions and can't change Admins.
+- **Migration:** tenant migration 011 (Roles Id and unique name; role CHECK widened to any role in app.Roles; new app.RolePermissions seeded for User; built-in role trigger; app.ResetUserPassword procedure; least-privilege grants). SQL Server 2014 compatible.
+- **Frontend fix:** sessions with a custom role were rejected as invalid; any role code is now accepted.
+- **Docs:** handoff and checklist in docs/modules/M07-roles-users-handoff.md.
+- **Verification:** backend 89/89 passed (2 new; existing "no permission" tests moved to a synthetic no-permission role, and the runtime-grant test now checks that passwords, stamps, usernames and peter stay unwritable); Angular production build passed. Development API restarted; 011 applied to tenant-a and tenant-b; `/api/roles` answers 401 when signed out. Nothing checked in a browser.
+- **Next:** owner UI checks of M02.1–M10 and M07; commit when asked.
+
+# M09 M-Pesa payments and raw messages — ready for owner UI testing (19 December 2026)
+
+- **M09:** an M-Pesa menu item, Home card and screen with two tabs, porting desktop ProcessedMpesa and MpesaFullMessages.
+- **Payments tab:**
+  - date range (today by default), search, Unmatched only, server paging and the filter's total amount;
+  - Excel (.xlsx, own writer, at most 50,000 rows);
+  - delete, for **unmatched payments only** (owner decision): a required reason, moved to mpesa_details_deleted in one audited transaction.
+- **Raw messages tab:** search by day and/or text.
+- **Migration:** tenant migration 010 (runtime grants: payments SELECT/DELETE, deleted SELECT/INSERT, messages SELECT).
+- **Docs:** handoff and checklist in docs/modules/M09-mpesa-handoff.md.
+- **Verification:** backend 87/87 passed (4 new); Angular production build passed.
+- **Next:** M07 roles with default permissions.
+
+# M08 message templates, builder and test SMS/WhatsApp — ready for owner UI testing (19 December 2026)
+
+- **M08:** a Messages menu item, Home card and Message templates screen (list with search and paging, icon edit), porting desktop SmsTemplate to dbo.TblSms.
+- **Builder:**
+  - placeholder toggles that insert at the cursor or remove;
+  - a 160-character remaining counter;
+  - a preview with example values that warns when the filled message is longer than one SMS.
+- **Rules:**
+  - Titles are upper-cased and unique for new templates and renames (the receipt flow finds PAYMENT RECEIPT by title).
+  - Placeholder columns are derived from the text.
+  - Stale 409, audit, no delete.
+- **Migration:** tenant migration 009 (runtime grants only).
+- **Test sends:** Test SMS (a live send of the desktop test text through the tenant's SMS API; key decrypted on the server only; 5 a minute; audited; needs the SMS cipher settings) and Test WhatsApp (opens WhatsApp Web) on the Settings SMS card, for `messages.send`.
+- **Docs:** handoff and checklist in docs/modules/M08-message-templates-handoff.md.
+- **Verification:** backend 83/83 passed (5 new; the SMS gateway is stubbed in tests); Angular production build passed.
+- **Next:** M09 M-Pesa displays, then M07 roles.
+
+# M10 M-Pesa API settings + SMS modem fields hidden — ready for owner UI testing (19 December 2026)
+
+- **SMS:** the modem fields (COM port, baud, GSM timeout) are hidden from the SMS card and dialog by owner request; the stored values are kept and sent back unchanged for the desktop.
+- **M10:** a fourth Settings card, M-Pesa API, porting desktop MpesaApiSettings to dbo.tblMpesaApiAuth.
+  - Desktop required-field order.
+  - Write-only key, secret and initiator password.
+  - Stale 409; audit without secrets; Uploaded 0 on create and 1 on update.
+  - The desktop's broken external password push is not ported.
+- **Migration:** tenant migration 008 (runtime grants only).
+- **Docs:** handoff and checklist in docs/modules/M10-mpesa-api-settings-handoff.md.
+- **Verification:** backend 78/78 passed on isolated databases (1 new test plus the 403 and no-DELETE checks); Angular production build passed.
+- **Next:** M08 message templates and builder (with test send), M09 M-Pesa displays, M07 roles.
+
+# Owner UI rules and customers update (M04.1) — ready for owner UI testing (19 December 2026)
 
 - **UI rules (all modules, recorded in docs/UI_RULES.md):** icon row actions; `-` in empty cells; X at the top right of every modal; Save and add another on the bottom left; Save, then a red Cancel.
 - **Customers:** estate filter, then house no.; Active by default; sorted by estate, house no., house code; Account column hidden; Account date shown; new account dates limited to the current year (not future); tel numbers already used by anyone (tel or second tel) refused, checked as you leave the field and again on save. No migration. Details and checklist: docs/modules/M04-customers-handoff.md (M04.1).

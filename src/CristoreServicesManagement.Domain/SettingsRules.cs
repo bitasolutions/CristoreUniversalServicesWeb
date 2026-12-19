@@ -50,6 +50,51 @@ public static class SettingsRules
             Line(partnerId, "Partner id", 100), mode, pin, w);
     }
 
+    public sealed record MpesaApi(string Shortcode, string HoCode, string Initiator, string BaseUrl, string? NewKey, string? NewSecret, string? NewSecurity);
+
+    /// <summary>
+    /// Desktop Frm/Config/MpesaApiSettings.IsValidated: consumer key, consumer secret, till no, head-office code, initiator and initiator
+    /// password are required (in that order); the base URL is optional. Secrets are write-only: a null/empty new value keeps the stored one,
+    /// so a secret is only required when nothing is stored yet. The initiator password is kept exactly as typed (not trimmed), like the desktop.
+    /// </summary>
+    public static MpesaApi NormalizeMpesaApi(string? shortcode, string? hoCode, string? initiator, string? baseUrl, string? newKey, string? newSecret,
+        string? newSecurity, bool keyStored, bool secretStored, bool securityStored)
+    {
+        var key = string.IsNullOrWhiteSpace(newKey) ? null : Line(newKey, "Consumer key", 150);
+        var secret = string.IsNullOrWhiteSpace(newSecret) ? null : Line(newSecret, "Consumer secret", 150);
+        if (key is null && !keyStored) throw new ArgumentException("Consumer key is required.");
+        if (secret is null && !secretStored) throw new ArgumentException("Consumer secret is required.");
+        var till = Line(shortcode, "Till no", 50);
+        if (till.Length == 0) throw new ArgumentException("Till no is required.");
+        var ho = Line(hoCode, "Head-office code", 50);
+        if (ho.Length == 0) throw new ArgumentException("Head-office code is required.");
+        var init = Line(initiator, "M-Pesa portal initiator", 50);
+        if (init.Length == 0) throw new ArgumentException("M-Pesa portal initiator is required.");
+        string? security = null;
+        if (!string.IsNullOrWhiteSpace(newSecurity))
+        {
+            if (newSecurity.Length > 500) throw new ArgumentException("Initiator password must be at most 500 characters.");
+            if (!newSecurity.All(ch => ch is >= ' ' and <= '~')) throw new ArgumentException("Initiator password: use letters, digits, spaces and common punctuation only.");
+            security = newSecurity;
+        }
+        if (security is null && !securityStored) throw new ArgumentException("Initiator password is required.");
+        return new(till, ho, init, Url(baseUrl, "Base URL", 100), key, secret, security);
+    }
+
+    /// <summary>
+    /// Test-send number in the international form the SMS API takes (desktop NumberCollection: strip leading 0s, prefix 254).
+    /// Accepts 07…/01…, 7…/1…, 2547…/2541… and +254…; spaces and dashes are ignored.
+    /// </summary>
+    public static string KenyanMobile(string? tel)
+    {
+        var t = new string((tel ?? "").Where(ch => ch is not (' ' or '-')).ToArray()).TrimStart('+');
+        if (t.StartsWith('0')) t = t.TrimStart('0');
+        if (!t.StartsWith("254")) t = "254" + t;
+        if (t.Length != 12 || !t.All(char.IsAsciiDigit) || t[3] is not ('7' or '1'))
+            throw new ArgumentException("Enter a mobile number such as 0712345678 or 254712345678.");
+        return t;
+    }
+
     /// <summary>Accepts PNG, JPEG or BMP (checked by content, not name) up to 1 MB. Returns the bytes and content type.</summary>
     public static (byte[] Bytes, string ContentType) Logo(string base64)
     {

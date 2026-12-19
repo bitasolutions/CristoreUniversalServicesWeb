@@ -146,6 +146,72 @@ public sealed class SqlSettingsStore(ITenantConnectionFactory connections, TimeP
         return View(after);
     }
 
+    public async Task<MpesaApiSettingsView?> MpesaApi(CancellationToken ct)
+    {
+        await using var c = await Open(ct);
+        var row = await LoadMpesaApi(c, null, ct);
+        return row is null ? null : View(row);
+    }
+
+    /// <summary>
+    /// Desktop Frm/Config/MpesaApiSettings save: one row; Uploaded = 0 on create and 1 on update, as the desktop sets it. The desktop's
+    /// follow-up password push to the external portal is not ported (it builds its URL from the row object, so it never reached a valid
+    /// address); no external call is made here.
+    /// </summary>
+    public async Task<MpesaApiSettingsView> SaveMpesaApi(MpesaApiSettingsUpdate update, Actor actor, CancellationToken ct)
+    {
+        var x = update?.Changes ?? throw new ArgumentException("M-Pesa API settings are required.");
+        await using var c = await Open(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var before = await LoadMpesaApi(c, tx, ct, locked: true);
+        if (before is not null && update.Version != Version(before)) throw new ConcurrencyConflictException(StaleMessage);
+        if (before is null && !string.IsNullOrEmpty(update.Version)) throw new ConcurrencyConflictException(StaleMessage);
+        var v = SettingsRules.NormalizeMpesaApi(x.Shortcode, x.HoCode, x.Initiator, x.BaseUrl, x.NewKey, x.NewSecret, x.NewSecurity,
+            !string.IsNullOrEmpty(before?.Key), !string.IsNullOrEmpty(before?.Secret), !string.IsNullOrEmpty(before?.Security));
+        var args = new
+        {
+            id = before?.Id ?? 0, Key = Ansi(v.NewKey ?? before!.Key, 150), Secret = Ansi(v.NewSecret ?? before!.Secret, 150),
+            Shortcode = Ansi(v.Shortcode, 50), HoCode = Ansi(v.HoCode, 50), Initiator = Ansi(v.Initiator, 50),
+            Security = Ansi(v.NewSecurity ?? before!.Security, -1), BaseUrl = Ansi(v.BaseUrl.Length > 0 ? v.BaseUrl : before?.BaseUrl ?? "", 100)
+        };
+        int id;
+        if (before is not null)
+        {
+            id = before.Id;
+            await c.ExecuteAsync(new CommandDefinition("""
+                UPDATE dbo.tblMpesaApiAuth SET [Key]=@Key,Secret=@Secret,Shortcode=@Shortcode,HoCode=@HoCode,Initiator=@Initiator,[Security]=@Security,
+                  BaseUrl=@BaseUrl,Uploaded=1 WHERE Id=@id
+                """, args, tx, cancellationToken: ct));
+        }
+        // An empty base URL on create leaves the column to its database default, as an unset desktop install would have it.
+        else id = await c.QuerySingleAsync<int>(new CommandDefinition(v.BaseUrl.Length > 0 ? """
+                INSERT dbo.tblMpesaApiAuth([Key],Secret,Shortcode,HoCode,Initiator,[Security],Uploaded,BaseUrl)
+                VALUES(@Key,@Secret,@Shortcode,@HoCode,@Initiator,@Security,0,@BaseUrl);
+                SELECT CONVERT(int,SCOPE_IDENTITY());
+                """ : """
+                INSERT dbo.tblMpesaApiAuth([Key],Secret,Shortcode,HoCode,Initiator,[Security],Uploaded)
+                VALUES(@Key,@Secret,@Shortcode,@HoCode,@Initiator,@Security,0);
+                SELECT CONVERT(int,SCOPE_IDENTITY());
+                """, args, tx, cancellationToken: ct));
+        var after = (await LoadMpesaApi(c, tx, ct))!;
+        await Audit(c, tx, actor, before is null ? "MpesaApiSettingsCreated" : "MpesaApiSettingsUpdated", "MpesaApiSettings", id, new
+        {
+            before = before is null ? null : Safe(before), after = Safe(after),
+            keyChanged = v.NewKey is not null && v.NewKey != before?.Key, secretChanged = v.NewSecret is not null && v.NewSecret != before?.Secret,
+            securityChanged = v.NewSecurity is not null && v.NewSecurity != before?.Security
+        }, ct);
+        await tx.CommitAsync(ct);
+        return View(after);
+    }
+
+    private static Task<MpesaApiRow?> LoadMpesaApi(SqlConnection c, DbTransaction? tx, CancellationToken ct, bool locked = false) =>
+        c.QuerySingleOrDefaultAsync<MpesaApiRow>(new CommandDefinition(
+            $"SELECT TOP (1) Id,[Key],Secret,Shortcode,HoCode,Initiator,[Security],Uploaded,BaseUrl FROM dbo.tblMpesaApiAuth {(locked ? "WITH (UPDLOCK, HOLDLOCK)" : "")} ORDER BY Id",
+            transaction: tx, cancellationToken: ct));
+
+    private static MpesaApiSettingsView View(MpesaApiRow r) => new(r.Id, r.Shortcode ?? "", r.HoCode ?? "", r.Initiator ?? "", r.BaseUrl ?? "",
+        !string.IsNullOrEmpty(r.Key), !string.IsNullOrEmpty(r.Secret), !string.IsNullOrEmpty(r.Security), Version(r));
+
     private static Task<CompanyRow?> LoadCompany(SqlConnection c, DbTransaction? tx, CancellationToken ct, bool locked = false) =>
         c.QuerySingleOrDefaultAsync<CompanyRow>(new CommandDefinition(
             $"SELECT TOP (1) {CompanyColumns} FROM dbo.company_details {(locked ? "WITH (UPDLOCK, HOLDLOCK)" : "")} ORDER BY idcompany", transaction: tx, cancellationToken: ct));
@@ -172,6 +238,7 @@ public sealed class SqlSettingsStore(ITenantConnectionFactory connections, TimeP
     // Audit copies without secrets or image bytes.
     private static object Safe(CompanyRow r) => r with { WhatApiKey = null, Image = null };
     private static object Safe(SmsRow r) => r with { ApiKey = null };
+    private static object Safe(MpesaApiRow r) => r with { Key = null, Secret = null, Security = null };
 
     private async Task Audit(SqlConnection c, DbTransaction tx, Actor actor, string action, string entity, int id, object details, CancellationToken ct) =>
         await c.ExecuteAsync(new CommandDefinition("INSERT app.AuditEvents(ActorId,Action,EntityType,EntityId,Details,RecordedUtc,CorrelationId) VALUES(@Id,@action,@entity,@entityId,@details,@now,@CorrelationId)",
@@ -183,4 +250,7 @@ public sealed class SqlSettingsStore(ITenantConnectionFactory connections, TimeP
 
     private sealed record SmsRow(int Id, string? ComNo, int? Baud, int? GsmTimeOut, string? ApiAddress, string? ApiKey, string? SenderId,
         string? PartnerId, int? Mode, int? Pin, string? WhatsApp);
+
+    private sealed record MpesaApiRow(int Id, string? Key, string? Secret, string? Shortcode, string? HoCode, string? Initiator, string? Security,
+        int Uploaded, string? BaseUrl);
 }

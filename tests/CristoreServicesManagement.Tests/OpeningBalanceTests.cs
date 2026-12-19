@@ -147,7 +147,7 @@ public sealed class OpeningBalanceTests(IsolatedTenantDatabases databases)
     public async Task OrdinaryUsersNeedReadAndWriteGrantsAndRuntimeRoleCanOnlyCorrectAmount()
     {
         await using var host = new TenantApiHost(databases);
-        var user = await host.Seed("user");
+        var user = await host.Seed(IsolatedTenantDatabases.NoPermissionRole);
         using var client = host.Client(); await host.Login(client, user); await TestHost.Csrf(client);
         var s = await Seed();
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/opening-balances?year=2031")).StatusCode);

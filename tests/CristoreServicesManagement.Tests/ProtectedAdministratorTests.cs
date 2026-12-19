@@ -30,14 +30,14 @@ public class ProtectedAdministratorTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await previousSession.GetAsync("/api/auth/me")).StatusCode);
         session = await host.Login(peter, initial with { Password = password }); Assert.False(session.MustChangePassword);
         Assert.Equal(HttpStatusCode.OK, (await peter.GetAsync("/api/estates")).StatusCode);
-        Assert.Contains((await peter.GetFromJsonAsync<AccountView[]>("/api/users"))!, u => u.Username == "peter");
+        Assert.Contains((await peter.GetFromJsonAsync<UserAccountView[]>("/api/users"))!, u => u.Username == "peter");
         var other = await host.Seed("admin"); using var admin = host.Client(); await host.Login(admin, other);
-        Assert.DoesNotContain((await admin.GetFromJsonAsync<AccountView[]>("/api/users"))!, u => u.Username == "peter");
+        Assert.DoesNotContain((await admin.GetFromJsonAsync<UserAccountView[]>("/api/users"))!, u => u.Username == "peter");
         await TestHost.Csrf(admin);
         // An injected target ID has no authority; wrong current password cannot change Peter.
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/auth/change-password", new { userId = 1, currentPassword = password, newPassword = "cannot-reset-other-account" })).StatusCode);
         await using var db = new SqlConnection(databases.TenantA); await db.OpenAsync();
-        Assert.Equal(2, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.Roles"));
+        Assert.Equal(2, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.Roles WHERE Code IN (N'admin',N'user')"));
         foreach (var sql in new[] { "UPDATE app.Users SET RoleName=N'user' WHERE Username=N'peter'", "UPDATE app.Users SET IsProtectedAdministrator=0 WHERE Username=N'peter'", "DELETE app.Users WHERE Username=N'peter'" })
             await Assert.ThrowsAsync<SqlException>(() => db.ExecuteAsync(sql));
         // Adopt only this synthetic fixture's two manually installed baseline scripts into a journal.

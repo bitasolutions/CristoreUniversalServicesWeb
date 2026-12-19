@@ -28,8 +28,8 @@ const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/bmp'];
           <label>Email<input class="mt-1" type="email" formControlName="email" maxlength="100" autocomplete="off" [attr.aria-invalid]="invalid('email')" /></label>
           <label>Till / paybill (LNM)<input class="mt-1" formControlName="lnm" maxlength="30" autocomplete="off" /></label>
           <label class="flex items-center gap-2 self-end pb-2 font-normal"><input type="checkbox" class="!w-auto" formControlName="currentMonthAsStartMonth" />Current month as start month (new customers)</label>
-          <label>Footer 1<textarea class="mt-1" rows="2" formControlName="footer1" maxlength="2000"></textarea></label>
-          <label>Footer 2<textarea class="mt-1" rows="2" formControlName="footer2" maxlength="2000"></textarea></label>
+          <label class="sm:col-span-2">Footer 1<input class="mt-1" formControlName="footer1" maxlength="2000" autocomplete="off" /></label>
+          <label class="sm:col-span-2">Footer 2<input class="mt-1" formControlName="footer2" maxlength="2000" autocomplete="off" /></label>
           <div class="flex flex-wrap items-center gap-3 sm:col-span-2">
             <div class="flex h-20 w-32 items-center justify-center overflow-hidden rounded border border-slate-300 bg-slate-50">
               @if (logoPreview()) { <img [src]="logoPreview()" alt="New logo preview" class="max-h-full max-w-full object-contain" /> }

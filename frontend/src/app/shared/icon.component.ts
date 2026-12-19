@@ -1,6 +1,6 @@
 import { Component, input } from '@angular/core';
 
-export type IconName = 'home' | 'estates' | 'customers' | 'balance' | 'access' | 'grid' | 'settings' | 'edit' | 'view' | 'opening' | 'charges';
+export type IconName = 'home' | 'estates' | 'customers' | 'balance' | 'access' | 'grid' | 'settings' | 'edit' | 'view' | 'opening' | 'charges' | 'messages' | 'mpesa' | 'delete' | 'download' | 'users' | 'key';
 @Component({
   selector: 'app-icon', host: { class: 'inline-flex shrink-0' },
   template: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-full w-full">
@@ -14,6 +14,12 @@ export type IconName = 'home' | 'estates' | 'customers' | 'balance' | 'access' |
       @case ('edit') { <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zm9.5-13.5 4 4" /> }
       @case ('view') { <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /> }
       @case ('opening') { <path d="M4 4h12l4 4v12H4zM8 10h8m-8 4h5" /><path d="M16 4v4h4" /> }
+      @case ('messages') { <path d="M4 5h16v11H9l-5 4zM8 9h8m-8 3h5" /> }
+      @case ('mpesa') { <rect x="6" y="2" width="12" height="20" rx="2" /><path d="M10 18h4M9 7h6m-6 4h6" /> }
+      @case ('delete') { <path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v6m4-6v6" /> }
+      @case ('download') { <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" /> }
+      @case ('users') { <circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 11.5l2 2 4-4" /> }
+      @case ('key') { <circle cx="8" cy="15" r="4" /><path d="m11 12 9-9m-4 4 3 3m-5-1 2 2" /> }
       @case ('charges') { <circle cx="12" cy="12" r="9" /><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2m0 8v2" /> }
       @case ('settings') { <circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /> }
     }

@@ -23,6 +23,8 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime
     public string TenantA { get; private set; } = "";
     public string TenantB { get; private set; } = "";
     public string ServerName { get; private set; } = "";
+    /// <summary>A synthetic role without default permissions (fixture-only).</summary>
+    public const string NoPermissionRole = "test-none";
     public Guid TenantAId { get; } = Guid.NewGuid();
     public Guid TenantBId { get; } = Guid.NewGuid();
     public static string Root
@@ -76,6 +78,13 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime
             await Script(connection, "database/universal/005_customer_runtime_access.sql");
             await Script(connection, "database/universal/006_opening_balances_access.sql");
             await Script(connection, "database/universal/007_settings_access.sql");
+            await Script(connection, "database/universal/008_mpesa_api_settings_access.sql");
+            await Script(connection, "database/universal/009_message_templates_access.sql");
+            await Script(connection, "database/universal/010_mpesa_access.sql");
+            await Script(connection, "database/universal/011_roles_and_users.sql");
+            // The built-in User role now carries defaults (M07); "no permission" tests use this synthetic role instead.
+            await using (var tenant = new SqlConnection(connection))
+                await tenant.ExecuteAsync("INSERT app.Roles(Code,Name) VALUES(@NoPermissionRole,N'Test no permissions')", new { NoPermissionRole });
         }
     }
 
@@ -137,6 +146,29 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime
          id int IDENTITY(1,1) NOT NULL CONSTRAINT primary34 PRIMARY KEY, comno varchar(55) NULL, baud int NULL, gsmtimeout int NULL,
          apiaddress varchar(100) NULL, apikey varchar(100) NULL, senderid varchar(100) NULL, partnerid varchar(100) NULL, mode int NULL, pin int NULL,
          whatsapp varchar(13) NULL);
+        CREATE TABLE dbo.tblMpesaApiAuth (
+         Id int IDENTITY(1,1) NOT NULL CONSTRAINT PK_tblMpesaApiAuth_Id PRIMARY KEY, [Key] varchar(150) NULL, Secret varchar(150) NULL,
+         Shortcode varchar(50) NULL, HoCode varchar(50) NULL, Initiator varchar(50) NULL, [Security] varchar(max) NULL,
+         Uploaded int NOT NULL DEFAULT ((0)), BaseUrl varchar(100) NOT NULL DEFAULT ('https://portal.example.test'));
+        CREATE TABLE dbo.TblSms (
+         id int IDENTITY(1,1) NOT NULL CONSTRAINT primary33 PRIMARY KEY, templatetype varchar(100) NULL, messagetitle varchar(55) NULL,
+         template varchar(160) NULL, memberidentifiers varchar(55) NULL, balanceidentifiers varchar(55) NULL, nameidentifiers varchar(55) NULL,
+         telidentifiers varchar(55) NULL, monthidentifiers varchar(55) NOT NULL DEFAULT (''), paididentifiers varchar(55) NOT NULL DEFAULT (''));
+        CREATE TABLE dbo.mpesa_details (
+         idvouchermpesa int IDENTITY(1,1) NOT NULL CONSTRAINT primary18 PRIMARY KEY, transaction_number varchar(225) NOT NULL, customer_name varchar(200) NULL,
+         entry_date date NULL, amount decimal(15,2) NULL, transaction_date varchar(15) NULL, transaction_time varchar(15) NULL, full_message varchar(max) NULL,
+         status int NULL, username varchar(45) NULL, tel varchar(15) NULL, usedat varchar(50) NULL, fullmessageid int NULL);
+        CREATE UNIQUE INDEX uq__transaction ON dbo.mpesa_details(transaction_number);
+        CREATE TABLE dbo.mpesa_details_deleted (
+         idvouchermpesa int IDENTITY(1,1) NOT NULL CONSTRAINT PK__idvouchermpesa PRIMARY KEY, transaction_number varchar(225) NOT NULL,
+         customer_name varchar(200) NULL, entry_date date NULL, amount decimal(15,2) NULL, transaction_date varchar(15) NULL DEFAULT (NULL),
+         transaction_time varchar(15) NULL DEFAULT (NULL), full_message text NULL, status int NULL DEFAULT ('0'), username varchar(45) NULL, tel varchar(15) NULL,
+         usedat varchar(50) NULL, fullmessageid int NULL, IsVerified bit NOT NULL DEFAULT ((0)), VerifiedBy varchar(50) NULL, VerifiedTime datetime NULL,
+         BranchId int NOT NULL DEFAULT ((0)), RemoteUploaded bit NOT NULL DEFAULT ((0)), IsKbcTran bit NULL DEFAULT ((0)), Ho varchar(50) NULL,
+         FromApi bit NOT NULL DEFAULT ((0)), ProcessingDate date NOT NULL DEFAULT (getdate()), DeletedBy varchar(225) NULL, DeleteDate datetime NULL,
+         DeletedIdvoucherMpesa int NULL, CONSTRAINT UQ__mpesa_transaction_number UNIQUE (transaction_number));
+        CREATE TABLE dbo.mpesa_message (
+         idmpesa_message int IDENTITY(1,1) NOT NULL CONSTRAINT primary19 PRIMARY KEY, [date] datetime2 NULL, message varchar(max) NULL, used bigint NULL);
         """;
 
     private Task<int> Register(SqlConnection db, Guid id, string code, string key, string connection) => db.ExecuteAsync(

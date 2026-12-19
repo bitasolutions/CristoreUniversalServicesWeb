@@ -41,6 +41,9 @@ export class HomeComponent {
     { name: 'Estates', icon: 'estates' as IconName, description: 'Manage the estates your company serves.', grants: ['estates.read', 'estates.write'], route: '/estates' },
     { name: 'Customers', icon: 'customers' as IconName, description: 'Register and manage customers by estate.', grants: ['customers.read', 'customers.write'], route: '/customers' },
     { name: 'Opening balances', icon: 'balance' as IconName, description: 'Correct yearly opening balances and charges, with a reason.', grants: ['opening-balances.read', 'opening-balances.write'], route: '/opening-balances' },
+    { name: 'Message templates', icon: 'messages' as IconName, description: 'Build the SMS templates sent to customers, with placeholders.', grants: ['messages.read', 'messages.write'], route: '/message-templates' },
+    { name: 'M-Pesa', icon: 'mpesa' as IconName, description: 'Received M-Pesa payments and raw messages, with Excel export.', grants: ['mpesa.read', 'mpesa.delete'], route: '/mpesa' },
+    { name: 'Users and roles', icon: 'users' as IconName, description: 'Add users, give roles and permissions, reset passwords.', grants: ['users.manage'], route: '/users' },
     { name: 'Company settings', icon: 'settings' as IconName, description: 'Company header and logo, WhatsApp, M-Pesa and SMS settings.', grants: ['settings.read', 'settings.write'], route: '/settings' }
   ]).filter(module => module.grants.some(grant => this.auth.can(grant)))
     // A card opens its module only when the session can read it; write-only grants show it as unavailable.
@@ -50,7 +53,7 @@ export class HomeComponent {
     const session = this.auth.session(); if (!session) return;
     this.dialogs.showMessage('My access', [
       `Company: ${session.tenant.name}`, `Company code: ${session.tenant.code}`, `Username: ${session.username}`,
-      `Role: ${session.role === 'admin' ? 'Admin' : 'User'}`, '',
+      `Role: ${session.role === 'admin' ? 'Admin' : session.role === 'user' ? 'User' : 'Custom role'}`, '',
       session.role === 'admin' ? 'Full access to available modules in your company. Individual permission grants are not required.'
         : session.permissions.length ? 'Assigned permissions:\n' + session.permissions.join('\n') : 'No action permissions have been assigned. Contact your administrator if you need access.'
     ].join('\n'));

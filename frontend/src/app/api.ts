@@ -3,7 +3,7 @@ import { inject, Injectable, InjectionToken } from '@angular/core';
 import { firstValueFrom, Subject } from 'rxjs';
 
 export interface TenantSession { id: string; code: string; name: string }
-export interface Session { id: number; username: string; permissions: string[]; role: 'admin' | 'user'; tenant: TenantSession; mustChangePassword: boolean }
+export interface Session { id: number; username: string; permissions: string[]; /** 'admin', 'user' or a custom role code (M07). */ role: string; tenant: TenantSession; mustChangePassword: boolean }
 export interface LoginRequest { tenantCode: string; username: string; password: string }
 /** Canonical desktop dbo.estate (estate_no, estate, start_no, charges). */
 export interface Estate { id: number; code: string; name: string; startNo: number; charges: number }
@@ -57,6 +57,14 @@ export interface SmsSettingsInput {
   comNo: string; baud: number | null; gsmTimeOut: number | null; apiAddress: string; newApiKey: string | null; senderId: string; partnerId: string;
   mode: number | null; pin: number | null; whatsApp: string;
 }
+/** M10: desktop MpesaApiSettings (dbo.tblMpesaApiAuth). Key, secret and initiator password are write-only (only "set" flags). */
+export interface MpesaApiSettings {
+  id: number; shortcode: string; hoCode: string; initiator: string; baseUrl: string; keySet: boolean; secretSet: boolean; securitySet: boolean; version: string;
+}
+/** new* secrets: null keeps the stored value. An empty baseUrl keeps the stored (or default) address. */
+export interface MpesaApiSettingsInput {
+  shortcode: string; hoCode: string; initiator: string; baseUrl: string; newKey: string | null; newSecret: string | null; newSecurity: string | null;
+}
 
 export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL', { providedIn: 'root', factory: () => '/api' });
 export class ApiError extends Error {
@@ -93,6 +101,20 @@ export class Api {
       return await firstValueFrom(this.http.request<T>(method, this.base + path, { body, headers, withCredentials: true }));
     } catch (error) { throw this.failure(error, path); }
   }
+  /** GET a file (e.g. an Excel export) with the session cookie and tenant binding. */
+  async download(path: string): Promise<Blob> {
+    try {
+      return await firstValueFrom(this.http.get(this.base + path, { headers: this.tenantHeaders(), withCredentials: true, responseType: 'blob' }));
+    } catch (error) {
+      // A problem body arrives as a Blob for blob requests: read it so the server's message is shown.
+      if (error instanceof HttpErrorResponse && error.error instanceof Blob) {
+        let body: unknown = null;
+        try { body = JSON.parse(await error.error.text()); } catch { body = null; }
+        throw this.failure(new HttpErrorResponse({ status: error.status, error: body }), path);
+      }
+      throw this.failure(error, path);
+    }
+  }
   private failure(error: unknown, path: string): ApiError {
     if (error instanceof ApiError) return error;
     const status = error instanceof HttpErrorResponse ? error.status : 0;
@@ -110,3 +132,31 @@ export class Api {
     return new ApiError(status, message, status === 400 || status === 409 ? detail.slice(0, 500) : '');
   }
 }
+
+/** M08: desktop SmsTemplate (dbo.TblSms). placeholders = the tokens the saved text uses (derived by the server). */
+export interface MessageTemplate { id: number; title: string; template: string; placeholders: string[]; version: string }
+export interface MessageTemplatePage { items: MessageTemplate[]; total: number }
+export interface MessageTemplateInput { title: string; template: string }
+
+/** Desktop SmsSettings test send result (the gateway's answer). */
+export interface SmsTestResult { sent: boolean; mobile: string; description: string }
+
+/** M09: desktop ProcessedMpesa (dbo.mpesa_details). matched = posted to the customer's statement (desktop status 1). */
+export interface MpesaPayment {
+  id: number; transactionNumber: string; customerName: string | null; entryDate: string | null; transactionDate: string | null;
+  transactionTime: string | null; tel: string | null; amount: number | null; matched: boolean;
+}
+export interface MpesaPaymentPage { items: MpesaPayment[]; total: number; totalAmount: number }
+/** M09: desktop MpesaFullMessages (dbo.mpesa_message). */
+export interface MpesaMessage { id: number; date: string | null; message: string | null; used: number | null }
+export interface MpesaMessagePage { items: MpesaMessage[]; total: number }
+
+// M07 roles (default permissions) and users. Effective permissions = role defaults + individual extras; Admin has everything.
+export interface Role { id: number; code: string; name: string; isAdmin: boolean; isBuiltIn: boolean; permissions: string[]; users: number; version: string }
+export interface RoleInput { name: string; permissions: string[] }
+export interface UserAccount {
+  id: number; username: string; role: string; roleName: string; enabled: boolean; mustChangePassword: boolean; locked: boolean;
+  extraPermissions: string[]; permissions: string[]; self: boolean; editable: boolean; version: string;
+}
+export interface UserCreate { username: string; role: string; password: string; extraPermissions: string[] }
+export interface UserChanges { role: string; enabled: boolean; extraPermissions: string[] }

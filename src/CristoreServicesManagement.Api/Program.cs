@@ -28,8 +28,16 @@ builder.Services.AddScoped<ICustomerStore>(sp => new SqlCustomerStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IOpeningBalanceStore>(sp => new SqlOpeningBalanceStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<IMessageTemplateStore>(sp => new SqlMessageTemplateStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<IMpesaStore>(sp => new SqlMpesaStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<IAccessStore>(sp => new SqlAccessStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddSingleton<IDesktopSecretProtector>(new DesktopSecretProtector(
     builder.Configuration["DesktopCompatibility:SmsCipherKey"], builder.Configuration["DesktopCompatibility:SmsCipherIv"]));
+// Desktop SmsSettings test send: a live call to the tenant's SMS API.
+builder.Services.AddHttpClient<ISmsTestSender, SmsTestSender>(client => client.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddScoped<ISettingsStore>(sp => new SqlSettingsStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IDesktopSecretProtector>()));
 builder.Services.AddSingleton<IPasswordHasher<UserRecord>, PasswordHasher<UserRecord>>();
@@ -43,11 +51,14 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = 403; return Task.CompletedTask; };
     o.Events.OnValidatePrincipal = TenantSession.Validate;
 });
-builder.Services.AddAuthorization(o => { foreach (var p in Permissions.All) o.AddPolicy(p, policy => policy.RequireAuthenticatedUser().RequireAssertion(context => TenantSession.HasPermission(context.User, p))); });
+builder.Services.AddAuthorization(o => { foreach (var p in Permissions.All) o.AddPolicy(p, policy => policy.RequireAuthenticatedUser().RequireAssertion(context => TenantSession.HasPermission(context.User, p))); 
+    // M07: roles and their default permissions are changed by Admin only (users.manage alone could escalate itself).
+    o.AddPolicy("roles.write", policy => policy.RequireAuthenticatedUser().RequireRole("admin")); });
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("sms-test", ctx => RateLimitPartition.GetFixedWindowLimiter($"{ctx.User.FindFirstValue(TenantSession.TenantCodeClaim)}:{ctx.User.Identity?.Name ?? ctx.Connection.RemoteIpAddress?.ToString()}", _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 var app = builder.Build();
 await app.ApplyDevelopmentMigrationsAsync();
@@ -68,6 +79,7 @@ app.Use(async (ctx, next) =>
     }
     catch (ArgumentException ex) { await Results.Problem(statusCode: 400, title: "Validation failed", detail: ex.Message).ExecuteAsync(ctx); }
     catch (ConcurrencyConflictException ex) { await Results.Problem(statusCode: 409, title: ex.Message).ExecuteAsync(ctx); }
+    catch (ForbiddenOperationException ex) { await Results.Problem(statusCode: 403, title: ex.Message).ExecuteAsync(ctx); }
     catch (SqlException ex) when (ex.Number is 2601 or 2627 or 547)
     { await Results.Problem(statusCode: 409, title: "The code already exists or a referenced record is unavailable.").ExecuteAsync(ctx); }
 });
@@ -139,7 +151,26 @@ app.MapPost("/api/auth/change-password", async (ChangePasswordRequest request, H
     await ctx.SignOutAsync();
     return Results.NoContent();
 }).RequireAuthorization().RequireRateLimiting("login");
-app.MapGet("/api/users", async (HttpContext ctx, IApplicationStore store, CancellationToken ct) => Results.Ok(await store.VisibleUsers(GetActor(ctx).Id, ct))).RequireAuthorization("users.manage");
+// M07 roles (default permissions; Admin-only changes) and users (users.manage, within the manager's own permissions).
+app.MapGet("/api/roles", async (IAccessStore store, CancellationToken ct) => Results.Ok(await store.Roles(ct))).RequireAuthorization("users.manage");
+app.MapGet("/api/roles/{id:int}", async (int id, IAccessStore store, CancellationToken ct) => await store.Role(id, ct) is { } r ? Results.Ok(r) : Results.NotFound()).RequireAuthorization("users.manage");
+app.MapPost("/api/roles", async (RoleInput input, IAccessStore store, HttpContext ctx, CancellationToken ct) => { var r = await store.CreateRole(input, GetActor(ctx), ct); return Results.Created($"/api/roles/{r.Id}", r); }).RequireAuthorization("roles.write");
+app.MapPut("/api/roles/{id:int}", async (int id, RoleUpdate update, IAccessStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateRole(id, update, GetActor(ctx), ct) is { } r ? Results.Ok(r) : Results.NotFound()).RequireAuthorization("roles.write");
+app.MapPost("/api/roles/{id:int}/delete", async (int id, RoleDelete request, IAccessStore store, HttpContext ctx, CancellationToken ct) => await store.DeleteRole(id, request, GetActor(ctx), ct) ? Results.NoContent() : Results.NotFound()).RequireAuthorization("roles.write");
+app.MapGet("/api/users", async (IAccessStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.Users(GetManager(ctx), ct))).RequireAuthorization("users.manage");
+app.MapGet("/api/users/{id:long}", async (long id, IAccessStore store, HttpContext ctx, CancellationToken ct) => await store.User(id, GetManager(ctx), ct) is { } u ? Results.Ok(u) : Results.NotFound()).RequireAuthorization("users.manage");
+app.MapPost("/api/users", async (UserCreate input, IAccessStore store, IPasswordHasher<UserRecord> hasher, HttpContext ctx, CancellationToken ct) =>
+{
+    var password = CristoreServicesManagement.Domain.AccessRules.Password(input?.Password);
+    var u = await store.CreateUser(input!, hasher.HashPassword(DummyIdentity.User, password), GetManager(ctx), ct);
+    return Results.Created($"/api/users/{u.Id}", u);
+}).RequireAuthorization("users.manage");
+app.MapPut("/api/users/{id:long}", async (long id, UserUpdate update, IAccessStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateUser(id, update, GetManager(ctx), ct) is { } u ? Results.Ok(u) : Results.NotFound()).RequireAuthorization("users.manage");
+app.MapPost("/api/users/{id:long}/reset-password", async (long id, UserPasswordReset request, IAccessStore store, IPasswordHasher<UserRecord> hasher, HttpContext ctx, CancellationToken ct) =>
+{
+    var password = CristoreServicesManagement.Domain.AccessRules.Password(request?.Password);
+    return await store.ResetPassword(id, request?.Version, hasher.HashPassword(DummyIdentity.User, password), GetManager(ctx), ct) is { } u ? Results.Ok(u) : Results.NotFound();
+}).RequireAuthorization("users.manage");
 app.MapGet("/api/estates", async (IApplicationStore store, CancellationToken ct) => Results.Ok(await store.Estates(ct))).RequireAuthorization("estates.read");
 app.MapGet("/api/estates/{id:int}", async (int id, IApplicationStore store, CancellationToken ct) => await store.Estate(id, ct) is { } estate ? Results.Ok(estate) : Results.NotFound()).RequireAuthorization("estates.read");
 app.MapPost("/api/estates", async (EstateInput input, IApplicationStore store, HttpContext ctx, CancellationToken ct) => { var estate = await store.CreateEstate(input, GetActor(ctx), ct); return Results.Created($"/api/estates/{estate.Id}", estate); }).RequireAuthorization("estates.write");
@@ -167,9 +198,35 @@ app.MapGet("/api/settings/company/logo", async (ISettingsStore store, Cancellati
 app.MapPut("/api/settings/company", async (CompanySettingsUpdate update, ISettingsStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.SaveCompany(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
 app.MapGet("/api/settings/sms", async (ISettingsStore store, CancellationToken ct) => await store.Sms(ct) is { } s ? Results.Ok(s) : Results.NoContent()).RequireAuthorization("settings.read");
 app.MapPut("/api/settings/sms", async (SmsSettingsUpdate update, ISettingsStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.SaveSms(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
+app.MapPost("/api/settings/sms/test", async (SmsTestRequest request, ISmsTestSender sender, HttpContext ctx, CancellationToken ct) => Results.Ok(await sender.SendTest(request, GetActor(ctx), ct))).RequireAuthorization("messages.send").RequireRateLimiting("sms-test");
+// M10 M-Pesa API settings (desktop MpesaApiSettings); secrets are write-only.
+app.MapGet("/api/settings/mpesa-api", async (ISettingsStore store, CancellationToken ct) => await store.MpesaApi(ct) is { } s ? Results.Ok(s) : Results.NoContent()).RequireAuthorization("settings.read");
+app.MapPut("/api/settings/mpesa-api", async (MpesaApiSettingsUpdate update, ISettingsStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.SaveMpesaApi(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
+// M09 M-Pesa payments (desktop ProcessedMpesa) and raw messages (MpesaFullMessages). Delete: unmatched only, with a reason.
+app.MapGet("/api/mpesa/payments", async (DateTime? from, DateTime? to, string? search, bool? unmatched, int? skip, int? take, IMpesaStore store, CancellationToken ct) =>
+    Results.Ok(await store.Payments(new MpesaPaymentQuery(from, to, search, unmatched ?? false), skip ?? 0, take ?? 15, ct))).RequireAuthorization("mpesa.read");
+app.MapGet("/api/mpesa/payments/export", async (DateTime? from, DateTime? to, string? search, bool? unmatched, IMpesaStore store, CancellationToken ct) =>
+{
+    var rows = await store.PaymentsForExport(new MpesaPaymentQuery(from, to, search, unmatched ?? false), ct);
+    var bytes = XlsxWriter.Write("M-Pesa payments", ["Id", "Trx number", "Customer", "Entry date", "Trx date", "Trx time", "Tel", "Amount", "Status"],
+        rows.Select(r => (IReadOnlyList<object?>)[r.Id, r.TransactionNumber.Trim(), r.CustomerName, r.EntryDate, r.TransactionDate?.Trim(), r.TransactionTime, r.Tel, r.Amount, r.Matched ? "Matched" : "Unmatched"]));
+    return Results.File(bytes, XlsxWriter.ContentType, $"MpesaPayments-{from:yyyyMMdd}-{to:yyyyMMdd}.xlsx");
+}).RequireAuthorization("mpesa.read");
+app.MapPost("/api/mpesa/payments/{id:int}/delete", async (int id, MpesaDeleteRequest request, IMpesaStore store, HttpContext ctx, CancellationToken ct) =>
+    await store.DeletePayment(id, request, GetActor(ctx), ct) ? Results.NoContent() : Results.NotFound()).RequireAuthorization("mpesa.delete");
+app.MapGet("/api/mpesa/messages", async (DateTime? day, string? search, int? skip, int? take, IMpesaStore store, CancellationToken ct) =>
+    Results.Ok(await store.Messages(day, search, skip ?? 0, take ?? 15, ct))).RequireAuthorization("mpesa.read");
+// M08 message templates (desktop SmsTemplate, dbo.TblSms). No delete, like the desktop.
+app.MapGet("/api/message-templates", async (string? search, int? skip, int? take, IMessageTemplateStore store, CancellationToken ct) => Results.Ok(await store.Templates(search, skip ?? 0, take ?? 15, ct))).RequireAuthorization("messages.read");
+app.MapGet("/api/message-templates/{id:int}", async (int id, IMessageTemplateStore store, CancellationToken ct) => await store.Template(id, ct) is { } t ? Results.Ok(t) : Results.NotFound()).RequireAuthorization("messages.read");
+app.MapPost("/api/message-templates", async (MessageTemplateInput input, IMessageTemplateStore store, HttpContext ctx, CancellationToken ct) => { var t = await store.Create(input, GetActor(ctx), ct); return Results.Created($"/api/message-templates/{t.Id}", t); }).RequireAuthorization("messages.write");
+app.MapPut("/api/message-templates/{id:int}", async (int id, MessageTemplateUpdate update, IMessageTemplateStore store, HttpContext ctx, CancellationToken ct) => await store.Update(id, update, GetActor(ctx), ct) is { } t ? Results.Ok(t) : Results.NotFound()).RequireAuthorization("messages.write");
 app.Run();
 
 static Actor GetActor(HttpContext ctx) => new(long.Parse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ctx.TraceIdentifier);
+// Permissions come from the principal that TenantSession.Validate rebuilt from the database for this request.
+static UserManager GetManager(HttpContext ctx) => new(GetActor(ctx), ctx.User.IsInRole("admin"),
+    ctx.User.IsInRole("admin") ? Permissions.All.ToHashSet() : ctx.User.FindAll("permission").Select(c => c.Value).ToHashSet());
 public partial class Program { }
 internal static class DummyIdentity
 {
