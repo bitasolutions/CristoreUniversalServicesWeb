@@ -1,0 +1,167 @@
+import { DecimalPipe } from '@angular/common';
+import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { ApiError, Estate } from '../../api';
+import { AuthService } from '../../core/auth.service';
+import { DialogService } from '../../shared/dialog.service';
+import { RecordsPagerComponent } from '../../shared/records-pager.component';
+import { BILLING_FLAGS, BillingPreview, BillingPreviewLine, BillingService, defaultBillingYear, MONTHS } from './billing.service';
+import { RunDialogComponent } from './run-dialog.component';
+
+const PAGE = 15;
+const FLAG_CLASS: Record<string, string> = {
+  'Credit carried': 'bg-green-50 text-green-800', 'Paid nothing': 'bg-amber-50 text-amber-800', 'New customer': 'bg-blue-50 text-blue-800', 'Missing bills': 'bg-red-50 text-red-800'
+};
+
+/**
+ * M13 generate a year: the server's preview of every regular customer the year still needs (new rows with their brought-forward,
+ * or missing bill lines), with flags to check, then one confirmed Generate. Re-running only fills gaps.
+ */
+@Component({
+  selector: 'app-billing-generate-tab', imports: [DecimalPipe, RecordsPagerComponent, RunDialogComponent],
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
+  template: `
+    <div class="flex shrink-0 flex-wrap items-end gap-2 px-4 pb-3">
+      <label class="w-28 text-xs">Year
+        <select class="mt-0.5" [value]="year()" (change)="setYear(+$any($event.target).value)">
+          @for (y of years; track y) { <option [value]="y">{{ y }}</option> }
+        </select>
+      </label>
+      <label class="w-48 text-xs">Estate
+        <select class="mt-0.5" (change)="setEstate($any($event.target).value)">
+          <option value="">All estates</option>
+          @for (e of estates(); track e.id) { <option [value]="e.id">{{ e.name }}</option> }
+        </select>
+      </label>
+      <label class="w-44 text-xs">Show
+        <select class="mt-0.5" (change)="setFlag($any($event.target).value)">
+          <option value="">All customers</option>
+          @for (f of flags; track f) { <option [value]="f">{{ f }}</option> }
+        </select>
+      </label>
+      <button type="button" class="secondary" [disabled]="loading()" (click)="reload()">Refresh</button>
+      @if (canGenerate()) {
+        <button type="button" class="primary ml-auto" [disabled]="loading() || busy() || !preview()?.total" (click)="generate()">
+          {{ busy() ? 'Generating…' : 'Generate ' + year() }}</button>
+      }
+    </div>
+    <section class="mx-4 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-slate-300 bg-white" aria-label="Billing preview">
+      @if (preview(); as p) {
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+          <span>Customers: <strong class="tabular-nums">{{ p.customers | number }}</strong></span>
+          <span>Bills to add: <strong class="tabular-nums">{{ p.billLines | number }}</strong></span>
+          <span>Total brought forward: <strong class="tabular-nums">{{ p.totalBf | number: '1.2-2' }}</strong></span>
+          @for (f of flags; track f) {
+            @if (p.flagCounts[f]) { <span class="rounded px-1.5 py-0.5 text-xs {{ flagClass[f] }}">{{ f }}: {{ p.flagCounts[f] }}</span> }
+          }
+        </div>
+      }
+      @if (notice()) { <p class="border-b border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900" role="status">{{ notice() }}</p> }
+      <app-records-pager [loaded]="items().length" [total]="preview()?.total ?? null" [hasMore]="items().length < (preview()?.total ?? 0)" [busy]="loading()" (more)="more()" />
+      <div class="min-h-0 flex-1 overflow-auto overscroll-contain" tabindex="0" aria-label="Billing preview table">
+        @if (error()) {
+          <div class="flex flex-col items-center gap-3 p-8 text-center" role="alert"><p class="text-sm text-red-800">{{ error() }}</p><button type="button" class="secondary" (click)="reload()">Try again</button></div>
+        } @else if (loading() && items().length === 0) {
+          <p class="p-8 text-center text-sm text-slate-500" role="status">Working out {{ year() }}…</p>
+        } @else if (items().length === 0) {
+          <p class="p-10 text-center text-sm text-slate-500">Nothing to generate for {{ year() }}: every regular customer has a row and all bills.</p>
+        } @else {
+          <table class="w-full min-w-[1080px] border-collapse text-sm">
+            <thead class="sticky top-0 z-[1] bg-slate-100 text-left text-xs font-semibold text-slate-600">
+              <tr>
+                <th scope="col" class="w-28 px-3 py-2">Account</th><th scope="col" class="px-3 py-2">Name</th><th scope="col" class="px-3 py-2">Estate · house</th>
+                <th scope="col" class="w-24 px-3 py-2 text-right">Charges</th><th scope="col" class="w-28 px-3 py-2 text-right">Prev. B/F</th>
+                <th scope="col" class="w-28 px-3 py-2 text-right">Prev. received</th><th scope="col" class="w-28 px-3 py-2 text-right">New B/F</th>
+                <th scope="col" class="w-20 px-3 py-2">From</th><th scope="col" class="w-16 px-3 py-2 text-right">Bills</th><th scope="col" class="w-40 px-3 py-2">Check</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (l of items(); track l.account) {
+                <tr class="border-t border-slate-100">
+                  <td class="whitespace-nowrap px-3 py-2 font-semibold">{{ l.account }}</td>
+                  <td class="max-w-0 truncate px-3 py-2" [title]="l.name">{{ l.name }}</td>
+                  <td class="max-w-0 truncate px-3 py-2">{{ l.estateName || '-' }} · {{ l.houseNo || '-' }}</td>
+                  <td class="px-3 py-2 text-right tabular-nums">{{ l.charges | number: '1.2-2' }}</td>
+                  <td class="px-3 py-2 text-right tabular-nums">{{ l.previousBf === null ? '-' : (l.previousBf | number: '1.2-2') }}</td>
+                  <td class="px-3 py-2 text-right tabular-nums">{{ l.previousReceived === null ? '-' : (l.previousReceived | number: '1.2-2') }}</td>
+                  <td class="px-3 py-2 text-right font-semibold tabular-nums" [class.text-green-800]="l.newBf < 0">{{ l.newBf | number: '1.2-2' }}</td>
+                  <td class="whitespace-nowrap px-3 py-2">{{ months[l.startingMonth - 1] }}</td>
+                  <td class="px-3 py-2 text-right tabular-nums">{{ l.billLines }}</td>
+                  <td class="px-3 py-2">@for (f of l.flags; track f) { <span class="mr-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs {{ flagClass[f] }}">{{ f }}</span> }</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+      </div>
+    </section>
+    <app-billing-run-dialog [open]="runOpen()" [runId]="runId()" (closed)="runOpen.set(false)" />
+  `
+})
+export class GenerateTabComponent implements OnInit {
+  private readonly billing = inject(BillingService);
+  private readonly auth = inject(AuthService);
+  private readonly dialogs = inject(DialogService);
+  readonly flags = BILLING_FLAGS;
+  readonly flagClass = FLAG_CLASS;
+  readonly months = MONTHS;
+  private readonly thisYear = new Date().getFullYear();
+  readonly years = [this.thisYear - 1, this.thisYear, this.thisYear + 1];
+  readonly canGenerate = computed(() => this.auth.can('billing.generate'));
+  readonly year = signal(defaultBillingYear());
+  readonly estateId = signal<number | null>(null);
+  readonly flag = signal('');
+  readonly estates = signal<Estate[]>([]);
+  readonly preview = signal<BillingPreview | null>(null);
+  readonly items = signal<BillingPreviewLine[]>([]);
+  readonly loading = signal(false);
+  readonly busy = signal(false);
+  readonly error = signal('');
+  readonly notice = signal('');
+  readonly runOpen = signal(false);
+  readonly runId = signal<number | null>(null);
+  private request = 0;
+
+  ngOnInit(): void {
+    void this.billing.estateOptions().then(e => this.estates.set(e), () => this.estates.set([]));
+    void this.reload();
+  }
+
+  setYear(y: number): void { this.year.set(y); this.notice.set(''); void this.reload(); }
+  setEstate(v: string): void { this.estateId.set(v ? Number(v) : null); void this.reload(); }
+  setFlag(v: string): void { this.flag.set(v); void this.reload(); }
+  async reload(): Promise<void> { await this.fetch(0); }
+  async more(): Promise<void> { if (!this.loading()) await this.fetch(this.items().length); }
+
+  async generate(): Promise<void> {
+    const p = this.preview(); if (!p || this.busy()) return;
+    const scope = this.estateId() !== null || this.flag() ? ' The filters only change the list: every customer the year needs is generated.' : '';
+    const ok = await this.dialogs.confirm(`Generate ${p.year}?`,
+      `This adds the ${p.year} rows and bills the preview lists for all estates. Nothing is changed or removed; running it again only fills gaps.${scope}`,
+      `Generate ${p.year}`, 'Not now');
+    if (!ok) return;
+    this.busy.set(true); this.error.set(''); this.notice.set('');
+    try {
+      const run = await this.billing.generate(p.year);
+      this.notice.set(`${run.year} generated: ${run.customers} customers, ${run.rowsCreated} new rows, ${run.billLines} bills.`);
+      this.runId.set(run.id); this.runOpen.set(true);
+      await this.reload();
+    } catch (error) {
+      const failure = error instanceof ApiError ? error : null;
+      this.error.set(failure?.detail || failure?.message || 'The year could not be generated.');
+    } finally { this.busy.set(false); }
+  }
+
+  private async fetch(skip: number): Promise<void> {
+    const ticket = ++this.request;
+    this.loading.set(true); this.error.set('');
+    if (skip === 0) { this.items.set([]); this.preview.set(null); }
+    try {
+      const page = await this.billing.preview(this.year(), this.estateId(), this.flag(), skip, PAGE);
+      if (ticket !== this.request) return;
+      this.preview.set(page);
+      this.items.set(skip === 0 ? page.items : [...this.items(), ...page.items.filter(i => !this.items().some(x => x.account === i.account))]);
+    } catch (error) {
+      if (ticket === this.request) this.error.set(error instanceof ApiError ? (error.detail || error.message) : 'The preview could not be loaded.');
+    } finally { if (ticket === this.request) this.loading.set(false); }
+  }
+}

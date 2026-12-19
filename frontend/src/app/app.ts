@@ -15,6 +15,7 @@ const NAVIGATION: NavEntry[] = [
   { label: 'Estates', icon: 'estates', items: [{ label: 'Estates', route: '/estates', grant: 'estates.read' }] },
   { label: 'Customers', icon: 'customers', items: [
     { label: 'Customers', route: '/customers', grant: 'customers.read' },
+    { label: 'Billing', route: '/customers/billing', grant: 'billing.read' },
     { label: 'Invoices', route: '/customers/invoices', grant: 'invoices.read' },
     { label: 'Payments received', route: '/customers/payments', grant: 'invoices.read' },
     { label: 'Receivables', route: '/customers/receivables', grant: 'invoices.read' }] },

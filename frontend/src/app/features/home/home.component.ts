@@ -40,6 +40,7 @@ export class HomeComponent {
   readonly modules = computed(() => ([
     { name: 'Estates', icon: 'estates' as IconName, description: 'Manage the estates your company serves.', grants: ['estates.read', 'estates.write'], route: '/estates' },
     { name: 'Customers', icon: 'customers' as IconName, description: 'Register and manage customers by estate; invoice credit customers, receive their payments and see invoice receivables.', grants: ['customers.read', 'customers.write', 'invoices.read', 'invoices.write', 'payments.receive'], open: ['customers.read'], route: '/customers' },
+    { name: 'Billing', icon: 'balance' as IconName, description: 'Generate a year for regular customers from a preview, receive their payments and see exactly what each payment updated.', grants: ['billing.read', 'billing.generate', 'billing.payments', 'billing.reverse'], route: '/customers/billing' },
     { name: 'Opening balances', icon: 'balance' as IconName, description: 'Correct yearly opening balances and charges, with a reason.', grants: ['opening-balances.read', 'opening-balances.write'], route: '/opening-balances' },
     { name: 'Message templates', icon: 'messages' as IconName, description: 'Build the SMS templates sent to customers, with placeholders.', grants: ['messages.read', 'messages.write'], route: '/message-templates' },
     { name: 'M-Pesa', icon: 'mpesa' as IconName, description: 'Received M-Pesa payments and raw messages, with Excel export.', grants: ['mpesa.read', 'mpesa.delete'], route: '/mpesa' },

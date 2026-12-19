@@ -151,6 +151,7 @@ public sealed class BillingTests(IsolatedTenantDatabases databases)
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/billing/runs", new BillingRunInput(Year))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/billing/preview?year={Year}")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/billing/preview?year=1999")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/billing/estate-options")).StatusCode);
         var otherId = 900000 + Random.Shared.Next(1, 99999);
         await using (var b = new SqlConnection(databases.TenantB))
             await b.ExecuteAsync("SET IDENTITY_INSERT dbo.billing_run ON; INSERT dbo.billing_run(id,[year],username,recordedutc,customers,rowscreated,billlines,totalbf) VALUES(@otherId,2027,'t',SYSUTCDATETIME(),0,0,0,0); SET IDENTITY_INSERT dbo.billing_run OFF;", new { otherId });
