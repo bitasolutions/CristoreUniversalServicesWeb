@@ -150,4 +150,48 @@ public sealed class RegularPaymentTests(IsolatedTenantDatabases databases)
                 """, new { otherId, n = "RCT-B" + Random.Shared.Next(10000, 99999) });
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/billing/payments/{otherId}")).StatusCode);
     }
+
+    private static Task<HttpResponseMessage> Reverse(HttpClient client, int id, string? reason) =>
+        client.PostAsJsonAsync($"/api/billing/payments/{id}/reverse", new RegularPaymentReverseInput(reason));
+
+    [InternalSqlFact]
+    public async Task ReversalRestoresEveryTouchedValue()
+    {
+        var account = await CustomerWithRows(2025, 2026, 2027);
+        var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
+        var mobileBefore = await Balance(client, "MobileMoney");
+        var paid = await M12.Read<RegularPaymentView>(await Pay(client, account, 300, new DateTime(2025, 12, 30)), HttpStatusCode.Created);
+        var reversed = await M12.Read<RegularPaymentView>(await Reverse(client, paid.Id, "Wrong customer"));
+        Assert.Equal((true, "Wrong customer"), (reversed.Reversed, reversed.ReverseReason));
+        Assert.Contains(reversed.Effects, e => e is { Reversal: true, Table: "balance", Column: "december", Before: 300m, After: 0m });
+        Assert.Equal(6, reversed.Effects.Count(e => e.Reversal && e.Table == "balance" && e is { Before: 700m, After: 1000m }));
+
+        await using var db = new SqlConnection(databases.TenantA);
+        Assert.Equal(0m, await db.QuerySingleAsync<decimal>("SELECT december FROM dbo.balance WHERE account=@account AND [year]=2025", new { account }));
+        Assert.All(await db.QueryAsync<decimal>("SELECT bf + openingbalance + cbalance FROM dbo.balance WHERE account=@account AND [year]>2025", new { account }), v => Assert.Equal(3000m, v));
+        Assert.Equal(mobileBefore, await Balance(client, "MobileMoney"));
+        Assert.Equal((2, 0m), await db.QuerySingleAsync<(int, decimal)>("SELECT COUNT(*), SUM(amount) FROM dbo.paidtoday WHERE customer=@account", new { account }));
+        Assert.Equal((2, 0m), await db.QuerySingleAsync<(int, decimal)>("SELECT COUNT(*), SUM(paid) FROM dbo.customer_statement WHERE cust_acc=@account AND statementcomment='Payment'", new { account }));
+        Assert.Equal(0m, await db.QuerySingleAsync<decimal>("SELECT SUM(amount) FROM dbo.money_movement WHERE sourcekind='CustomerPayment' AND sourceid=@Id", new { paid.Id }));
+        Assert.Equal(1, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.AuditEvents WHERE Action='RegularPaymentReversed' AND EntityId=@Id", new { paid.Id }));
+    }
+
+    [InternalSqlFact]
+    public async Task ReversalRules()
+    {
+        var account = await CustomerWithRows(2026);
+        var code = Code();
+        var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
+        var paid = await M12.Read<RegularPaymentView>(await Pay(client, account, 400, August29, reference: code), HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Reverse(client, paid.Id, " ")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Pay(client, account, 400, August29, reference: code)).StatusCode);
+        await M12.Read<RegularPaymentView>(await Reverse(client, paid.Id, "Duplicate entry"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Reverse(client, paid.Id, "Again")).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await Pay(client, account, 400, August29, reference: code)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Reverse(client, 990000 + Random.Shared.Next(1, 9999), "x")).StatusCode);
+
+        var (host2, payer) = await M12.SignIn(databases, "billing.read", "billing.payments"); await using var _h2 = host2; using var _p = payer;
+        var other = await M12.Read<RegularPaymentView>(await Pay(payer, account, 100, August29), HttpStatusCode.Created);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Reverse(payer, other.Id, "No right")).StatusCode);
+    }
 }

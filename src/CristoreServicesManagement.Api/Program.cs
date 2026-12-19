@@ -289,6 +289,8 @@ app.MapGet("/api/billing/payments", async (string? search, DateTime? from, DateT
     Results.Ok(await store.Payments(search, from, to, skip ?? 0, take ?? 15, ct))).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/payments/{id:int}", async (int id, IBillingStore store, CancellationToken ct) => await store.Payment(id, ct) is { } p ? Results.Ok(p) : Results.NotFound()).RequireAuthorization("billing.read");
 app.MapPost("/api/billing/payments", async (RegularPaymentInput input, IBillingStore store, HttpContext ctx, CancellationToken ct) => { var p = await store.ReceivePayment(input, GetActor(ctx), ct); return Results.Created($"/api/billing/payments/{p.Id}", p); }).RequireAuthorization("billing.payments");
+app.MapPost("/api/billing/payments/{id:int}/reverse", async (int id, RegularPaymentReverseInput input, IBillingStore store, HttpContext ctx, CancellationToken ct) =>
+    await store.ReversePayment(id, input, GetActor(ctx), ct) is { } p ? Results.Ok(p) : Results.NotFound()).RequireAuthorization("billing.reverse");
 
 app.Run();
 
