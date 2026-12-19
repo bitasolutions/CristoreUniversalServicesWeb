@@ -12,7 +12,7 @@ import { MpesaService } from './mpesa.service';
     <app-dialog [open]="open()" [busy]="busy()" (dismissed)="close()" kind="alertdialog" title="Delete M-Pesa payment"
       description="The payment moves to the deleted M-Pesa list. It was never posted to a customer, so no statement changes.">
       @if (payment(); as p) {
-        <form id="mpesa-delete-form" (ngSubmit)="confirm()" class="grid gap-3" novalidate>
+        <form id="mpesa-delete-form" (submit)="$event.preventDefault(); confirm()" class="grid gap-3" novalidate>
           <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md bg-slate-50 p-3 text-sm">
             <dt class="text-slate-500">Trx number</dt><dd class="font-semibold">{{ p.transactionNumber }}</dd>
             <dt class="text-slate-500">Customer</dt><dd>{{ p.customerName || '-' }}</dd>

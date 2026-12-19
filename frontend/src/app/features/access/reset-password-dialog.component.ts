@@ -11,7 +11,7 @@ import { AccessService, temporaryPassword } from './access.service';
     <app-dialog [open]="open()" [busy]="busy()" (dismissed)="close()" title="Reset password"
       description="The user is signed out and must change this temporary password at next sign-in. A locked account is unlocked.">
       @if (user(); as u) {
-        <form id="reset-password-form" (ngSubmit)="confirm()" class="grid gap-3" novalidate>
+        <form id="reset-password-form" (submit)="$event.preventDefault(); confirm()" class="grid gap-3" novalidate>
           <p class="text-sm">User: <strong>{{ u.username }}</strong></p>
           <label>Temporary password<span class="text-red-600" aria-hidden="true"> *</span>
             <span class="mt-1 flex gap-2">

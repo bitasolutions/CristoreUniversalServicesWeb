@@ -10,7 +10,7 @@ import { SettingsService } from './settings.service';
   template: `
     <app-dialog [open]="open()" [busy]="busy()" (dismissed)="close()" title="Send a test SMS"
       description="Sends &quot;This is Test Message&quot; through the saved SMS API. It is a real SMS and may be charged.">
-      <form id="sms-test-form" (ngSubmit)="send()" class="grid gap-3" novalidate>
+      <form id="sms-test-form" (submit)="$event.preventDefault(); send()" class="grid gap-3" novalidate>
         <label>Mobile number<span class="text-red-600" aria-hidden="true"> *</span>
           <input class="mt-1" [formControl]="tel" inputmode="tel" maxlength="16" placeholder="0712345678" autocomplete="off" required aria-required="true"
             [attr.aria-invalid]="tel.invalid && submitted()" data-dialog-initial-focus />

@@ -14,7 +14,7 @@ import { AccessService, PERMISSION_GROUPS } from './access.service';
   template: `
     <app-dialog [open]="open()" [wide]="true" [busy]="busy()" (dismissed)="cancel()" [title]="title()"
       description="Users with this role get these permissions automatically. Changes apply to them straight away.">
-      <form id="role-form" (ngSubmit)="save(false)" class="grid gap-3" novalidate>
+      <form id="role-form" (submit)="$event.preventDefault(); save(false)" class="grid gap-3" novalidate>
         <label>Role name<span class="text-red-600" aria-hidden="true"> *</span>
           <input #nameInput class="mt-1" [formControl]="name" maxlength="50" autocomplete="off" required aria-required="true"
             [readonly]="!editable() || builtIn()" [attr.aria-invalid]="name.invalid && submitted()" data-dialog-initial-focus />
