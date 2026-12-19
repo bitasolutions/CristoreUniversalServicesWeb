@@ -16,7 +16,7 @@ public sealed class InternalSqlFactAttribute : FactAttribute
 [CollectionDefinition("Internal tenant SQL", DisableParallelization = true)]
 public sealed class InternalTenantCollection : ICollectionFixture<IsolatedTenantDatabases>;
 
-public sealed class IsolatedTenantDatabases : IAsyncLifetime
+public sealed class IsolatedTenantDatabases : IAsyncLifetime, IAsyncDisposable
 {
     private readonly string prefix = "CristoreServicesManagement_Internal_" + Guid.NewGuid().ToString("N")[..12];
     public string Master { get; private set; } = "";
@@ -39,7 +39,14 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        var admin = Environment.GetEnvironmentVariable("CRISTORE_INTERNAL_SQL_ADMIN");
+        // xUnit does not call DisposeAsync when InitializeAsync throws, so a failed setup cleans up here.
+        try { await CreateAsync(); }
+        catch { await InternalDatabases.DropAsync(prefix); throw; }
+    }
+
+    private async Task CreateAsync()
+    {
+        var admin =Environment.GetEnvironmentVariable("CRISTORE_INTERNAL_SQL_ADMIN");
         if (string.IsNullOrWhiteSpace(admin)) return;
         var settings = new SqlConnectionStringBuilder(admin);
         if (!settings.IntegratedSecurity || settings.DataSource is not ("localhost" or "." or "(local)"))
@@ -201,6 +208,32 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime
             if (!string.IsNullOrWhiteSpace(batch)) await db.ExecuteAsync(batch);
     }
 
-    // Retain isolated fixtures for inspection. Never drop a database/table or erase evidence automatically.
-    public Task DisposeAsync() => Task.CompletedTask;
+    // Owner rule (19 December 2026): isolated test databases are always deleted after the tests.
+    public Task DisposeAsync() => InternalDatabases.DropAsync(prefix);
+    ValueTask IAsyncDisposable.DisposeAsync() => new(DisposeAsync());
+}
+
+/// <summary>Drops the throwaway databases of one test run. Only exact isolated test names are accepted.</summary>
+public static class InternalDatabases
+{
+    private static readonly Regex Prefix = new("^CristoreServicesManagement_Internal_[a-f0-9]{12}$");
+
+    public static async Task DropAsync(string prefix)
+    {
+        if (!Prefix.IsMatch(prefix)) throw new InvalidOperationException("Unsafe test database prefix.");
+        var admin = Environment.GetEnvironmentVariable("CRISTORE_INTERNAL_SQL_ADMIN");
+        if (string.IsNullOrWhiteSpace(admin)) return;
+        var settings = new SqlConnectionStringBuilder(admin);
+        if (!settings.IntegratedSecurity || settings.DataSource is not ("localhost" or "." or "(local)"))
+            throw new InvalidOperationException("Internal fixtures require explicitly configured local Windows authentication.");
+        settings.InitialCatalog = "master";
+        SqlConnection.ClearAllPools();
+        await using var db = new SqlConnection(settings.ConnectionString);
+        await db.OpenAsync();
+        foreach (var suffix in new[] { "Master", "A", "B" })
+        {
+            var name = prefix + "_" + suffix;
+            await db.ExecuteAsync($"IF DB_ID(N'{name}') IS NOT NULL BEGIN ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]; END");
+        }
+    }
 }

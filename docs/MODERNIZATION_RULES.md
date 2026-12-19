@@ -37,7 +37,7 @@ The owner authorized internal backend tests on 18 December 2026 and will resume 
 
 Verify a bounded backend part before progressing to its next dependency. Record actual build/test results, failed checks and corrections. Internal success is not owner manual acceptance or financial reconciliation approval. Browser/UI suites are outside this authorization. At the UI boundary, provide the owner's concrete manual checks and complete/accept each UI or business module before advancing.
 
-Tests may create fresh, explicitly named internal databases and apply pending migrations there. They do not authorize applying pending migrations to deployed databases, erasing fixtures/history, changing reference repositories, restarting running applications or committing/pushing work. Retain isolated fixtures for inspection.
+Tests may create fresh, explicitly named internal databases and apply pending migrations there. They do not authorize applying pending migrations to deployed databases, erasing fixtures/history, changing reference repositories, restarting running applications or committing/pushing work. Owner rule (19 December 2026): isolated test databases (`CristoreServicesManagement_Internal_<12 hex>_Master|A|B`) are always deleted when the tests finish, including after a failed setup. Only those exact names may be dropped.
 
 ## 4. Additive database evolution
 

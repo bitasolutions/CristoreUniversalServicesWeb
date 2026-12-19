@@ -32,7 +32,7 @@ public class DevelopmentMigrationTests
     [InternalSqlFact]
     public async Task StartupUpgradesBothTenantsBeforeLoginAndConcurrentReplaysDoNotChangeJournals()
     {
-        var targets = await Targets.Create();
+        await using var targets = await Targets.Create();
         // Resources must preserve the bytes already tracked by the operator runner.
         foreach (var script in SqlMigration.Embedded("Tenant"))
             Assert.Equal(await File.ReadAllBytesAsync(Path.Combine(IsolatedTenantDatabases.Root, "database/universal", script.Name)), script.Bytes);
@@ -74,7 +74,7 @@ public class DevelopmentMigrationTests
     [InternalSqlFact]
     public async Task FailedRoleUpgradeRollsBackAndDoesNotRecordSuccess()
     {
-        var targets = await Targets.Create();
+        await using var targets = await Targets.Create();
         await IsolatedTenantDatabases.Script(targets.A, "database/universal/001_web_foundation.sql");
         var baseline = SqlMigration.Embedded("Tenant").Single(s => s.Name == "001_web_foundation.sql");
         await using var db = new SqlConnection(targets.A); await db.OpenAsync();
@@ -95,7 +95,7 @@ public class DevelopmentMigrationTests
     [InternalSqlFact]
     public async Task LegacyJournalIsPreservedAndUnmanagedWebSchemaIsRejected()
     {
-        var targets = await Targets.Create();
+        await using var targets = await Targets.Create();
         await IsolatedTenantDatabases.Script(targets.A, "database/migrations/001_foundation.sql");
         var original = SqlMigration.Embedded("Legacy").Single();
         await using var legacy = new SqlConnection(targets.A); await legacy.OpenAsync();
@@ -123,8 +123,10 @@ public class DevelopmentMigrationTests
         public HttpClient Client() => CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
     }
 
-    private sealed record Targets(string Master, string A, string B)
+    private sealed record Targets(string Prefix, string Master, string A, string B) : IAsyncDisposable
     {
+        public async ValueTask DisposeAsync() => await InternalDatabases.DropAsync(Prefix);
+
         public static async Task<Targets> Create()
         {
             var settings = new SqlConnectionStringBuilder(Environment.GetEnvironmentVariable("CRISTORE_INTERNAL_SQL_ADMIN"));
@@ -132,20 +134,28 @@ public class DevelopmentMigrationTests
             settings.InitialCatalog = "master";
             await using var admin = new SqlConnection(settings.ConnectionString); await admin.OpenAsync();
             var prefix = "CristoreServicesManagement_Internal_" + Guid.NewGuid().ToString("N")[..12];
-            var connections = new List<string>();
-            foreach (var suffix in new[] { "Master", "A", "B" })
+            try
             {
-                var name = prefix + "_" + suffix;
-                await admin.ExecuteAsync($"CREATE DATABASE [{name}]");
-                settings.InitialCatalog = name; connections.Add(settings.ConnectionString);
+                var connections = new List<string>();
+                foreach (var suffix in new[] { "Master", "A", "B" })
+                {
+                    var name = prefix + "_" + suffix;
+                    await admin.ExecuteAsync($"CREATE DATABASE [{name}]");
+                    settings.InitialCatalog = name; connections.Add(settings.ConnectionString);
+                }
+                var targets = new Targets(prefix, connections[0], connections[1], connections[2]);
+                await using var master = new SqlConnection(targets.Master); await master.OpenAsync();
+                await new SqlDatabaseMigrator().ApplyMasterAsync(master);
+                var server = await master.QuerySingleAsync<string>("SELECT CONVERT(nvarchar(128),SERVERPROPERTY('ServerName'))");
+                foreach (var (code, key, connection) in new[] { ("tenant-a", "TenantOne", targets.A), ("tenant-b", "TenantTwo", targets.B) })
+                    await master.ExecuteAsync("INSERT platform.Tenants(Id,Code,Name,ConnectionName,DatabaseServerName,DatabaseName,Enabled) VALUES(NEWID(),@code,@code,@key,@server,@database,1)", new { code, key, server, database = new SqlConnectionStringBuilder(connection).InitialCatalog });
+                return targets;
             }
-            var targets = new Targets(connections[0], connections[1], connections[2]);
-            await using var master = new SqlConnection(targets.Master); await master.OpenAsync();
-            await new SqlDatabaseMigrator().ApplyMasterAsync(master);
-            var server = await master.QuerySingleAsync<string>("SELECT CONVERT(nvarchar(128),SERVERPROPERTY('ServerName'))");
-            foreach (var (code, key, connection) in new[] { ("tenant-a", "TenantOne", targets.A), ("tenant-b", "TenantTwo", targets.B) })
-                await master.ExecuteAsync("INSERT platform.Tenants(Id,Code,Name,ConnectionName,DatabaseServerName,DatabaseName,Enabled) VALUES(NEWID(),@code,@code,@key,@server,@database,1)", new { code, key, server, database = new SqlConnectionStringBuilder(connection).InitialCatalog });
-            return targets;
+            catch
+            {
+                await InternalDatabases.DropAsync(prefix);
+                throw;
+            }
         }
     }
 }

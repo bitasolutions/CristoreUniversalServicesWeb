@@ -51,7 +51,10 @@ internal sealed class TestHost : WebApplicationFactory<Program>
 {
     private static readonly Lazy<Task<IsolatedTenantDatabases>> Fixtures = new(async () =>
     {
-        var databases = new IsolatedTenantDatabases(); await databases.InitializeAsync(); return databases;
+        var databases = new IsolatedTenantDatabases(); await databases.InitializeAsync();
+        // Shared for the whole test run: drop when the test process exits.
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => databases.DisposeAsync().GetAwaiter().GetResult();
+        return databases;
     });
     private readonly IsolatedTenantDatabases databases = Fixtures.Value.GetAwaiter().GetResult();
     public string Connection => databases.TenantA;

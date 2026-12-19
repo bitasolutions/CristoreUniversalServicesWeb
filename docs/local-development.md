@@ -57,7 +57,7 @@ dotnet test tests/CristoreServicesManagement.Tests --artifacts-path "$env:TEMP\U
 Remove-Item Env:CRISTORE_INTERNAL_SQL_ADMIN,Env:CRISTORE_INTERNAL_SOURCE_ROOT
 ```
 
-The fixture requires local Windows authentication, creates only new random Internal databases, applies scripts only there and preserves those databases for inspection. It never drops tables/columns or databases. SQL tests skip without the explicit provisioning variable. Existing CRISTORE_TEST_CONNECTION is no longer used by the regression fixture, preventing accidental test writes to the existing Test database. See PROGRESS.md for measured results and retained fixture sets.
+The fixture requires local Windows authentication, creates only new random Internal databases and applies scripts only there. It always drops its own Internal databases when the tests finish (owner rule, 19 December 2026); it never drops any other database, table or column. SQL tests skip without the explicit provisioning variable. Existing CRISTORE_TEST_CONNECTION is no longer used by the regression fixture, preventing accidental test writes to the existing Test database. See PROGRESS.md for measured results and retained fixture sets.
 
 Frontend type/build checks, when UI implementation starts:
 

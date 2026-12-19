@@ -12,7 +12,7 @@ public class ProtectedAdministratorTests
     [InternalSqlFact]
     public async Task BootstrapIsTenantLocalHiddenPermanentAndRequiresOwnPasswordChange()
     {
-        var databases = new IsolatedTenantDatabases(); await databases.InitializeAsync();
+        await using var databases = new IsolatedTenantDatabases(); await databases.InitializeAsync();
         await using var host = new TenantApiHost(databases);
         using var peter = host.Client(); using var previousSession = host.Client();
         var initial = new InternalUser(1, "peter", "superadmin01");
