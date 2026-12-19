@@ -1,3 +1,11 @@
+# Latest: M13 regular-customer billing and payments, ready for owner UI testing (19 December 2026)
+
+- **Generate a year:** Customers › Billing. A preview with flags (credit carried, paid nothing, new customer, missing bills), then one confirmed Generate. Re-runs only fill gaps, and every run is logged per customer.
+- **Payments:** regular-customer payments are written exactly as the desktop writes them, and recorded as income in the money accounts. Each payment shows "What was updated" (before → after). A reversal requires a reason and nothing is deleted. Accounts › Income lists all income.
+- **Migration 014** only adds tables and permissions. It was applied in Development to tenant-a and tenant-b; KijaniWaste is untouched.
+- **Tests:** backend 131/131 and the frontend build pass. Isolated test databases are now always dropped after the tests.
+- **Handoff and checklist:** docs/modules/M13-regular-billing-handoff.md.
+
 # Latest: M07 roles with default permissions, and users — ready for owner UI testing (19 December 2026)
 
 - **Owner decisions:** scope is roles **and** users; live role permissions (role defaults + individual extras); Admin fixed with full access; the built-in User role defaults to every permission except Manage users.
