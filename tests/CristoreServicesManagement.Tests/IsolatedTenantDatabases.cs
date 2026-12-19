@@ -82,11 +82,25 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime
             await Script(connection, "database/universal/009_message_templates_access.sql");
             await Script(connection, "database/universal/010_mpesa_access.sql");
             await Script(connection, "database/universal/011_roles_and_users.sql");
+            await using (var tenant = new SqlConnection(connection)) await tenant.ExecuteAsync(DesktopExpenseTables);
+            await Script(connection, "database/universal/012_expenses_payables.sql");
             // The built-in User role now carries defaults (M07); "no permission" tests use this synthetic role instead.
             await using (var tenant = new SqlConnection(connection))
                 await tenant.ExecuteAsync("INSERT app.Roles(Code,Name) VALUES(@NoPermissionRole,N'Test no permissions')", new { NoPermissionRole });
         }
     }
+
+    // Synthetic copies of the desktop expense and service tables as in evidence/legacy/schema.sql (types, nullability, keys), with the
+    // 11 expense types both local tenants hold, so the M11 seed takes its "existing database" path. No production rows are copied.
+    public const string DesktopExpenseTables = """
+        CREATE TABLE dbo.expenses_category (id int IDENTITY(1,1) NOT NULL CONSTRAINT primary10 PRIMARY KEY, expenses_category varchar(105) NOT NULL);
+        CREATE TABLE dbo.monthly_expense (
+         idmonthly_expense int IDENTITY(1,1) NOT NULL CONSTRAINT primary17 PRIMARY KEY, expenseid int NULL, amount decimal(15,2) NOT NULL,
+         [date] date NOT NULL, username varchar(45) NOT NULL, expensememo varchar(255) NULL);
+        CREATE TABLE dbo.service (idservice int IDENTITY(1,1) NOT NULL CONSTRAINT primary29 PRIMARY KEY, service varchar(255) NOT NULL, charges decimal(15,2) NOT NULL);
+        INSERT dbo.expenses_category(expenses_category) VALUES ('SALARY & WAGES'),('FUEL'),('TRANSPORT'),('BULK SMS'),('AIRTIME'),('INTERNET'),
+         ('INSURANCE'),('MOTOR VEHICLE SERVICING'),('PERMITS & LICENSES'),('SOFTWARE'),('AUDITING');
+        """;
 
     // Synthetic copy of the canonical desktop dbo.estate definition, as inspected read-only in the
     // universal tenant (column types, default, PK and both unique indexes). No production rows are copied.

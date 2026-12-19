@@ -4,7 +4,7 @@ namespace CristoreServicesManagement.Application;
 
 public static class Permissions
 {
-    public static readonly string[] All = ["estates.read", "estates.write", "customers.read", "customers.write", "opening-balances.read", "opening-balances.write", "settings.read", "settings.write", "messages.read", "messages.write", "messages.send", "mpesa.read", "mpesa.delete", "users.manage"];
+    public static readonly string[] All = ["estates.read", "estates.write", "customers.read", "customers.write", "opening-balances.read", "opening-balances.write", "settings.read", "settings.write", "messages.read", "messages.write", "messages.send", "mpesa.read", "mpesa.delete", "users.manage", "expenses.read", "expenses.write", "expenses.pay", "services.read", "services.write"];
 }
 
 public sealed class ConcurrencyConflictException(string message) : Exception(message);
@@ -122,4 +122,26 @@ public interface IDesktopSecretProtector
     string Protect(string plainText);
     /// <summary>Server-side only, for calling the SMS API (desktop CommunicationService.SendMessage). Never returned to a client or logged.</summary>
     string Unprotect(string cipherText);
+}
+
+/// <summary>M11 expenses and payables, expense types, suppliers, services and receivables. No deletes, like the desktop.</summary>
+public interface IExpenseStore
+{
+    Task<IReadOnlyList<NamedItemView>> ExpenseTypes(CancellationToken ct);
+    Task<NamedItemView> CreateExpenseType(NamedItemInput input, Actor actor, CancellationToken ct);
+    Task<NamedItemView?> UpdateExpenseType(int id, NamedItemUpdate update, Actor actor, CancellationToken ct);
+    Task<IReadOnlyList<ServiceView>> Services(CancellationToken ct);
+    Task<ServiceView> CreateService(ServiceInput input, Actor actor, CancellationToken ct);
+    Task<ServiceView?> UpdateService(int id, ServiceUpdate update, Actor actor, CancellationToken ct);
+    Task<IReadOnlyList<SupplierView>> Suppliers(CancellationToken ct);
+    Task<SupplierView> CreateSupplier(SupplierInput input, Actor actor, CancellationToken ct);
+    Task<SupplierView?> UpdateSupplier(int id, SupplierUpdate update, Actor actor, CancellationToken ct);
+    /// <summary>status: all, paid, unpaid. Dates are inclusive.</summary>
+    Task<ExpensePage> Expenses(DateTime? from, DateTime? to, int? typeId, int? supplierId, string? status, string? search, int skip, int take, CancellationToken ct);
+    Task<ExpenseView?> Expense(int id, CancellationToken ct);
+    Task<ExpenseView> CreateExpense(ExpenseInput input, Actor actor, CancellationToken ct);
+    Task<ExpenseView?> UpdateExpense(int id, ExpenseUpdate update, Actor actor, CancellationToken ct);
+    Task<ExpenseView?> PayExpense(int id, ExpensePaymentInput input, Actor actor, CancellationToken ct);
+    Task<PayablesView> Payables(CancellationToken ct);
+    Task<ReceivablePage> Receivables(string? search, int? estateId, int skip, int take, CancellationToken ct);
 }

@@ -13,46 +13,31 @@
           ariaCurrentWhenActive="page"
           ><app-icon name="home" class="h-4 w-4" /><span>Home</span></a
         >
-        @if (auth.can('estates.read')) {
-          <a routerLink="/estates" routerLinkActive="nav-active" ariaCurrentWhenActive="page"
-            ><app-icon name="estates" class="h-4 w-4" /><span>Estates</span></a
-          >
-        }
-        @if (auth.can('customers.read')) {
-          <a routerLink="/customers" routerLinkActive="nav-active" ariaCurrentWhenActive="page"
-            ><app-icon name="customers" class="h-4 w-4" /><span>Customers</span></a
-          >
-        }
-        @if (auth.can('opening-balances.read')) {
-          <a
-            routerLink="/opening-balances"
-            routerLinkActive="nav-active"
-            ariaCurrentWhenActive="page"
-            ><app-icon name="balance" class="h-4 w-4" /><span>Opening balances</span></a
-          >
-        }
-        @if (auth.can('messages.read')) {
-          <a
-            routerLink="/message-templates"
-            routerLinkActive="nav-active"
-            ariaCurrentWhenActive="page"
-            ><app-icon name="messages" class="h-4 w-4" /><span>Messages</span></a
-          >
-        }
-        @if (auth.can('mpesa.read')) {
-          <a routerLink="/mpesa" routerLinkActive="nav-active" ariaCurrentWhenActive="page"
-            ><app-icon name="mpesa" class="h-4 w-4" /><span>M-Pesa</span></a
-          >
-        }
-        @if (auth.can('users.manage')) {
-          <a routerLink="/users" routerLinkActive="nav-active" ariaCurrentWhenActive="page"
-            ><app-icon name="users" class="h-4 w-4" /><span>Users</span></a
-          >
-        }
-        @if (auth.can('settings.read')) {
-          <a routerLink="/settings" routerLinkActive="nav-active" ariaCurrentWhenActive="page"
-            ><app-icon name="settings" class="h-4 w-4" /><span>Settings</span></a
-          >
+        @for (entry of navigation(); track entry.label) {
+          @if (entry.items.length === 1) {
+            <a [routerLink]="entry.items[0].route" routerLinkActive="nav-active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page"
+              ><app-icon [name]="entry.icon" class="h-4 w-4" /><span>{{ entry.label }}</span></a
+            >
+          } @else {
+            <div
+              class="nav-group"
+              [class.open]="openMenu() === entry.label"
+              routerLinkActive="nav-active"
+              (pointerenter)="$event.pointerType === 'mouse' && openMenu.set(entry.label)"
+              (pointerleave)="$event.pointerType === 'mouse' && openMenu.set(null)"
+            >
+              <button type="button" class="nav-trigger" aria-haspopup="true" [attr.aria-expanded]="openMenu() === entry.label"
+                (click)="openMenu.set(openMenu() === entry.label ? null : entry.label)"
+                ><app-icon [name]="entry.icon" class="h-4 w-4" /><span>{{ entry.label }}</span><app-icon name="chevron" class="h-3.5 w-3.5 opacity-70" /></button
+              >
+              <div class="nav-menu" [attr.aria-label]="entry.label + ' menu'">
+                @for (item of entry.items; track item.route) {
+                  <a [routerLink]="item.route" routerLinkActive="nav-item-active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page"
+                    (click)="openMenu.set(null)">{{ item.label }}</a>
+                }
+              </div>
+            </div>
+          }
         }
       </nav>
       <div class="tenant-context" [title]="user.tenant.name">{{ user.tenant.name }}</div>

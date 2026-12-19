@@ -9,6 +9,8 @@ export const PERMISSION_GROUPS = [
   { module: 'Company settings', items: [{ code: 'settings.read', label: 'View company settings' }, { code: 'settings.write', label: 'Change company settings' }] },
   { module: 'Messages', items: [{ code: 'messages.read', label: 'View message templates' }, { code: 'messages.write', label: 'Add and edit message templates' }, { code: 'messages.send', label: 'Send test SMS' }] },
   { module: 'M-Pesa', items: [{ code: 'mpesa.read', label: 'View M-Pesa payments' }, { code: 'mpesa.delete', label: 'Delete unmatched M-Pesa payments' }] },
+  { module: 'Expenses', items: [{ code: 'expenses.read', label: 'View expenses, bills and suppliers' }, { code: 'expenses.write', label: 'Add and edit expenses, suppliers and types' }, { code: 'expenses.pay', label: 'Pay bills' }] },
+  { module: 'Services', items: [{ code: 'services.read', label: 'View services' }, { code: 'services.write', label: 'Add and edit services' }] },
   { module: 'Users', items: [{ code: 'users.manage', label: 'Manage users' }] }
 ] as const;
 

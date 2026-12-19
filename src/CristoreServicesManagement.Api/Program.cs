@@ -28,6 +28,8 @@ builder.Services.AddScoped<ICustomerStore>(sp => new SqlCustomerStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IOpeningBalanceStore>(sp => new SqlOpeningBalanceStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<IExpenseStore>(sp => new SqlExpenseStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IMessageTemplateStore>(sp => new SqlMessageTemplateStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IMpesaStore>(sp => new SqlMpesaStore(
@@ -216,6 +218,26 @@ app.MapPost("/api/mpesa/payments/{id:int}/delete", async (int id, MpesaDeleteReq
     await store.DeletePayment(id, request, GetActor(ctx), ct) ? Results.NoContent() : Results.NotFound()).RequireAuthorization("mpesa.delete");
 app.MapGet("/api/mpesa/messages", async (DateTime? day, string? search, int? skip, int? take, IMpesaStore store, CancellationToken ct) =>
     Results.Ok(await store.Messages(day, search, skip ?? 0, take ?? 15, ct))).RequireAuthorization("mpesa.read");
+// M11 expenses (desktop dbo.monthly_expense) with simple payables, expense types, suppliers, services and receivables. No deletes.
+// Type, supplier and service lists are readable by expense writers too, so the expense form needs no extra grant.
+app.MapGet("/api/expense-types", async (IExpenseStore store, CancellationToken ct) => Results.Ok(await store.ExpenseTypes(ct))).RequireAuthorization("expenses.read");
+app.MapPost("/api/expense-types", async (NamedItemInput input, IExpenseStore store, HttpContext ctx, CancellationToken ct) => { var t = await store.CreateExpenseType(input, GetActor(ctx), ct); return Results.Created($"/api/expense-types/{t.Id}", t); }).RequireAuthorization("expenses.write");
+app.MapPut("/api/expense-types/{id:int}", async (int id, NamedItemUpdate update, IExpenseStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateExpenseType(id, update, GetActor(ctx), ct) is { } t ? Results.Ok(t) : Results.NotFound()).RequireAuthorization("expenses.write");
+app.MapGet("/api/suppliers", async (IExpenseStore store, CancellationToken ct) => Results.Ok(await store.Suppliers(ct))).RequireAuthorization("expenses.read");
+app.MapPost("/api/suppliers", async (SupplierInput input, IExpenseStore store, HttpContext ctx, CancellationToken ct) => { var s = await store.CreateSupplier(input, GetActor(ctx), ct); return Results.Created($"/api/suppliers/{s.Id}", s); }).RequireAuthorization("expenses.write");
+app.MapPut("/api/suppliers/{id:int}", async (int id, SupplierUpdate update, IExpenseStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateSupplier(id, update, GetActor(ctx), ct) is { } s ? Results.Ok(s) : Results.NotFound()).RequireAuthorization("expenses.write");
+app.MapGet("/api/services", async (IExpenseStore store, CancellationToken ct) => Results.Ok(await store.Services(ct))).RequireAuthorization("services.read");
+app.MapPost("/api/services", async (ServiceInput input, IExpenseStore store, HttpContext ctx, CancellationToken ct) => { var s = await store.CreateService(input, GetActor(ctx), ct); return Results.Created($"/api/services/{s.Id}", s); }).RequireAuthorization("services.write");
+app.MapPut("/api/services/{id:int}", async (int id, ServiceUpdate update, IExpenseStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateService(id, update, GetActor(ctx), ct) is { } s ? Results.Ok(s) : Results.NotFound()).RequireAuthorization("services.write");
+app.MapGet("/api/expenses", async (DateTime? from, DateTime? to, int? typeId, int? supplierId, string? status, string? search, int? skip, int? take, IExpenseStore store, CancellationToken ct) =>
+    Results.Ok(await store.Expenses(from, to, typeId, supplierId, status, search, skip ?? 0, take ?? 15, ct))).RequireAuthorization("expenses.read");
+app.MapGet("/api/expenses/{id:int}", async (int id, IExpenseStore store, CancellationToken ct) => await store.Expense(id, ct) is { } e ? Results.Ok(e) : Results.NotFound()).RequireAuthorization("expenses.read");
+app.MapPost("/api/expenses", async (ExpenseInput input, IExpenseStore store, HttpContext ctx, CancellationToken ct) => { var e = await store.CreateExpense(input, GetActor(ctx), ct); return Results.Created($"/api/expenses/{e.Id}", e); }).RequireAuthorization("expenses.write");
+app.MapPut("/api/expenses/{id:int}", async (int id, ExpenseUpdate update, IExpenseStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateExpense(id, update, GetActor(ctx), ct) is { } e ? Results.Ok(e) : Results.NotFound()).RequireAuthorization("expenses.write");
+app.MapPost("/api/expenses/{id:int}/payments", async (int id, ExpensePaymentInput input, IExpenseStore store, HttpContext ctx, CancellationToken ct) => await store.PayExpense(id, input, GetActor(ctx), ct) is { } e ? Results.Ok(e) : Results.NotFound()).RequireAuthorization("expenses.pay");
+app.MapGet("/api/payables", async (IExpenseStore store, CancellationToken ct) => Results.Ok(await store.Payables(ct))).RequireAuthorization("expenses.read");
+app.MapGet("/api/receivables", async (string? search, int? estateId, int? skip, int? take, IExpenseStore store, CancellationToken ct) => Results.Ok(await store.Receivables(search, estateId, skip ?? 0, take ?? 15, ct))).RequireAuthorization("customers.read");
+
 // M08 message templates (desktop SmsTemplate, dbo.TblSms). No delete, like the desktop.
 app.MapGet("/api/message-templates", async (string? search, int? skip, int? take, IMessageTemplateStore store, CancellationToken ct) => Results.Ok(await store.Templates(search, skip ?? 0, take ?? 15, ct))).RequireAuthorization("messages.read");
 app.MapGet("/api/message-templates/{id:int}", async (int id, IMessageTemplateStore store, CancellationToken ct) => await store.Template(id, ct) is { } t ? Results.Ok(t) : Results.NotFound()).RequireAuthorization("messages.read");

@@ -39,15 +39,17 @@ export class HomeComponent {
   private readonly dialogs = inject(DialogService);
   readonly modules = computed(() => ([
     { name: 'Estates', icon: 'estates' as IconName, description: 'Manage the estates your company serves.', grants: ['estates.read', 'estates.write'], route: '/estates' },
-    { name: 'Customers', icon: 'customers' as IconName, description: 'Register and manage customers by estate.', grants: ['customers.read', 'customers.write'], route: '/customers' },
+    { name: 'Customers', icon: 'customers' as IconName, description: 'Register and manage customers by estate, and see what they owe (receivables).', grants: ['customers.read', 'customers.write'], route: '/customers' },
     { name: 'Opening balances', icon: 'balance' as IconName, description: 'Correct yearly opening balances and charges, with a reason.', grants: ['opening-balances.read', 'opening-balances.write'], route: '/opening-balances' },
     { name: 'Message templates', icon: 'messages' as IconName, description: 'Build the SMS templates sent to customers, with placeholders.', grants: ['messages.read', 'messages.write'], route: '/message-templates' },
     { name: 'M-Pesa', icon: 'mpesa' as IconName, description: 'Received M-Pesa payments and raw messages, with Excel export.', grants: ['mpesa.read', 'mpesa.delete'], route: '/mpesa' },
+    { name: 'Accounts', icon: 'charges' as IconName, description: 'Expenses and bills, expense types and the services price list.', grants: ['expenses.read', 'services.read', 'expenses.write', 'expenses.pay', 'services.write'], open: ['expenses.read', 'services.read'], route: '/accounts' },
+    { name: 'Suppliers', icon: 'supplier' as IconName, description: 'Suppliers and payables: the bills you owe, with Pay.', grants: ['expenses.read', 'expenses.write', 'expenses.pay'], route: '/suppliers' },
     { name: 'Users and roles', icon: 'users' as IconName, description: 'Add users, give roles and permissions, reset passwords.', grants: ['users.manage'], route: '/users' },
     { name: 'Company settings', icon: 'settings' as IconName, description: 'Company header and logo, WhatsApp, M-Pesa and SMS settings.', grants: ['settings.read', 'settings.write'], route: '/settings' }
   ]).filter(module => module.grants.some(grant => this.auth.can(grant)))
     // A card opens its module only when the session can read it; write-only grants show it as unavailable.
-    .map(module => ({ ...module, route: module.route && this.auth.can(module.grants[0]) ? module.route : '' })));
+    .map(module => ({ ...module, route: module.route && ((module as { open?: string[] }).open ?? [module.grants[0]]).some(g => this.auth.can(g)) ? module.route : '' })));
 
   showAccess(): void {
     const session = this.auth.session(); if (!session) return;

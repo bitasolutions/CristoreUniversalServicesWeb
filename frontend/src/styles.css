@@ -10,7 +10,7 @@
   a, button, input, summary, [tabindex="0"] { -webkit-tap-highlight-color: transparent; }
   :focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
   label { display: block; font-size: .875rem; font-weight: 600; color: #334155; }
-  input, select { display: block; width: 100%; min-width: 0; border: 1px solid #cbd5e1; border-radius: 6px; padding: 9px 11px; background: white; color: #17324c; }
+  input, select, textarea { display: block; width: 100%; min-width: 0; border: 1px solid #cbd5e1; border-radius: 6px; padding: 9px 11px; background: white; color: #17324c; }
   input[aria-invalid="true"] { border-color: #dc2626; }
   input:read-only { background: #f8fafc; }
 }

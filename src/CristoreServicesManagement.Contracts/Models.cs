@@ -93,3 +93,29 @@ public sealed record UserCreate(string? Username, string? Role, string? Password
 public sealed record UserChanges(string? Role, bool Enabled, IReadOnlyList<string>? ExtraPermissions);
 public sealed record UserUpdate(string? Version, UserChanges Changes);
 public sealed record UserPasswordReset(string? Version, string? Password);
+
+// M11 expenses, suppliers, services, payables and receivables. Desktop tables: dbo.expenses_category, dbo.monthly_expense,
+// dbo.service; new: dbo.supplier, dbo.expense_payment. See docs/modules/M11-expenses-payables-plan.md.
+public sealed record NamedItemView(int Id, string Name, string Version);
+public sealed record NamedItemInput(string? Name);
+public sealed record NamedItemUpdate(string? Version, NamedItemInput Changes);
+public sealed record ServiceView(int Id, string Name, decimal Charges, string Version);
+public sealed record ServiceInput(string? Name, decimal Charges);
+public sealed record ServiceUpdate(string? Version, ServiceInput Changes);
+public sealed record SupplierView(int Id, string Name, string? Phone, string? Notes, bool Active, decimal Owed, string Version);
+public sealed record SupplierInput(string? Name, string? Phone, string? Notes, bool Active = true);
+public sealed record SupplierUpdate(string? Version, SupplierInput Changes);
+/// <summary>PayLater = a bill (onaccount): paid later with payments. Otherwise paid when entered with PaymentMode.</summary>
+public sealed record ExpenseInput(int TypeId, decimal Amount, DateTime Date, string? Memo, int? SupplierId, bool PayLater, DateTime? DueDate,
+    string? PaymentMode, string? Reference);
+public sealed record ExpenseUpdate(string? Version, ExpenseInput Changes);
+public sealed record ExpensePaymentView(int Id, decimal Amount, DateTime Date, string PaymentMode, string? Reference, string Username);
+public sealed record ExpenseView(int Id, int? TypeId, string? TypeName, decimal Amount, DateTime Date, string? Memo, int? SupplierId, string? SupplierName,
+    bool PayLater, DateTime? DueDate, string? PaymentMode, string? Reference, decimal Paid, decimal Balance, string Status, string Username,
+    IReadOnlyList<ExpensePaymentView> Payments, string Version);
+public sealed record ExpensePage(IReadOnlyList<ExpenseView> Items, int Total, decimal TotalAmount, decimal TotalBalance);
+public sealed record ExpensePaymentInput(string? Version, decimal Amount, DateTime Date, string? PaymentMode, string? Reference);
+public sealed record PayableSupplierView(int? SupplierId, string SupplierName, int Bills, decimal Balance, decimal Overdue);
+public sealed record PayablesView(IReadOnlyList<PayableSupplierView> Suppliers, IReadOnlyList<ExpenseView> Bills, decimal Total, decimal Overdue);
+public sealed record ReceivableView(int Id, string Account, string Name, string? Contact, int? EstateId, string? EstateName, string HouseNo, decimal Balance);
+public sealed record ReceivablePage(IReadOnlyList<ReceivableView> Items, int Total, decimal TotalBalance);
