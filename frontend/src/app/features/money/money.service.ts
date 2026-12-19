@@ -27,12 +27,23 @@ export function paymentFields(): PaymentFields {
   });
 }
 
+/** M13 income: money received into the accounts (regular and invoice payments, net of reversals). */
+export interface IncomeLine { id: number; date: string; accountName: string; source: 'Regular payment' | 'Invoice payment'; sourceId: number; description: string; amount: number; username: string }
+export interface IncomePage { items: IncomeLine[]; total: number; totalAmount: number; byAccount: { accountName: string; amount: number }[] }
+export interface IncomeFilter { from: string; to: string; accountId: number | null; source: '' | 'regular' | 'invoice' }
+
 @Injectable({ providedIn: 'root' })
 export class MoneyService {
   private readonly api = inject(Api);
   accounts(): Promise<MoneyAccount[]> { return this.api.request<MoneyAccount[]>('/money-accounts'); }
   create(input: MoneyAccountInput): Promise<MoneyAccount> { return this.api.request<MoneyAccount>('/money-accounts', input); }
   update(id: number, version: string, changes: MoneyAccountInput): Promise<MoneyAccount> { return this.api.request<MoneyAccount>(`/money-accounts/${id}`, { version, changes }, 'PUT'); }
+  income(f: IncomeFilter, skip: number, take: number): Promise<IncomePage> {
+    const q = new URLSearchParams({ from: f.from, to: f.to, skip: String(skip), take: String(take) });
+    if (f.accountId !== null) q.set('accountId', String(f.accountId));
+    if (f.source) q.set('source', f.source);
+    return this.api.request<IncomePage>(`/money/income?${q}`);
+  }
   movements(id: number, skip: number, take: number): Promise<MoneyMovementPage> {
     return this.api.request<MoneyMovementPage>(`/money-accounts/${id}/movements?skip=${skip}&take=${take}`);
   }

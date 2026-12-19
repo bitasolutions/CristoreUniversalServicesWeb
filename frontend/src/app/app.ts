@@ -26,7 +26,8 @@ const NAVIGATION: NavEntry[] = [
     { label: 'Expenses', route: '/accounts/expenses', grant: 'expenses.read' },
     { label: 'Expense types', route: '/accounts/expense-types', grant: 'expenses.read' },
     { label: 'Services', route: '/accounts/services', grant: 'services.read' },
-    { label: 'Money accounts', route: '/accounts/money', grant: 'accounts.read' }] },
+    { label: 'Money accounts', route: '/accounts/money', grant: 'accounts.read' },
+    { label: 'Income', route: '/accounts/income', grant: 'accounts.read' }] },
   { label: 'Suppliers', icon: 'supplier', items: [
     { label: 'Suppliers', route: '/suppliers', grant: 'expenses.read' },
     { label: 'Payables', route: '/suppliers/payables', grant: 'expenses.read' }] },

@@ -22,6 +22,7 @@ export const routes: Routes = [
   { path: 'accounts/expenses', canActivate: [sessionGuard, permissionGuard('expenses.read')], data: { view: 'expenses' }, loadComponent: accounts, title: 'Expenses · Cristore Services Management' },
   { path: 'accounts/expense-types', canActivate: [sessionGuard, permissionGuard('expenses.read')], data: { view: 'types' }, loadComponent: accounts, title: 'Expense types · Cristore Services Management' },
   { path: 'accounts/services', canActivate: [sessionGuard, permissionGuard('services.read')], data: { view: 'services' }, loadComponent: accounts, title: 'Services · Cristore Services Management' },
+  { path: 'accounts/income', canActivate: [sessionGuard, permissionGuard('accounts.read')], loadComponent: () => import('./features/money/income.component').then(m => m.IncomeComponent), title: 'Income · Cristore Services Management' },
   { path: 'accounts/money', canActivate: [sessionGuard, permissionGuard('accounts.read')], loadComponent: () => import('./features/money/money-accounts.component').then(m => m.MoneyAccountsComponent), title: 'Money accounts · Cristore Services Management' },
   { path: 'suppliers', pathMatch: 'full', canActivate: [sessionGuard, permissionGuard('expenses.read')], data: { view: 'suppliers' }, loadComponent: accounts, title: 'Suppliers · Cristore Services Management' },
   { path: 'suppliers/payables', canActivate: [sessionGuard, permissionGuard('expenses.read')], data: { view: 'payables' }, loadComponent: accounts, title: 'Payables · Cristore Services Management' },
