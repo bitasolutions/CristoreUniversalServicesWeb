@@ -173,3 +173,13 @@ public interface IExpenseStore
     Task<ExpenseView?> PayExpense(int id, ExpensePaymentInput input, Actor actor, CancellationToken ct);
     Task<PayablesView> Payables(CancellationToken ct);
 }
+
+/// <summary>M13 regular-customer billing on the desktop balance/customer_statement/paidtoday tables. Nothing is edited or deleted: runs only fill gaps.</summary>
+public interface IBillingStore
+{
+    /// <summary>flag: one of BillingRules.AllFlags or null.</summary>
+    Task<BillingPreview> Preview(int year, int? estateId, string? flag, int skip, int take, CancellationToken ct);
+    Task<BillingRunView> Generate(BillingRunInput input, Actor actor, CancellationToken ct);
+    Task<BillingRunList> Runs(int skip, int take, CancellationToken ct);
+    Task<BillingRunPage?> Run(int id, string? search, int skip, int take, CancellationToken ct);
+}

@@ -163,3 +163,15 @@ public sealed record ReceiptPrintView(PrintHeader Company, ReceiptView Receipt);
 public sealed record ReceivableView(int CustomerId, string Account, string Name, string? Contact, string? EstateName, string HouseNo, int Invoices,
     decimal Balance, decimal Overdue, DateTime OldestDate);
 public sealed record ReceivablePage(IReadOnlyList<ReceivableView> Items, int Total, decimal TotalBalance, decimal TotalOverdue);
+
+/// <summary>M13 billing preview: one line per regular customer the year still needs (a new row, or missing bill lines on an existing row).</summary>
+public sealed record BillingPreviewLine(string Account, string Name, string? EstateName, string HouseNo, decimal Charges, int StartingMonth,
+    decimal? PreviousBf, decimal? PreviousReceived, decimal NewBf, int BillLines, string[] Flags);
+public sealed record BillingPreview(int Year, IReadOnlyList<BillingPreviewLine> Items, int Total, int Customers, int BillLines, decimal TotalBf,
+    IReadOnlyDictionary<string, int> FlagCounts);
+public sealed record BillingRunInput(int Year);
+public sealed record BillingRunView(int Id, int Year, string Username, DateTime RecordedUtc, int Customers, int RowsCreated, int BillLines, decimal TotalBf);
+public sealed record BillingRunList(IReadOnlyList<BillingRunView> Items, int Total);
+public sealed record BillingRunLineView(string Account, string Name, int BalanceId, bool RowCreated, int BillLines, int StartingMonth,
+    decimal? PreviousCharges, decimal? PreviousBf, decimal? PreviousReceived, decimal NewBf, string Flags);
+public sealed record BillingRunPage(BillingRunView Run, IReadOnlyList<BillingRunLineView> Items, int Total);
