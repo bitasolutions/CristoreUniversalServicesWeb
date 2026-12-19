@@ -106,6 +106,34 @@ public sealed class SqlMoneyStore(ITenantConnectionFactory connections, TimeProv
         return new(items, total, account.OpeningBalance, account.Balance);
     }
 
+    // Income = regular payments (CustomerPayment, reversals negative) and invoice payments (InvoicePayment; their reversals are the only
+    // 'Reversal' movements, written by M12 receipt reversal). Expense movements are not income.
+    private const string IncomeFrom = """
+        FROM dbo.money_movement m JOIN dbo.money_account a ON a.id=m.accountid
+        WHERE m.sourcekind IN ('CustomerPayment','InvoicePayment','Reversal') AND m.[date] BETWEEN @from AND @to
+          AND (@accountId IS NULL OR m.accountid=@accountId)
+          AND (@source IS NULL OR (@source='regular' AND m.sourcekind='CustomerPayment') OR (@source='invoice' AND m.sourcekind IN ('InvoicePayment','Reversal')))
+        """;
+
+    public async Task<IncomePage> Income(DateTime from, DateTime to, int? accountId, string? source, int skip, int take, CancellationToken ct)
+    {
+        skip = Math.Max(0, skip); take = Math.Clamp(take, 1, 100);
+        if (from.Date > to.Date) throw new ArgumentException("The From date must be on or before the To date.");
+        var src = string.IsNullOrWhiteSpace(source) ? null : source.Trim().ToLowerInvariant();
+        if (src is not (null or "regular" or "invoice")) throw new ArgumentException("Source must be regular or invoice.");
+        var args = new { from = from.Date, to = to.Date, accountId, source = Ansi(src, 10), skip, take };
+        await using var c = await Open(ct);
+        var totals = await c.QuerySingleAsync<(int Total, decimal? Amount)>(new CommandDefinition("SELECT COUNT(*), SUM(m.amount) " + IncomeFrom, args, cancellationToken: ct));
+        var byAccount = await c.QueryAsync<IncomeAccountTotal>(new CommandDefinition(
+            "SELECT a.name AS AccountName, SUM(m.amount) AS Amount " + IncomeFrom + " GROUP BY a.name ORDER BY a.name", args, cancellationToken: ct));
+        var rows = await c.QueryAsync<IncomeLineView>(new CommandDefinition("""
+            SELECT m.id AS Id, m.[date] AS [Date], a.name AS AccountName,
+              CASE WHEN m.sourcekind='CustomerPayment' THEN 'Regular payment' ELSE 'Invoice payment' END AS Source,
+              m.sourceid AS SourceId, m.description AS Description, m.amount AS Amount, m.username AS Username
+            """ + " " + IncomeFrom + " ORDER BY m.[date] DESC, m.id DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY", args, cancellationToken: ct));
+        return new(rows.ToList(), totals.Total, totals.Amount ?? 0, byAccount.ToList());
+    }
+
     private MoneyAccountInput Values(MoneyAccountInput? input)
     {
         if (input is null) throw new ArgumentException("Account details are required.");

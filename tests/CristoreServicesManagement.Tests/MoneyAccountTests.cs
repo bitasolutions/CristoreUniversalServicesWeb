@@ -90,6 +90,44 @@ public sealed class MoneyAccountTests(IsolatedTenantDatabases databases)
         Assert.Equal([(0m, 50m, 5150m), (200m, 0m, 5200m)], page.Items.Select(m => (m.In, m.Out, m.Balance)).ToList());
         Assert.Equal(5150m, (await M12.Read<List<MoneyAccountView>>(await client.GetAsync("/api/money-accounts"))).Single(a => a.Id == bank.Id).Balance);
     }
+
+    [InternalSqlFact]
+    public async Task IncomeListsRegularAndInvoicePaymentsNetOfReversals()
+    {
+        var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
+        var from = new DateTime(2026, 2, 13);
+        var window = $"/api/money/income?from={from:yyyy-MM-dd}&to={M12.Today:yyyy-MM-dd}&take=100";
+        var before = await M12.Read<IncomePage>(await client.GetAsync(window));
+        var regularBefore = await M12.Read<IncomePage>(await client.GetAsync(window + "&source=regular"));
+
+        var estate = await M13.Estate(databases.TenantA);
+        var account = await M13.Customer(databases.TenantA, estate, 500);
+        await M13.Row(databases.TenantA, account, 2026, 500, 0, 0);
+        await M12.Read<RegularPaymentView>(await client.PostAsJsonAsync("/api/billing/payments", new RegularPaymentInput(account, from, 1000, "Cash", null, null, null)), HttpStatusCode.Created);
+        var wrong = await M12.Read<RegularPaymentView>(await client.PostAsJsonAsync("/api/billing/payments",
+            new RegularPaymentInput(account, from, 200, "M-Pesa", null, "QI" + Guid.NewGuid().ToString("N")[..8], null)), HttpStatusCode.Created);
+        await M12.Read<RegularPaymentView>(await client.PostAsJsonAsync($"/api/billing/payments/{wrong.Id}/reverse", new RegularPaymentReverseInput("Wrong")));
+        var credit = await Customers.Create(databases.TenantA, "Credit");
+        var invoice = await M12.Read<InvoiceView>(await client.PostAsJsonAsync("/api/invoices",
+            new InvoiceInput(credit.Id, from, null, null, [new InvoiceLineInput(null, "Synthetic service", 1, 600)])), HttpStatusCode.Created);
+        await M12.Read<ReceiptView>(await client.PostAsJsonAsync("/api/receipts",
+            new ReceiptInput(credit.Id, from, 600, "M-Pesa", null, "QJ" + Guid.NewGuid().ToString("N")[..8], null, null)), HttpStatusCode.Created);
+        await using (var db = new SqlConnection(databases.TenantA))
+            await db.ExecuteAsync("INSERT dbo.money_movement(accountid,[date],amount,sourcekind,sourceid,description,username,recordedutc) SELECT id,@from,-300,'ExpensePaidNow',1,'Expense','t',SYSUTCDATETIME() FROM dbo.money_account WHERE kind='Cash'", new { from });
+
+        var after = await M12.Read<IncomePage>(await client.GetAsync(window));
+        Assert.Equal(1600m, after.TotalAmount - before.TotalAmount);
+        decimal By(IncomePage p, string name) => p.ByAccount.Where(a => a.AccountName == name).Sum(a => a.Amount);
+        Assert.Equal(1000m, By(after, "Petty cash") - By(before, "Petty cash"));
+        Assert.Equal(600m, By(after, "Mobile money") - By(before, "Mobile money"));
+        Assert.DoesNotContain(after.Items, l => l.Description == "Expense");
+        Assert.Contains(after.Items, l => l.Source == "Invoice payment" && l.SourceId > 0 && l.Amount == 600m);
+        var regularAfter = await M12.Read<IncomePage>(await client.GetAsync(window + "&source=regular"));
+        Assert.Equal(1000m, regularAfter.TotalAmount - regularBefore.TotalAmount);
+        Assert.All(regularAfter.Items, l => Assert.Equal("Regular payment", l.Source));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(window + "&source=other")).StatusCode);
+        _ = invoice;
+    }
 }
 
 /// <summary>Shared M12 test helpers: sign in as admin or as a user holding exactly the given permissions.</summary>

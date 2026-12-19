@@ -132,6 +132,8 @@ public interface IMoneyStore
     Task<MoneyAccountView> CreateBankAccount(MoneyAccountInput input, Actor actor, CancellationToken ct);
     Task<MoneyAccountView?> UpdateAccount(int id, MoneyAccountUpdate update, Actor actor, CancellationToken ct);
     Task<MoneyMovementPage?> Movements(int id, int skip, int take, CancellationToken ct);
+    /// <summary>M13 income between two dates (inclusive); source: null, "regular" or "invoice". Newest first.</summary>
+    Task<IncomePage> Income(DateTime from, DateTime to, int? accountId, string? source, int skip, int take, CancellationToken ct);
 }
 
 /// <summary>M12 invoices for credit customers, payments received against them and invoice receivables. No deletes: invoices are cancelled, payments reversed.</summary>

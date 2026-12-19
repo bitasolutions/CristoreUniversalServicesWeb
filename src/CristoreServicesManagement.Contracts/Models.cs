@@ -187,3 +187,8 @@ public sealed record RegularPaymentView(int Id, string Number, string Account, s
     IReadOnlyList<PaymentEffectView> Effects);
 public sealed record RegularPaymentPage(IReadOnlyList<RegularPaymentView> Items, int Total, decimal TotalAmount);
 public sealed record RegularPaymentReverseInput(string? Reason);
+
+/// <summary>M13 income: money received into the money accounts (regular payments and invoice payments, net of reversals).</summary>
+public sealed record IncomeLineView(int Id, DateTime Date, string AccountName, string Source, int SourceId, string Description, decimal Amount, string Username);
+public sealed record IncomeAccountTotal(string AccountName, decimal Amount);
+public sealed record IncomePage(IReadOnlyList<IncomeLineView> Items, int Total, decimal TotalAmount, IReadOnlyList<IncomeAccountTotal> ByAccount);
