@@ -94,6 +94,7 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime, IAsyncDisposable
             await Script(connection, "database/universal/013_invoices_receipts_accounts.sql");
             await using (var tenant = new SqlConnection(connection)) await tenant.ExecuteAsync(DesktopPaymentTables);
             await Script(connection, "database/universal/014_regular_billing.sql");
+            await Script(connection, "database/universal/015_billing_indexes.sql");
             // The built-in User role now carries defaults (M07); "no permission" tests use this synthetic role instead.
             await using (var tenant = new SqlConnection(connection))
                 await tenant.ExecuteAsync("INSERT app.Roles(Code,Name) VALUES(@NoPermissionRole,N'Test no permissions')", new { NoPermissionRole });

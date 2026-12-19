@@ -34,6 +34,11 @@ Spec: docs/superpowers/specs/2026-12-19-m13-regular-billing-design.md. Plan: doc
 - **Grants:** the new tables are insert-only. `paidtoday` and `customer_statement` gain SELECT and INSERT. No DELETE anywhere.
 - **Where it ran:** applied by the Development API to tenant-a (universal) and tenant-b on 19 Dec 2026. KijaniWaste is not a registered tenant and was not changed.
 
+## Migration 015_billing_indexes.sql (additive)
+- Adds three indexes: `IX_balance_account_year`, `IX_customer_statement_account_billyear` and `IX_paidtoday_transactionno`. Each is created only if its table exists and the index is missing.
+- **Why:** the live tenants have only primary keys on these tables. Without the indexes, each customer lookup in **Generate** and each M-Pesa duplicate check scans the whole table while holding locks.
+- No table, column or row changes. The desktop app's queries only get faster.
+
 ## API
 - **Billing year:**
   - `GET /api/billing/preview?year&estateId&flag&skip&take` (billing.read): computed by the server; nothing is written.
@@ -44,7 +49,8 @@ Spec: docs/superpowers/specs/2026-12-19-m13-regular-billing-design.md. Plan: doc
   - `GET /api/billing/customers?search` (billing.read): customers with a balance row and their current balance.
   - `GET /api/billing/payments` and `GET /api/billing/payments/{id}` (billing.read). The detail includes `effects`.
   - `POST /api/billing/payments` (billing.payments).
-  - `POST /api/billing/payments/{id}/reverse {reason}` (billing.reverse).
+  - `POST /api/billing/payments/{id}/reverse {reason}` (needs billing.reverse **and** billing.payments, because a reversal posts money too). The screen shows **Reverse payment** only to users who have both.
+  - Users with billing.payments can also list bank accounts (`GET /api/money-accounts`), so they can choose one for a Bank payment.
 - **Income:** `GET /api/money/income?from&to&accountId&source=regular|invoice` (accounts.read).
 
 ## What a payment writes (one transaction)
@@ -53,6 +59,7 @@ Spec: docs/superpowers/specs/2026-12-19-m13-regular-billing-design.md. Plan: doc
 3. A `customer_statement` Payment line: paid = amount, memo = the code.
 4. The month column of that year's `balance` row goes up by the amount.
 5. If later years are already generated, their bf, openingbalance and cbalance each go down by the amount.
+   A reversal puts the amount back on every later year that exists at that time, including years generated after the payment (their B/F already counted it).
 6. A `money_movement` CustomerPayment entry: this is the income.
 7. One `regular_payment_effect` row for each item above.
 
@@ -63,13 +70,16 @@ Spec: docs/superpowers/specs/2026-12-19-m13-regular-billing-design.md. Plan: doc
   - **Payments:** filters and **Receive payment**. Each payment opens to show **What was updated** (before → after) and **Reverse payment**.
 - **Accounts › Income:** date range, account and source filters, total and per-account totals.
 
+## Who gets billed
+- A customer whose account date is after the billing year is not billed for that year.
+
 ## Read-only check on KijaniWaste (live 2026 data)
 - **A 2027 preview** would list 1,302 customers: 16 with credit carried, 53 who paid nothing, 3 with no 2026 row. Total B/F would be about 5.09 million.
 - **A 2026 preview** would offer the missing bills for 205 customers added during 2026.
 - **Speed:** the preview queries take about 0.3 s.
 
 ## Verification
-- Backend: 131 of 131 tests passed. 0 test databases remained.
+- Backend: 135 of 135 tests passed. 0 test databases remained. This includes the four tests added for the review fixes.
 - Frontend: the development build passed.
 - Development API restarted and migration 014 applied to both tenants. Nothing was checked in a browser.
 

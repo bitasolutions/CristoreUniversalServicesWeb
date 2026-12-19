@@ -157,7 +157,7 @@ public sealed partial class SqlBillingStore(ITenantConnectionFactory connections
             LEFT JOIN dbo.estate e ON e.id=c.estateid
             OUTER APPLY (SELECT TOP (1) b.idbalance, b.StartingMonth, b.charges, b.bf, {Received} AS Received
                          FROM dbo.balance b WHERE b.account=c.account AND b.[year]=@prev ORDER BY b.idbalance) p
-            WHERE c.status='Active' AND c.category='Cash' AND ISNULL(c.paymentperiod,1)=1
+            WHERE c.status='Active' AND c.category='Cash' AND ISNULL(c.paymentperiod,1)=1 AND c.account_date <= DATEFROMPARTS(@year,12,31)
               AND NOT EXISTS (SELECT 1 FROM dbo.balance b WHERE b.account=c.account AND b.[year]=@year)
             """, new { year, prev = year - 1 }, tx, cancellationToken: ct, commandTimeout: 120));
         var existing = await c.QueryAsync<ExistingRow>(new CommandDefinition("""

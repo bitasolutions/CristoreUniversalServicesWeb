@@ -194,4 +194,31 @@ public sealed class RegularPaymentTests(IsolatedTenantDatabases databases)
         var other = await M12.Read<RegularPaymentView>(await Pay(payer, account, 100, August29), HttpStatusCode.Created);
         Assert.Equal(HttpStatusCode.Forbidden, (await Reverse(payer, other.Id, "No right")).StatusCode);
     }
+
+
+    [InternalSqlFact]
+    public async Task ReversalAlsoCorrectsAYearGeneratedAfterThePayment()
+    {
+        var account = await CustomerWithRows(2026);
+        var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
+        var paid = await M12.Read<RegularPaymentView>(await Pay(client, account, 300, new DateTime(2026, 11, 10)), HttpStatusCode.Created);
+        await M12.Read<BillingRunView>(await client.PostAsJsonAsync("/api/billing/runs", new BillingRunInput(2027)), HttpStatusCode.Created);
+        await using var db = new SqlConnection(databases.TenantA);
+        const string bf = "SELECT bf FROM dbo.balance WHERE account=@account AND [year]=2027";
+        Assert.Equal(12 * 500m + 1000m - 300m, await db.QuerySingleAsync<decimal>(bf, new { account }));
+        var reversed = await M12.Read<RegularPaymentView>(await Reverse(client, paid.Id, "Wrong customer"));
+        Assert.Equal(12 * 500m + 1000m, await db.QuerySingleAsync<decimal>(bf, new { account }));
+        Assert.Equal(3, reversed.Effects.Count(e => e.Reversal && e.Table == "balance" && e.Column is "bf" or "openingbalance" or "cbalance"));
+    }
+
+    [InternalSqlFact]
+    public async Task BillingPayerCanListBankAccountsButNeedsPaymentsToReverse()
+    {
+        var account = await CustomerWithRows(2026);
+        var (host, payer) = await M12.SignIn(databases, "billing.read", "billing.payments"); await using var _h = host; using var _p = payer;
+        Assert.Equal(HttpStatusCode.OK, (await payer.GetAsync("/api/money-accounts")).StatusCode);
+        var paid = await M12.Read<RegularPaymentView>(await Pay(payer, account, 100, August29), HttpStatusCode.Created);
+        var (host2, reverser) = await M12.SignIn(databases, "billing.read", "billing.reverse"); await using var _h2 = host2; using var _r = reverser;
+        Assert.Equal(HttpStatusCode.Forbidden, (await Reverse(reverser, paid.Id, "Not allowed")).StatusCode);
+    }
 }

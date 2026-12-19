@@ -157,6 +157,31 @@ public sealed class BillingTests(IsolatedTenantDatabases databases)
             await b.ExecuteAsync("SET IDENTITY_INSERT dbo.billing_run ON; INSERT dbo.billing_run(id,[year],username,recordedutc,customers,rowscreated,billlines,totalbf) VALUES(@otherId,2027,'t',SYSUTCDATETIME(),0,0,0,0); SET IDENTITY_INSERT dbo.billing_run OFF;", new { otherId });
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/billing/runs/{otherId}")).StatusCode);
     }
+
+    [InternalSqlFact]
+    public async Task CustomersWhoJoinedAfterTheYearAreNotBilledForIt()
+    {
+        var estate = await M13.Estate(databases.TenantA);
+        var later = await M13.Customer(databases.TenantA, estate, 500, accountDate: new DateTime(2027, 1, 5));
+        var (host, client) = await M12.SignIn(databases, "billing.read"); await using var _h = host; using var _c = client;
+        var preview = await M12.Read<BillingPreview>(await client.GetAsync($"/api/billing/preview?year=2026&estateId={estate}"));
+        Assert.DoesNotContain(preview.Items, l => l.Account == later);
+    }
+
+    [InternalSqlFact]
+    public async Task Migration015IndexesTheDesktopBillingLookups()
+    {
+        foreach (var tenant in new[] { databases.TenantA, databases.TenantB })
+        {
+            await using var db = new SqlConnection(tenant);
+            var names = (await db.QueryAsync<string>("SELECT name FROM sys.indexes WHERE object_id IN (OBJECT_ID('dbo.balance'),OBJECT_ID('dbo.customer_statement'),OBJECT_ID('dbo.paidtoday'))")).ToHashSet();
+            Assert.Contains("IX_balance_account_year", names);
+            Assert.Contains("IX_customer_statement_account_billyear", names);
+            Assert.Contains("IX_paidtoday_transactionno", names);
+            await IsolatedTenantDatabases.Script(tenant, "database/universal/015_billing_indexes.sql");
+        }
+    }
+
 }
 
 /// <summary>Synthetic desktop estates, regular customers and balance rows for M13 tests (no production rows).</summary>

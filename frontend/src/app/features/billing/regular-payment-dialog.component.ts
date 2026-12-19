@@ -73,7 +73,7 @@ export class RegularPaymentDialogComponent {
   readonly justSaved = input(false);
   readonly changed = output<RegularPayment>();
   readonly closed = output<void>();
-  readonly canReverse = computed(() => this.auth.can('billing.reverse'));
+  readonly canReverse = computed(() => this.auth.can('billing.payments') && this.auth.can('billing.reverse'));
   readonly payment = signal<RegularPayment | null>(null);
   readonly busy = signal(false);
   readonly reversing = signal(false);

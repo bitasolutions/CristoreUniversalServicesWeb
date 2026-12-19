@@ -19,7 +19,6 @@ internal static class RegularPaymentPoster
 
     private sealed record Effect(string Table, int RowId, string Column, decimal? Before, decimal? After);
     private const string NewRow = "(new row)";
-    private static readonly string[] CarriedColumns = ["bf", "openingbalance", "cbalance"];
 
     public static async Task<int> Post(SqlConnection c, DbTransaction tx, Payment p, DateTime today, DateTime nowUtc, CancellationToken ct)
     {
@@ -64,16 +63,17 @@ internal static class RegularPaymentPoster
             new("paidtoday", await PaidToday(c, tx, today, -p.Amount, original, paidMonth, memo, today, ct), NewRow, null, -p.Amount),
             new("customer_statement", await StatementLine(c, tx, today, -p.Amount, p.Account, paidMonth, memo, p.Year, today, ct), NewRow, null, -p.Amount)
         };
+        // The month total goes back on the row it was added to. Every later year that exists now reflects the payment, whether it was
+        // adjusted when the payment was posted or generated afterwards (its brought-forward was computed from the received total), so
+        // all of them get the amount back.
+        var months = Enumerable.Range(1, 12).Select(BillingRules.MonthColumn).ToArray();
         var changed = await c.QueryAsync<(int RowId, string Column, decimal Before, decimal After)>(new CommandDefinition("""
             SELECT rowid, columnname, [before], [after] FROM dbo.regular_payment_effect
             WHERE paymentid=@paymentId AND reversal=0 AND tablename='balance' ORDER BY id
             """, new { paymentId }, tx, cancellationToken: ct));
-        foreach (var e in changed)
-        {
-            if (!CarriedColumns.Contains(e.Column) && !Enumerable.Range(1, 12).Select(BillingRules.MonthColumn).Contains(e.Column))
-                throw new InvalidOperationException("Unexpected effect column.");
+        foreach (var e in changed.Where(e => months.Contains(e.Column)))
             effects.Add(await AddToColumn(c, tx, e.RowId, e.Column, e.Before - e.After, ct));
-        }
+        effects.AddRange(await AdjustLaterYears(c, tx, p.Account, p.Year, p.Amount, ct));
         var movement = await MoneyLedger.Record(c, tx, p.AccountId, today, -p.Amount, "CustomerPayment", paymentId, $"Reversed {p.Number}: {reason}", username, nowUtc, ct);
         effects.Add(new("money_movement", movement, NewRow, null, -p.Amount));
         await c.ExecuteAsync(new CommandDefinition(
@@ -99,7 +99,7 @@ internal static class RegularPaymentPoster
             VALUES(@paidMonth,@account,@date,0,@paid,@memo,@today,'Payment',@year,0)
             """, new { paidMonth = Ansi(paidMonth, 45), account = Ansi(account, 45), date, paid, memo = Ansi(memo.Length > 55 ? memo[..55] : memo, 55), today, year }, tx, cancellationToken: ct));
 
-    /// <summary>column comes only from BillingRules.MonthColumn or CarriedColumns.</summary>
+    /// <summary>column comes only from BillingRules.MonthColumn.</summary>
     private static async Task<Effect> AddToColumn(SqlConnection c, DbTransaction tx, int balanceId, string column, decimal delta, CancellationToken ct)
     {
         var (before, after) = await c.QuerySingleAsync<(decimal, decimal)>(new CommandDefinition(

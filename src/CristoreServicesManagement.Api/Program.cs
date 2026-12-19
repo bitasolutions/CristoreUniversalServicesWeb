@@ -65,7 +65,7 @@ builder.Services.AddAuthorization(o => { foreach (var p in Permissions.All) o.Ad
     o.AddPolicy("roles.write", policy => policy.RequireAuthenticatedUser().RequireRole("admin"));
     // M12: the account list (names and balances) is needed by anyone who moves money, not only by money-account readers.
     o.AddPolicy("money-accounts.list", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-        new[] { "accounts.read", "expenses.write", "expenses.pay", "payments.receive" }.Any(p => TenantSession.HasPermission(context.User, p)))); });
+        new[] { "accounts.read", "expenses.write", "expenses.pay", "payments.receive", "billing.payments" }.Any(p => TenantSession.HasPermission(context.User, p)))); });
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
@@ -291,7 +291,7 @@ app.MapGet("/api/billing/payments", async (string? search, DateTime? from, DateT
 app.MapGet("/api/billing/payments/{id:int}", async (int id, IBillingStore store, CancellationToken ct) => await store.Payment(id, ct) is { } p ? Results.Ok(p) : Results.NotFound()).RequireAuthorization("billing.read");
 app.MapPost("/api/billing/payments", async (RegularPaymentInput input, IBillingStore store, HttpContext ctx, CancellationToken ct) => { var p = await store.ReceivePayment(input, GetActor(ctx), ct); return Results.Created($"/api/billing/payments/{p.Id}", p); }).RequireAuthorization("billing.payments");
 app.MapPost("/api/billing/payments/{id:int}/reverse", async (int id, RegularPaymentReverseInput input, IBillingStore store, HttpContext ctx, CancellationToken ct) =>
-    await store.ReversePayment(id, input, GetActor(ctx), ct) is { } p ? Results.Ok(p) : Results.NotFound()).RequireAuthorization("billing.reverse");
+    await store.ReversePayment(id, input, GetActor(ctx), ct) is { } p ? Results.Ok(p) : Results.NotFound()).RequireAuthorization("billing.payments").RequireAuthorization("billing.reverse");
 app.MapGet("/api/money/income", async (DateTime? from, DateTime? to, int? accountId, string? source, int? skip, int? take, IMoneyStore store, CancellationToken ct) =>
     Results.Ok(await store.Income(from ?? DateTime.Today.AddMonths(-1), to ?? DateTime.Today, accountId, source, skip ?? 0, take ?? 15, ct))).RequireAuthorization("accounts.read");
 
