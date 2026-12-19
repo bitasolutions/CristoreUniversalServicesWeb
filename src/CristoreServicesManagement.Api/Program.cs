@@ -284,6 +284,11 @@ app.MapPost("/api/billing/runs", async (BillingRunInput input, IBillingStore sto
 app.MapGet("/api/billing/runs", async (int? skip, int? take, IBillingStore store, CancellationToken ct) => Results.Ok(await store.Runs(skip ?? 0, take ?? 15, ct))).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/runs/{id:int}", async (int id, string? search, int? skip, int? take, IBillingStore store, CancellationToken ct) =>
     await store.Run(id, search, skip ?? 0, take ?? 15, ct) is { } r ? Results.Ok(r) : Results.NotFound()).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/customers", async (string? search, IBillingStore store, CancellationToken ct) => Results.Ok(await store.Customers(search, ct))).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/payments", async (string? search, DateTime? from, DateTime? to, int? skip, int? take, IBillingStore store, CancellationToken ct) =>
+    Results.Ok(await store.Payments(search, from, to, skip ?? 0, take ?? 15, ct))).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/payments/{id:int}", async (int id, IBillingStore store, CancellationToken ct) => await store.Payment(id, ct) is { } p ? Results.Ok(p) : Results.NotFound()).RequireAuthorization("billing.read");
+app.MapPost("/api/billing/payments", async (RegularPaymentInput input, IBillingStore store, HttpContext ctx, CancellationToken ct) => { var p = await store.ReceivePayment(input, GetActor(ctx), ct); return Results.Created($"/api/billing/payments/{p.Id}", p); }).RequireAuthorization("billing.payments");
 
 app.Run();
 

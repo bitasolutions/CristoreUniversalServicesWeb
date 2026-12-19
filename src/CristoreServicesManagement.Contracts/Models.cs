@@ -175,3 +175,15 @@ public sealed record BillingRunList(IReadOnlyList<BillingRunView> Items, int Tot
 public sealed record BillingRunLineView(string Account, string Name, int BalanceId, bool RowCreated, int BillLines, int StartingMonth,
     decimal? PreviousCharges, decimal? PreviousBf, decimal? PreviousReceived, decimal NewBf, string Flags);
 public sealed record BillingRunPage(BillingRunView Run, IReadOnlyList<BillingRunLineView> Items, int Total);
+
+/// <summary>M13 regular customer for receiving payments: the latest balance row's year and its balance now.</summary>
+public sealed record RegularCustomerView(string Account, string Name, string? Contact, string? EstateName, string HouseNo, string Status, decimal Charges,
+    int? Year, decimal? Balance);
+public sealed record RegularPaymentInput(string? Account, DateTime Date, decimal Amount, string? Mode, int? AccountId, string? Reference, string? Notes);
+/// <summary>One value a payment or its reversal changed. Column "(new row)" means a row was added; After is then its amount.</summary>
+public sealed record PaymentEffectView(bool Reversal, string Table, int RowId, string Column, decimal? Before, decimal? After);
+public sealed record RegularPaymentView(int Id, string Number, string Account, string Name, DateTime Date, int Year, decimal Amount, string Mode,
+    string AccountName, string? Reference, string? Notes, string Username, DateTime RecordedUtc, bool Reversed, string? ReverseReason, string? ReversedBy,
+    IReadOnlyList<PaymentEffectView> Effects);
+public sealed record RegularPaymentPage(IReadOnlyList<RegularPaymentView> Items, int Total, decimal TotalAmount);
+public sealed record RegularPaymentReverseInput(string? Reason);

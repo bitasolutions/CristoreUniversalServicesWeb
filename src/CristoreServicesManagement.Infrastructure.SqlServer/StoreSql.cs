@@ -30,6 +30,12 @@ internal static class StoreSql
         return name.Length > 45 ? name[..45] : name;
     }
 
+    /// <summary>The next gap-free document number of a kind (Invoice, Receipt), taken inside the saving transaction.</summary>
+    public static async Task<int> NextNumber(SqlConnection c, DbTransaction tx, string kind, CancellationToken ct) =>
+        await c.QuerySingleAsync<int>(new CommandDefinition(
+            "UPDATE dbo.document_counter WITH (UPDLOCK, HOLDLOCK) SET nextnumber = nextnumber + 1 OUTPUT deleted.nextnumber WHERE kind=@kind",
+            new { kind = Ansi(kind, 12) }, tx, cancellationToken: ct));
+
     public static Task Audit(SqlConnection c, DbTransaction tx, TimeProvider clock, Actor actor, string action, string entity, int id, object details, CancellationToken ct) =>
         c.ExecuteAsync(new CommandDefinition("INSERT app.AuditEvents(ActorId,Action,EntityType,EntityId,Details,RecordedUtc,CorrelationId) VALUES(@Id,@action,@entity,@entityId,@details,@now,@CorrelationId)",
             new { actor.Id, action, entity, entityId = id, details = JsonSerializer.Serialize(details), now = clock.GetUtcNow().UtcDateTime, actor.CorrelationId }, tx, cancellationToken: ct));

@@ -27,11 +27,12 @@ internal static class MoneyLedger
         return fixedAccount ?? throw new ArgumentException(kind == "Cash" ? "The Petty cash account is missing." : "The Mobile money account is missing.");
     }
 
-    /// <summary>amount: positive for money in, negative for money out.</summary>
-    public static Task Record(SqlConnection c, DbTransaction tx, int accountId, DateTime date, decimal amount, string sourceKind, int sourceId,
+    /// <summary>amount: positive for money in, negative for money out. Returns the movement id.</summary>
+    public static Task<int> Record(SqlConnection c, DbTransaction tx, int accountId, DateTime date, decimal amount, string sourceKind, int sourceId,
         string description, string username, DateTime nowUtc, CancellationToken ct) =>
-        c.ExecuteAsync(new CommandDefinition("""
+        c.QuerySingleAsync<int>(new CommandDefinition("""
             INSERT dbo.money_movement(accountid,[date],amount,sourcekind,sourceid,description,username,recordedutc)
+            OUTPUT inserted.id
             VALUES(@accountId,@date,@amount,@sourceKind,@sourceId,@description,@username,@nowUtc)
             """, new
         {

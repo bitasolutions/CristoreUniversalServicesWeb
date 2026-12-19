@@ -182,4 +182,10 @@ public interface IBillingStore
     Task<BillingRunView> Generate(BillingRunInput input, Actor actor, CancellationToken ct);
     Task<BillingRunList> Runs(int skip, int take, CancellationToken ct);
     Task<BillingRunPage?> Run(int id, string? search, int skip, int take, CancellationToken ct);
+    /// <summary>Customers with at least one balance row (any status), max 20.</summary>
+    Task<IReadOnlyList<RegularCustomerView>> Customers(string? search, CancellationToken ct);
+    Task<RegularPaymentPage> Payments(string? search, DateTime? from, DateTime? to, int skip, int take, CancellationToken ct);
+    Task<RegularPaymentView?> Payment(int id, CancellationToken ct);
+    Task<RegularPaymentView> ReceivePayment(RegularPaymentInput input, Actor actor, CancellationToken ct);
+    Task<RegularPaymentView?> ReversePayment(int id, RegularPaymentReverseInput input, Actor actor, CancellationToken ct);
 }

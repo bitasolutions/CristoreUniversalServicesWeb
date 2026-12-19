@@ -176,10 +176,6 @@ public sealed partial class SqlInvoiceStore(ITenantConnectionFactory connections
     }
 
     /// <summary>Takes the next gap-free number: the counter row stays locked until the saving transaction ends.</summary>
-    private static async Task<int> NextNumber(SqlConnection c, DbTransaction tx, string kind, CancellationToken ct) =>
-        await c.QuerySingleAsync<int>(new CommandDefinition(
-            "UPDATE dbo.document_counter WITH (UPDLOCK, HOLDLOCK) SET nextnumber = nextnumber + 1 OUTPUT deleted.nextnumber WHERE kind=@kind",
-            new { kind = Ansi(kind, 12) }, tx, cancellationToken: ct));
 
     private static string Reason(string? value, string missing)
     {
