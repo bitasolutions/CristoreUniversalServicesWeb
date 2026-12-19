@@ -3,17 +3,20 @@ import { ApiError, Role, UserAccount } from '../../api';
 import { AuthService } from '../../core/auth.service';
 import { DialogService } from '../../shared/dialog.service';
 import { IconComponent } from '../../shared/icon.component';
+import { RecordsPagerComponent } from '../../shared/records-pager.component';
 import { AccessService, permissionLabel } from './access.service';
 import { ResetPasswordDialogComponent } from './reset-password-dialog.component';
 import { RoleDialogComponent } from './role-dialog.component';
 import { UserDialogComponent } from './user-dialog.component';
+
+const PAGE = 15;
 
 /**
  * M07 Users and roles (web-only). Users: create with a temporary password, change role, enable/disable, extra permissions,
  * reset password. Roles: default permissions, changed by Admin only. The protected administrator never appears to others.
  */
 @Component({
-  selector: 'app-access', imports: [IconComponent, UserDialogComponent, RoleDialogComponent, ResetPasswordDialogComponent], host: { class: 'workspace-screen' },
+  selector: 'app-access', imports: [IconComponent, RecordsPagerComponent, UserDialogComponent, RoleDialogComponent, ResetPasswordDialogComponent], host: { class: 'workspace-screen' },
   template: `
     <header class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 pb-3">
       <h1 class="flex min-w-0 items-center gap-2 text-lg font-semibold"><app-icon name="users" class="h-6 w-6 text-blue-700" />Users and roles</h1>
@@ -27,7 +30,7 @@ import { UserDialogComponent } from './user-dialog.component';
       <div class="ml-auto flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
         @if (tab() === 'users') {
           <label class="min-w-44 max-w-72 flex-1"><span class="sr-only">Search users</span>
-            <input type="search" placeholder="Username or role" [value]="search()" (input)="search.set($any($event.target).value)" maxlength="50" autocomplete="off" />
+            <input type="search" placeholder="Username or role" [value]="search()" (input)="search.set($any($event.target).value); usersShown.set(PAGE)" maxlength="50" autocomplete="off" />
           </label>
         }
         <button type="button" class="secondary" [disabled]="loading()" (click)="reload()">Refresh</button>
@@ -37,10 +40,14 @@ import { UserDialogComponent } from './user-dialog.component';
     </header>
     <section class="mx-4 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-slate-300 bg-white" role="tabpanel"
       [id]="'access-panel-' + tab()" [attr.aria-labelledby]="'access-tab-' + tab()">
-      <p class="shrink-0 border-b border-slate-200 px-3 py-2 text-xs text-slate-600" aria-live="polite">
-        @if (tab() === 'users') { {{ shownUsers().length }} of {{ users().length }} users }
-        @else { {{ roles().length }} roles. Users get their role's permissions plus any extra permissions given to them; Admin has full access. }
-      </p>
+      @if (tab() === 'users') {
+        <app-records-pager [loaded]="visibleUsers().length" [total]="loading() || error() ? null : shownUsers().length"
+          [hasMore]="visibleUsers().length < shownUsers().length" (more)="usersShown.set(usersShown() + PAGE)" />
+      } @else {
+        <app-records-pager [loaded]="visibleRoles().length" [total]="loading() || error() ? null : roles().length"
+          [hasMore]="visibleRoles().length < roles().length" (more)="rolesShown.set(rolesShown() + PAGE)" />
+        <p class="shrink-0 border-b border-slate-200 px-3 py-2 text-xs text-slate-600">Users get their role's permissions plus any extra permissions given to them; Admin has full access.</p>
+      }
       <div class="min-h-0 flex-1 overflow-auto overscroll-contain" tabindex="0" [attr.aria-label]="tab() === 'users' ? 'Users table' : 'Roles table'">
         @if (error()) {
           <div class="flex flex-col items-center gap-3 p-8 text-center" role="alert">
@@ -60,7 +67,7 @@ import { UserDialogComponent } from './user-dialog.component';
                 </tr>
               </thead>
               <tbody>
-                @for (u of shownUsers(); track u.id) {
+                @for (u of visibleUsers(); track u.id) {
                   <tr class="border-t border-slate-100 align-top hover:bg-blue-50/60" [class.text-slate-400]="!u.enabled" (dblclick)="u.editable && openUser(u)">
                     <td class="whitespace-nowrap px-3 py-2 font-semibold">{{ u.username }}@if (u.self) { <span class="ml-1 text-xs font-normal text-slate-500">(you)</span> }</td>
                     <td class="whitespace-nowrap px-3 py-2">{{ u.roleName }}</td>
@@ -96,7 +103,7 @@ import { UserDialogComponent } from './user-dialog.component';
               </tr>
             </thead>
             <tbody>
-              @for (r of roles(); track r.id) {
+              @for (r of visibleRoles(); track r.id) {
                 <tr class="border-t border-slate-100 align-top hover:bg-blue-50/60" (dblclick)="openRole(r)">
                   <td class="whitespace-nowrap px-3 py-2 font-semibold">{{ r.name }}@if (r.isBuiltIn) { <span class="ml-1 text-xs font-normal text-slate-500">(built-in)</span> }</td>
                   <td class="px-3 py-2 text-right tabular-nums">{{ r.users }}</td>
@@ -141,6 +148,12 @@ export class AccessComponent implements OnInit {
     const term = this.search().trim().toLowerCase();
     return term ? this.users().filter(u => u.username.toLowerCase().includes(term) || u.roleName.toLowerCase().includes(term)) : this.users();
   });
+  readonly PAGE = PAGE;
+  /** Rows shown so far in each list; More adds another page, a new search starts again at one page. */
+  readonly usersShown = signal(PAGE);
+  readonly rolesShown = signal(PAGE);
+  readonly visibleUsers = computed(() => this.shownUsers().slice(0, this.usersShown()));
+  readonly visibleRoles = computed(() => this.roles().slice(0, this.rolesShown()));
   readonly userDialog = signal(false);
   readonly resetDialog = signal(false);
   readonly roleDialog = signal(false);
