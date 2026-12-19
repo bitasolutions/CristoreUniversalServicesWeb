@@ -61,4 +61,31 @@ public class RulesTests
         Assert.Throws<ArgumentException>(() => InvoiceRules.Line(1, -1));
         Assert.Equal(249.98m, InvoiceRules.Line(2.5m, 99.99m));
     }
+
+    [Fact]
+    public void BillingRulesMatchTheDesktop()
+    {
+        Assert.Equal("Jan/2027", BillingRules.BillLabel(2027, 1));
+        Assert.Equal("Dec/2027", BillingRules.BillLabel(2027, 12));
+        Assert.Equal("august/2026", BillingRules.PaidMonth(new DateTime(2026, 8, 29)));
+        Assert.Equal("september", BillingRules.MonthColumn(9));
+        Assert.Throws<ArgumentOutOfRangeException>(() => BillingRules.MonthColumn(13));
+        Assert.Equal(1200m, BillingRules.NewBf(1, 500, 200, 5000));
+        Assert.Equal(-1000m, BillingRules.NewBf(1, 500, 0, 7000));
+        Assert.Equal(4500m, BillingRules.NewBf(4, 500, 0, 0));
+        Assert.Equal(4, BillingRules.StartingMonth(2027, new DateTime(2027, 4, 10)));
+        Assert.Equal(1, BillingRules.StartingMonth(2027, new DateTime(2025, 4, 10)));
+        Assert.Equal(["New customer"], BillingRules.Flags(false, 0, 0, false));
+        Assert.Equal(["Credit carried"], BillingRules.Flags(true, -50, 700, false));
+        Assert.Equal(["Paid nothing"], BillingRules.Flags(true, 6000, 0, false));
+        Assert.Equal(["Missing bills"], BillingRules.Flags(true, 10, 10, true));
+        Assert.Equal(2027, BillingRules.DefaultYear(new DateTime(2026, 12, 19)));
+        Assert.Equal(2026, BillingRules.DefaultYear(new DateTime(2026, 11, 30)));
+        Assert.Equal(500m, BillingRules.Amount(500));
+        Assert.Throws<ArgumentException>(() => BillingRules.Amount(500.5m));
+        Assert.Throws<ArgumentException>(() => BillingRules.Amount(0));
+        Assert.Equal("Mpesa", BillingRules.DesktopPaidMode("M-Pesa"));
+        Assert.Equal("CASH", BillingRules.DesktopPaidMode("Cash"));
+        Assert.Equal("Bank", BillingRules.DesktopPaidMode("Bank transfer"));
+    }
 }
