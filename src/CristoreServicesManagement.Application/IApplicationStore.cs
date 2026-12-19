@@ -4,7 +4,7 @@ namespace CristoreServicesManagement.Application;
 
 public static class Permissions
 {
-    public static readonly string[] All = ["estates.read", "estates.write", "customers.read", "customers.write", "opening-balances.read", "opening-balances.write", "settings.read", "settings.write", "messages.read", "messages.write", "messages.send", "mpesa.read", "mpesa.delete", "users.manage", "expenses.read", "expenses.write", "expenses.pay", "services.read", "services.write", "invoices.read", "invoices.write", "payments.receive", "accounts.read", "accounts.write"];
+    public static readonly string[] All = ["estates.read", "estates.write", "customers.read", "customers.write", "opening-balances.read", "opening-balances.write", "settings.read", "settings.write", "messages.read", "messages.write", "messages.send", "mpesa.read", "mpesa.delete", "users.manage", "expenses.read", "expenses.write", "expenses.pay", "services.read", "services.write", "invoices.read", "invoices.write", "payments.receive", "accounts.read", "accounts.write", "billing.read", "billing.generate", "billing.payments", "billing.reverse"];
 }
 
 public sealed class ConcurrencyConflictException(string message) : Exception(message);

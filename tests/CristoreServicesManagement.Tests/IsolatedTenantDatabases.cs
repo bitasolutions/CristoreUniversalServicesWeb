@@ -92,11 +92,21 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime, IAsyncDisposable
             await using (var tenant = new SqlConnection(connection)) await tenant.ExecuteAsync(DesktopExpenseTables);
             await Script(connection, "database/universal/012_expenses_payables.sql");
             await Script(connection, "database/universal/013_invoices_receipts_accounts.sql");
+            await using (var tenant = new SqlConnection(connection)) await tenant.ExecuteAsync(DesktopPaymentTables);
+            await Script(connection, "database/universal/014_regular_billing.sql");
             // The built-in User role now carries defaults (M07); "no permission" tests use this synthetic role instead.
             await using (var tenant = new SqlConnection(connection))
                 await tenant.ExecuteAsync("INSERT app.Roles(Code,Name) VALUES(@NoPermissionRole,N'Test no permissions')", new { NoPermissionRole });
         }
     }
+
+    // Synthetic copy of the desktop dbo.paidtoday as in evidence/legacy/schema.sql and KijaniWaste (inspected read-only). No production rows are copied.
+    public const string DesktopPaymentTables = """
+        CREATE TABLE dbo.paidtoday (
+         idpaidtoday int IDENTITY(1,1) NOT NULL CONSTRAINT primary24 PRIMARY KEY, [date] date NOT NULL, amount decimal(15,2) NOT NULL,
+         payment_id varchar(45) NOT NULL, username varchar(45) NOT NULL, entrydate date NULL, paidmode varchar(55) NULL, customer varchar(50) NULL,
+         paidmonth varchar(50) NULL, transactionno varchar(100) NULL);
+        """;
 
     // Synthetic copies of the desktop expense and service tables as in evidence/legacy/schema.sql (types, nullability, keys), with the
     // 11 expense types both local tenants hold, so the M11 seed takes its "existing database" path. No production rows are copied.

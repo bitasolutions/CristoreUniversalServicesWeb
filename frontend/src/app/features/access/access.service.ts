@@ -13,6 +13,7 @@ export const PERMISSION_GROUPS = [
   { module: 'Services', items: [{ code: 'services.read', label: 'View services' }, { code: 'services.write', label: 'Add and edit services' }] },
   { module: 'Invoices', items: [{ code: 'invoices.read', label: 'View invoices, payments and receivables' }, { code: 'invoices.write', label: 'Create and cancel invoices' }, { code: 'payments.receive', label: 'Receive and reverse payments' }] },
   { module: 'Money accounts', items: [{ code: 'accounts.read', label: 'View money accounts' }, { code: 'accounts.write', label: 'Add and edit money accounts' }] },
+  { module: 'Billing', items: [{ code: 'billing.read', label: 'View billing, runs and payments' }, { code: 'billing.generate', label: 'Generate a billing year' }, { code: 'billing.payments', label: 'Receive regular-customer payments' }, { code: 'billing.reverse', label: 'Reverse regular-customer payments' }] },
   { module: 'Users', items: [{ code: 'users.manage', label: 'Manage users' }] }
 ] as const;
 
