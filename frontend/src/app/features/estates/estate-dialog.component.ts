@@ -32,11 +32,11 @@ const wholeNumber = (control: AbstractControl): ValidationErrors | null =>
         @if (invalid('code')) { <p class="field-error">Estate code is required (up to 5 characters).</p> }
         <div class="grid grid-cols-2 gap-3">
           <label>Charges
-            <input class="mt-1 text-right" type="number" inputmode="decimal" step="0.01" min="0.01" formControlName="charges"
+            <input class="mt-1" type="number" inputmode="decimal" step="0.01" min="0.01" formControlName="charges"
               [readOnly]="!canWrite() || busy()" [attr.aria-invalid]="invalid('charges')" />
           </label>
           <label>Start no.
-            <input class="mt-1 text-right" type="number" inputmode="numeric" step="1" min="1" formControlName="startNo"
+            <input class="mt-1" type="number" inputmode="numeric" step="1" min="1" formControlName="startNo"
               [readOnly]="!canWrite() || busy()" [attr.aria-invalid]="invalid('startNo')" aria-describedby="estate-start-help" />
           </label>
         </div>

@@ -3,25 +3,23 @@ import { ActivatedRoute } from '@angular/router';
 import { IconComponent, IconName } from '../../shared/icon.component';
 import { ExpensesTabComponent } from './expenses-tab.component';
 import { PayablesTabComponent } from './payables-tab.component';
-import { ReceivablesTabComponent } from './receivables-tab.component';
 import { SetupTabComponent } from './setup-tab.component';
 
-export type AccountsView = 'expenses' | 'types' | 'services' | 'suppliers' | 'payables' | 'receivables';
+export type AccountsView = 'expenses' | 'types' | 'services' | 'suppliers' | 'payables';
 const HEADINGS: Record<AccountsView, { title: string; icon: IconName }> = {
   expenses: { title: 'Expenses', icon: 'charges' },
   types: { title: 'Expense types', icon: 'charges' },
   services: { title: 'Services', icon: 'charges' },
   suppliers: { title: 'Suppliers', icon: 'supplier' },
-  payables: { title: 'Payables', icon: 'supplier' },
-  receivables: { title: 'Receivables', icon: 'customers' }
+  payables: { title: 'Payables', icon: 'supplier' }
 };
 
 /**
  * M11 screens, one per top-menu item (owner, 19 Dec 2026): Accounts menu (Expenses, Expense types, Services),
- * Suppliers menu (Suppliers, Payables) and Customers menu (Receivables). The route's data.view picks the screen.
+ * Suppliers menu (Suppliers, Payables). Receivables moved to the Customers menu in M12 (invoice balances only). The route's data.view picks the screen.
  */
 @Component({
-  selector: 'app-accounts', imports: [IconComponent, ExpensesTabComponent, PayablesTabComponent, ReceivablesTabComponent, SetupTabComponent],
+  selector: 'app-accounts', imports: [IconComponent, ExpensesTabComponent, PayablesTabComponent, SetupTabComponent],
   host: { class: 'workspace-screen' },
   template: `
     <header class="flex shrink-0 items-center gap-2 px-4 pt-4 pb-3">
@@ -33,7 +31,6 @@ const HEADINGS: Record<AccountsView, { title: string; icon: IconName }> = {
       @case ('services') { <app-setup-tab kind="service" /> }
       @case ('suppliers') { <app-setup-tab kind="supplier" /> }
       @case ('payables') { <app-payables-tab /> }
-      @case ('receivables') { <app-receivables-tab /> }
     }
   `
 })

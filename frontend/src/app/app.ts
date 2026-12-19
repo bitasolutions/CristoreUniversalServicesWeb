@@ -15,14 +15,17 @@ const NAVIGATION: NavEntry[] = [
   { label: 'Estates', icon: 'estates', items: [{ label: 'Estates', route: '/estates', grant: 'estates.read' }] },
   { label: 'Customers', icon: 'customers', items: [
     { label: 'Customers', route: '/customers', grant: 'customers.read' },
-    { label: 'Receivables', route: '/customers/receivables', grant: 'customers.read' }] },
+    { label: 'Invoices', route: '/customers/invoices', grant: 'invoices.read' },
+    { label: 'Payments received', route: '/customers/payments', grant: 'invoices.read' },
+    { label: 'Receivables', route: '/customers/receivables', grant: 'invoices.read' }] },
   { label: 'Opening balances', icon: 'balance', items: [{ label: 'Opening balances', route: '/opening-balances', grant: 'opening-balances.read' }] },
   { label: 'Messages', icon: 'messages', items: [{ label: 'Messages', route: '/message-templates', grant: 'messages.read' }] },
   { label: 'M-Pesa', icon: 'mpesa', items: [{ label: 'M-Pesa', route: '/mpesa', grant: 'mpesa.read' }] },
   { label: 'Accounts', icon: 'charges', items: [
     { label: 'Expenses', route: '/accounts/expenses', grant: 'expenses.read' },
     { label: 'Expense types', route: '/accounts/expense-types', grant: 'expenses.read' },
-    { label: 'Services', route: '/accounts/services', grant: 'services.read' }] },
+    { label: 'Services', route: '/accounts/services', grant: 'services.read' },
+    { label: 'Money accounts', route: '/accounts/money', grant: 'accounts.read' }] },
   { label: 'Suppliers', icon: 'supplier', items: [
     { label: 'Suppliers', route: '/suppliers', grant: 'expenses.read' },
     { label: 'Payables', route: '/suppliers/payables', grant: 'expenses.read' }] },

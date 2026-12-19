@@ -22,7 +22,7 @@ const MAX: Record<SetupKind, number> = { type: 105, service: 255, supplier: 105 
         </label>
         @if (kind() === 'service') {
           <label>Charges<span class="text-red-600" aria-hidden="true"> *</span>
-            <input class="mt-1 text-right" type="number" inputmode="decimal" step="0.01" min="0" formControlName="charges"
+            <input class="mt-1" type="number" inputmode="decimal" step="0.01" min="0" formControlName="charges"
               [readOnly]="!canWrite() || busy()" [attr.aria-invalid]="invalid('charges')" />
           </label>
         }

@@ -4,11 +4,13 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { ApiError } from '../../api';
 import { DialogComponent } from '../../shared/dialog.component';
 import { DialogService } from '../../shared/dialog.service';
-import { AccountsService, dateOnly, Expense, isoDate, PAYMENT_MODES } from './accounts.service';
+import { paymentFields } from '../money/money.service';
+import { PaymentModeFieldsComponent } from '../money/payment-mode-fields.component';
+import { AccountsService, dateOnly, Expense, isoDate } from './accounts.service';
 
 /** M11 Pay expense: pays a bill in full (default) or in part, never more than its balance. */
 @Component({
-  selector: 'app-pay-dialog', imports: [ReactiveFormsModule, DialogComponent, DecimalPipe, DatePipe],
+  selector: 'app-pay-dialog', imports: [ReactiveFormsModule, DialogComponent, DecimalPipe, DatePipe, PaymentModeFieldsComponent],
   template: `
     <app-dialog [open]="open()" [busy]="busy()" (dismissed)="cancel()" title="Pay expense"
       [description]="bill() ? (bill()!.supplierName || 'No supplier') + ' · ' + (bill()!.typeName || '-') + ' · ' + (bill()!.date | date: 'dd MMM yyyy') : ''">
@@ -21,21 +23,14 @@ import { AccountsService, dateOnly, Expense, isoDate, PAYMENT_MODES } from './ac
       }
       <form id="pay-form" [formGroup]="form" (ngSubmit)="save()" class="grid gap-3 sm:grid-cols-2" novalidate>
         <label>Amount paid<span class="text-red-600" aria-hidden="true"> *</span>
-          <input class="mt-1 text-right" type="number" inputmode="decimal" step="0.01" min="0.01" [max]="bill()?.balance ?? null" formControlName="amount"
+          <input class="mt-1" type="number" inputmode="decimal" step="0.01" min="0.01" [max]="bill()?.balance ?? null" formControlName="amount"
             [attr.aria-invalid]="invalid('amount')" data-dialog-initial-focus />
         </label>
         <label>Date paid<span class="text-red-600" aria-hidden="true"> *</span>
           <input class="mt-1" type="date" formControlName="date" [min]="minDate()" [max]="today" [attr.aria-invalid]="invalid('date')" />
         </label>
-        <label>How it was paid<span class="text-red-600" aria-hidden="true"> *</span>
-          <select class="mt-1" formControlName="paymentMode">
-            @for (m of modes; track m) { <option [value]="m">{{ m }}</option> }
-          </select>
-        </label>
-        <label>Reference<span class="font-normal text-slate-500"> (optional)</span>
-          <input class="mt-1 uppercase" formControlName="reference" maxlength="50" autocomplete="off" placeholder="e.g. M-Pesa code" />
-        </label>
-        @if (submitted() && form.invalid) { <p class="field-error sm:col-span-2" role="alert">Enter an amount up to the balance and the date paid.</p> }
+        <app-payment-mode-fields [form]="form.controls.payment" [amount]="amount()" direction="out" [showErrors]="submitted()" [active]="open()" />
+        @if (submitted() && form.invalid) { <p class="field-error sm:col-span-2" role="alert">{{ problem() }}</p> }
         @if (error()) { <p role="alert" class="error-notice sm:col-span-2">{{ error() }}</p> }
       </form>
       <div dialog-actions>
@@ -51,7 +46,7 @@ export class PayDialogComponent {
   readonly expense = input<Expense | null>(null);
   readonly saved = output<Expense>();
   readonly closed = output<void>();
-  readonly modes = PAYMENT_MODES;
+  readonly amount = signal<number | null>(null);
   readonly today = isoDate();
   readonly bill = signal<Expense | null>(null);
   readonly minDate = signal('');
@@ -61,20 +56,29 @@ export class PayDialogComponent {
   readonly form = new FormGroup({
     amount: new FormControl<number | null>(null, [Validators.required, Validators.min(0.01)]),
     date: new FormControl(isoDate(), { nonNullable: true, validators: [Validators.required] }),
-    paymentMode: new FormControl('Cash', { nonNullable: true, validators: [Validators.required] }),
-    reference: new FormControl('', { nonNullable: true })
+    payment: paymentFields()
   });
 
   constructor() {
     effect(() => { if (this.open()) { const e = this.expense(); untracked(() => this.load(e)); } });
+    this.form.controls.amount.valueChanges.subscribe(v => this.amount.set(v));
   }
 
-  invalid(name: keyof typeof this.form.controls): boolean { const c = this.form.controls[name]; return c.invalid && (c.touched || this.submitted()); }
+  problem(): string {
+    const c = this.form.controls;
+    if (c.amount.invalid || c.date.invalid) return 'Enter an amount up to the balance and the date paid.';
+    if (c.payment.controls.accountId.invalid) return 'Choose the bank account it was paid from.';
+    if (c.payment.controls.reference.invalid) return c.payment.controls.paymentMode.value === 'M-Pesa' ? 'Enter the M-Pesa code.' : 'Enter the bank reference.';
+    return 'Correct the highlighted entries.';
+  }
+
+  invalid(name: 'amount' | 'date'): boolean { const c = this.form.controls[name]; return c.invalid && (c.touched || this.submitted()); }
 
   private load(e: Expense | null): void {
     this.bill.set(e); this.minDate.set(dateOnly(e?.date ?? null));
     this.form.controls.amount.setValidators([Validators.required, Validators.min(0.01), Validators.max(e?.balance ?? 0)]);
-    this.form.reset({ amount: e?.balance ?? null, date: isoDate(), paymentMode: 'Cash', reference: '' });
+    this.form.reset({ amount: e?.balance ?? null, date: isoDate(), payment: { paymentMode: 'Cash', accountId: null, reference: '' } });
+    this.amount.set(this.form.controls.amount.value);
     this.submitted.set(false); this.error.set('');
   }
 
@@ -86,7 +90,8 @@ export class PayDialogComponent {
     if (Math.round(v.amount! * 100) / 100 !== v.amount) { this.error.set('Amount: at most two decimal places.'); return; }
     this.busy.set(true);
     try {
-      this.saved.emit(await this.accounts.pay(b.id, b.version, v.amount!, v.date, v.paymentMode, v.reference.trim().toUpperCase() || null));
+      this.saved.emit(await this.accounts.pay(b.id, b.version, v.amount!, v.date, v.payment.paymentMode, v.payment.reference.trim().toUpperCase() || null,
+        v.payment.paymentMode === 'Bank transfer' ? v.payment.accountId : null));
       this.closed.emit();
     } catch (error) {
       const failure = error instanceof ApiError ? error : null;

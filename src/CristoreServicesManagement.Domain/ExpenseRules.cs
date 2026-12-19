@@ -9,7 +9,6 @@ public static class ExpenseRules
 {
     public const int TypeNameMax = 105, ServiceNameMax = 255, SupplierNameMax = 105, PhoneMax = 20, NotesMax = 255, MemoMax = 255, ReferenceMax = 50;
     public const decimal AmountMax = 9_999_999_999_999.99m;
-    public static readonly string[] PaymentModes = ["Cash", "M-Pesa", "Bank", "Cheque"];
 
     /// <summary>Required, trimmed, single spaces, upper-cased (the desktop lists are in capitals), printable ASCII.</summary>
     public static string Name(string? value, int max, string label)
@@ -60,12 +59,6 @@ public static class ExpenseRules
         if (d > today.Date) throw new ArgumentException($"{label} cannot be in the future.");
         if (d.Year < 2000) throw new ArgumentException($"{label} must be in 2000 or later.");
         return d;
-    }
-
-    public static string Mode(string? value)
-    {
-        var m = PaymentModes.FirstOrDefault(p => string.Equals(p, (value ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
-        return m ?? throw new ArgumentException("Choose how it was paid: " + string.Join(", ", PaymentModes) + ".");
     }
 
     public static string Status(bool payLater, decimal paid, decimal balance, DateTime? due, DateTime today) =>

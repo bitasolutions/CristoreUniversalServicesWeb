@@ -5,6 +5,7 @@ import { AuthService } from '../../core/auth.service';
 import { DialogService } from '../../shared/dialog.service';
 import { IconComponent } from '../../shared/icon.component';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
+import { monthAgo } from '../accounts/accounts.service';
 import { MpesaDeleteDialogComponent } from './mpesa-delete-dialog.component';
 import { MpesaService, PaymentFilter } from './mpesa.service';
 
@@ -12,7 +13,7 @@ const PAGE = 15;
 export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /**
- * Port of desktop ProcessedMpesa: entry-date range (today by default), customer search (also trx number and tel), "Unmatched only",
+ * Port of desktop ProcessedMpesa: entry-date range (one month ago to today by default; no future dates), customer search (also trx number and tel), "Unmatched only",
  * Excel export, delete. Server-side paging with the filter's total amount. Delete: unmatched payments only, with a reason (owner).
  */
 @Component({
@@ -20,8 +21,8 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMo
   host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
     <div class="flex shrink-0 flex-wrap items-end gap-2 px-4 pb-3">
-      <label class="w-36 text-xs text-slate-600">From<input class="mt-1" type="date" [value]="from()" [max]="to() || null" (change)="setFrom($any($event.target).value)" /></label>
-      <label class="w-36 text-xs text-slate-600">To<input class="mt-1" type="date" [value]="to()" [min]="from() || null" (change)="setTo($any($event.target).value)" /></label>
+      <label class="w-36 text-xs text-slate-600">From<input class="mt-1" type="date" [value]="from()" [max]="to() || today" (change)="setFrom($any($event.target).value)" /></label>
+      <label class="w-36 text-xs text-slate-600">To<input class="mt-1" type="date" [value]="to()" [min]="from() || null" [max]="today" (change)="setTo($any($event.target).value)" /></label>
       <label class="min-w-44 max-w-72 flex-1"><span class="sr-only">Search payments</span>
         <input type="search" placeholder="Customer, trx number or tel" [value]="search()" (input)="onSearch($any($event.target).value)" maxlength="100" autocomplete="off" />
       </label>
@@ -91,7 +92,8 @@ export class MpesaPaymentsComponent implements OnInit, OnDestroy {
   private readonly mpesa = inject(MpesaService);
   private readonly dialogs = inject(DialogService);
   readonly canDelete = computed(() => this.auth.can('mpesa.delete'));
-  readonly from = signal(localDay());
+  readonly from = signal(monthAgo());
+  readonly today = localDay();
   readonly to = signal(localDay());
   readonly search = signal('');
   readonly unmatched = signal(false);

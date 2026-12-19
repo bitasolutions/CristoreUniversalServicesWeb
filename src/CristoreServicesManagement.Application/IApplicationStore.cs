@@ -4,7 +4,7 @@ namespace CristoreServicesManagement.Application;
 
 public static class Permissions
 {
-    public static readonly string[] All = ["estates.read", "estates.write", "customers.read", "customers.write", "opening-balances.read", "opening-balances.write", "settings.read", "settings.write", "messages.read", "messages.write", "messages.send", "mpesa.read", "mpesa.delete", "users.manage", "expenses.read", "expenses.write", "expenses.pay", "services.read", "services.write"];
+    public static readonly string[] All = ["estates.read", "estates.write", "customers.read", "customers.write", "opening-balances.read", "opening-balances.write", "settings.read", "settings.write", "messages.read", "messages.write", "messages.send", "mpesa.read", "mpesa.delete", "users.manage", "expenses.read", "expenses.write", "expenses.pay", "services.read", "services.write", "invoices.read", "invoices.write", "payments.receive", "accounts.read", "accounts.write"];
 }
 
 public sealed class ConcurrencyConflictException(string message) : Exception(message);
@@ -124,7 +124,36 @@ public interface IDesktopSecretProtector
     string Unprotect(string cipherText);
 }
 
-/// <summary>M11 expenses and payables, expense types, suppliers, services and receivables. No deletes, like the desktop.</summary>
+/// <summary>M12 money accounts. Cash and M-Pesa use the seeded Petty cash and Mobile money accounts; users add bank accounts. No deletes.</summary>
+public interface IMoneyStore
+{
+    Task<IReadOnlyList<MoneyAccountView>> Accounts(CancellationToken ct);
+    Task<MoneyAccountView?> Account(int id, CancellationToken ct);
+    Task<MoneyAccountView> CreateBankAccount(MoneyAccountInput input, Actor actor, CancellationToken ct);
+    Task<MoneyAccountView?> UpdateAccount(int id, MoneyAccountUpdate update, Actor actor, CancellationToken ct);
+    Task<MoneyMovementPage?> Movements(int id, int skip, int take, CancellationToken ct);
+}
+
+/// <summary>M12 invoices for credit customers, payments received against them and invoice receivables. No deletes: invoices are cancelled, payments reversed.</summary>
+public interface IInvoiceStore
+{
+    Task<IReadOnlyList<CreditCustomerView>> CreditCustomers(string? search, CancellationToken ct);
+    /// <summary>status: all, unpaid (unpaid, part paid or overdue), paid, overdue, cancelled. Dates are inclusive.</summary>
+    Task<InvoicePage> Invoices(string? search, string? status, int? customerId, DateTime? from, DateTime? to, int skip, int take, CancellationToken ct);
+    Task<InvoiceView?> Invoice(int id, CancellationToken ct);
+    Task<InvoiceView> CreateInvoice(InvoiceInput input, Actor actor, CancellationToken ct);
+    Task<InvoiceView?> CancelInvoice(int id, InvoiceCancelInput input, Actor actor, CancellationToken ct);
+    Task<InvoicePrintView?> InvoicePrint(int id, CancellationToken ct);
+    Task<ReceiptPage> Receipts(string? search, int? customerId, DateTime? from, DateTime? to, int skip, int take, CancellationToken ct);
+    Task<ReceiptView?> Receipt(int id, CancellationToken ct);
+    Task<ReceiptView> ReceivePayment(ReceiptInput input, Actor actor, CancellationToken ct);
+    Task<ReceiptView?> ReverseReceipt(int id, ReceiptReverseInput input, Actor actor, CancellationToken ct);
+    Task<ReceiptPrintView?> ReceiptPrint(int id, CancellationToken ct);
+    /// <summary>Open invoice balances grouped by customer, largest balance first.</summary>
+    Task<ReceivablePage> Receivables(string? search, int skip, int take, CancellationToken ct);
+}
+
+/// <summary>M11 expenses and payables, expense types, suppliers and services (receivables moved to IInvoiceStore in M12). No deletes, like the desktop.</summary>
 public interface IExpenseStore
 {
     Task<IReadOnlyList<NamedItemView>> ExpenseTypes(CancellationToken ct);
@@ -143,5 +172,4 @@ public interface IExpenseStore
     Task<ExpenseView?> UpdateExpense(int id, ExpenseUpdate update, Actor actor, CancellationToken ct);
     Task<ExpenseView?> PayExpense(int id, ExpensePaymentInput input, Actor actor, CancellationToken ct);
     Task<PayablesView> Payables(CancellationToken ct);
-    Task<ReceivablePage> Receivables(string? search, int? estateId, int skip, int take, CancellationToken ct);
 }

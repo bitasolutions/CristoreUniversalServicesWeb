@@ -6,7 +6,7 @@ let nextDialogId = 0;
 @Component({
   selector: 'app-dialog',
   template: `
-    <dialog #dialog class="app-dialog" [class.app-dialog-wide]="wide()" closedby="closerequest" [attr.aria-labelledby]="titleId" [attr.aria-describedby]="description() ? descriptionId : bodyId"
+    <dialog #dialog class="app-dialog" [class.app-dialog-wide]="wide()" [class.app-dialog-xl]="extraWide()" closedby="closerequest" [attr.aria-labelledby]="titleId" [attr.aria-describedby]="description() ? descriptionId : bodyId"
       [attr.role]="kind()" aria-modal="true" (cancel)="cancel($event)">
       <div class="dialog-layout">
         <header class="dialog-header">
@@ -33,6 +33,8 @@ export class DialogComponent implements OnDestroy {
   readonly busy = input(false);
   /** Wider layout for multi-column business forms; height and internal scrolling are unchanged. */
   readonly wide = input(false);
+  /** Document-entry layout (invoices): nearly the full screen width. */
+  readonly extraWide = input(false);
   readonly kind = input<'dialog' | 'alertdialog'>('dialog');
   /** Shows the top-right X. Off only where closing is not allowed (e.g. a required password change). */
   readonly closable = input(true);

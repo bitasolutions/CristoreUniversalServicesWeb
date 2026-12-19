@@ -1,34 +1,36 @@
 import { inject, Injectable } from '@angular/core';
 import { Api } from '../../api';
 
-/** M11 accounts: expenses with simple payables, receivables, suppliers, expense types and services. The server validates and audits. */
+/** M11 accounts: expenses with simple payables, suppliers, expense types and services. The server validates and audits. */
 export interface NamedItem { id: number; name: string; version: string }
 export interface Service { id: number; name: string; charges: number; version: string }
 export interface Supplier { id: number; name: string; phone: string | null; notes: string | null; active: boolean; owed: number; version: string }
 export interface SupplierInput { name: string; phone: string | null; notes: string | null; active: boolean }
-export interface ExpensePayment { id: number; amount: number; date: string; paymentMode: string; reference: string | null; username: string }
+export interface ExpensePayment { id: number; amount: number; date: string; paymentMode: string; reference: string | null; username: string; accountName: string | null }
 export type ExpenseStatus = 'Paid' | 'Unpaid' | 'Part paid' | 'Overdue';
 export interface Expense {
   id: number; typeId: number | null; typeName: string | null; amount: number; date: string; memo: string | null;
-  supplierId: number | null; supplierName: string | null; payLater: boolean; dueDate: string | null; paymentMode: string | null; reference: string | null;
+  supplierId: number | null; supplierName: string | null; payLater: boolean; dueDate: string | null; paymentMode: string | null; reference: string | null; accountName: string | null;
   paid: number; balance: number; status: ExpenseStatus; username: string; payments: ExpensePayment[]; version: string;
 }
 export interface ExpenseInput {
   typeId: number; amount: number; date: string; memo: string | null; supplierId: number | null; payLater: boolean; dueDate: string | null;
-  paymentMode: string | null; reference: string | null;
+  paymentMode: string | null; reference: string | null; accountId: number | null;
 }
 export interface ExpensePage { items: Expense[]; total: number; totalAmount: number; totalBalance: number }
 export interface ExpenseFilter { from: string; to: string; typeId: number | null; supplierId: number | null; status: 'all' | 'paid' | 'unpaid'; search: string }
 export interface PayableSupplier { supplierId: number | null; supplierName: string; bills: number; balance: number; overdue: number }
 export interface Payables { suppliers: PayableSupplier[]; bills: Expense[]; total: number; overdue: number }
-export interface Receivable { id: number; account: string; name: string; contact: string | null; estateId: number | null; estateName: string | null; houseNo: string; balance: number }
-export interface ReceivablePage { items: Receivable[]; total: number; totalBalance: number }
 
-export const PAYMENT_MODES = ['Cash', 'M-Pesa', 'Bank', 'Cheque'] as const;
 
 /** Local calendar date as yyyy-MM-dd (the server compares dates, not times). */
 export function isoDate(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+/** Default date-range filter start: the same day one month ago (the range ends today; future dates are disabled). */
+export function monthAgo(d = new Date()): string {
+  const lastDay = new Date(d.getFullYear(), d.getMonth(), 0).getDate();
+  return isoDate(new Date(d.getFullYear(), d.getMonth() - 1, Math.min(d.getDate(), lastDay)));
 }
 export function dateOnly(value: string | null): string { return value ? value.slice(0, 10) : ''; }
 
@@ -60,14 +62,9 @@ export class AccountsService {
   expense(id: number): Promise<Expense> { return this.api.request<Expense>(`/expenses/${id}`); }
   createExpense(input: ExpenseInput): Promise<Expense> { return this.api.request<Expense>('/expenses', input); }
   updateExpense(id: number, version: string, changes: ExpenseInput): Promise<Expense> { return this.api.request<Expense>(`/expenses/${id}`, { version, changes }, 'PUT'); }
-  pay(id: number, version: string, amount: number, date: string, paymentMode: string, reference: string | null): Promise<Expense> {
-    return this.api.request<Expense>(`/expenses/${id}/payments`, { version, amount, date, paymentMode, reference });
+  pay(id: number, version: string, amount: number, date: string, paymentMode: string, reference: string | null, accountId: number | null): Promise<Expense> {
+    return this.api.request<Expense>(`/expenses/${id}/payments`, { version, amount, date, paymentMode, reference, accountId });
   }
   payables(): Promise<Payables> { return this.api.request<Payables>('/payables'); }
-  receivables(search: string, estateId: number | null, skip: number, take: number): Promise<ReceivablePage> {
-    const q = new URLSearchParams({ skip: String(skip), take: String(take) });
-    if (search.trim()) q.set('search', search.trim());
-    if (estateId !== null) q.set('estateId', String(estateId));
-    return this.api.request<ReceivablePage>(`/receivables?${q}`);
-  }
+
 }

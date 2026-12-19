@@ -18,8 +18,8 @@ import { SettingsService } from './settings.service';
             [placeholder]="!current()?.apiKeyEditable && current() ? 'Can only be changed after the server key cipher is configured' : current()?.apiKeySet ? 'Saved — leave empty to keep, or type a new key to replace' : 'Not set'" />
         </label>
         <label>Partner id<input class="mt-1" formControlName="partnerId" maxlength="100" autocomplete="off" /></label>
-        <label>Mode<input class="mt-1 text-right" type="number" min="0" step="1" formControlName="mode" [attr.aria-invalid]="invalid('mode')" /></label>
-        <label>Pin<input class="mt-1 text-right" type="number" min="0" step="1" formControlName="pin" [attr.aria-invalid]="invalid('pin')" /></label>
+        <label>Mode<input class="mt-1" type="number" min="0" step="1" formControlName="mode" [attr.aria-invalid]="invalid('mode')" /></label>
+        <label>Pin<input class="mt-1" type="number" min="0" step="1" formControlName="pin" [attr.aria-invalid]="invalid('pin')" /></label>
         <label>WhatsApp test number<input class="mt-1" formControlName="whatsApp" maxlength="13" inputmode="tel" placeholder="2547…" [attr.aria-invalid]="invalid('whatsApp')" /></label>
         @if (submitted() && form.invalid) {
           <p class="field-error sm:col-span-3" role="alert">Numbers cannot be negative; the WhatsApp number must be digits in 254… format (no leading 0).</p>

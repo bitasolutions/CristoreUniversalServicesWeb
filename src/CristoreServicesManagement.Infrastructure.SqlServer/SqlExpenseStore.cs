@@ -190,8 +190,9 @@ public sealed class SqlExpenseStore(ITenantConnectionFactory connections, TimePr
         SELECT e.idmonthly_expense AS Id, e.expenseid AS TypeId, t.expenses_category AS TypeName, e.amount AS Amount, e.[date] AS [Date],
           e.expensememo AS Memo, e.supplierid AS SupplierId, s.name AS SupplierName, CAST(ISNULL(e.onaccount,0) AS bit) AS PayLater,
           e.duedate AS DueDate, e.paymentmode AS PaymentMode, e.reference AS Reference, e.username AS Username,
-          CASE WHEN ISNULL(e.onaccount,0)=1 THEN ISNULL(p.Paid,0) ELSE e.amount END AS Paid, ISNULL(p.Payments,0) AS Payments
+          CASE WHEN ISNULL(e.onaccount,0)=1 THEN ISNULL(p.Paid,0) ELSE e.amount END AS Paid, ISNULL(p.Payments,0) AS Payments, ma.name AS AccountName
         FROM dbo.monthly_expense e
+        LEFT JOIN dbo.money_account ma ON ma.id=e.accountid
         LEFT JOIN dbo.expenses_category t ON t.id=e.expenseid
         LEFT JOIN dbo.supplier s ON s.id=e.supplierid
         OUTER APPLY (SELECT SUM(amount) AS Paid, COUNT(*) AS Payments FROM dbo.expense_payment WHERE expenseid=e.idmonthly_expense) p
@@ -235,11 +236,12 @@ public sealed class SqlExpenseStore(ITenantConnectionFactory connections, TimePr
         var v = await ExpenseValues(c, tx, input, null, ct);
         var username = await Username(c, tx, actor, ct);
         var id = await c.QuerySingleAsync<int>(new CommandDefinition("""
-            INSERT dbo.monthly_expense(expenseid,amount,[date],username,expensememo,supplierid,onaccount,duedate,paymentmode,reference)
-            VALUES(@TypeId,@Amount,@Date,@username,@Memo,@SupplierId,@PayLater,@DueDate,@PaymentMode,@Reference);
+            INSERT dbo.monthly_expense(expenseid,amount,[date],username,expensememo,supplierid,onaccount,duedate,paymentmode,reference,accountid)
+            VALUES(@TypeId,@Amount,@Date,@username,@Memo,@SupplierId,@PayLater,@DueDate,@PaymentMode,@Reference,@AccountId);
             SELECT CONVERT(int,SCOPE_IDENTITY());
             """, ExpenseArgs(0, v, username), tx, cancellationToken: ct));
         var after = (await LoadExpense(c, tx, id, false, ct))!;
+        if (!v.PayLater) await PaidNow(c, tx, id, v, after, username, ct);
         await Audit(c, tx, actor, "ExpenseCreated", "Expense", id, new { after }, ct);
         await tx.CommitAsync(ct);
         return ExpenseOf(after, []);
@@ -260,9 +262,11 @@ public sealed class SqlExpenseStore(ITenantConnectionFactory connections, TimePr
         if (before.Payments > 0 && v.Date > (await PaymentsOf(c, tx, id, ct)).Min(p => p.Date)) throw new ArgumentException("The date cannot be after the first payment.");
         await c.ExecuteAsync(new CommandDefinition("""
             UPDATE dbo.monthly_expense SET expenseid=@TypeId, amount=@Amount, [date]=@Date, expensememo=@Memo, supplierid=@SupplierId, onaccount=@PayLater,
-              duedate=@DueDate, paymentmode=@PaymentMode, reference=@Reference WHERE idmonthly_expense=@id
+              duedate=@DueDate, paymentmode=@PaymentMode, reference=@Reference, accountid=@AccountId WHERE idmonthly_expense=@id
             """, ExpenseArgs(id, v, before.Username ?? "web"), tx, cancellationToken: ct));
         var after = (await LoadExpense(c, tx, id, false, ct))!;
+        // An unpaid bill changed to paid-now: the money leaves its account now.
+        if (!v.PayLater) await PaidNow(c, tx, id, v, after, await Username(c, tx, actor, ct), ct);
         await Audit(c, tx, actor, "ExpenseUpdated", "Expense", id, new { before, after }, ct);
         await tx.CommitAsync(ct);
         return ExpenseOf(after, await PaymentsOf(c, null, id, ct));
@@ -273,8 +277,8 @@ public sealed class SqlExpenseStore(ITenantConnectionFactory connections, TimePr
         if (input is null) throw new ArgumentException("Payment details are required.");
         var amount = ExpenseRules.Amount(input.Amount, "Amount paid");
         var date = ExpenseRules.Date(input.Date, Today, "Payment date");
-        var mode = ExpenseRules.Mode(input.PaymentMode);
-        var reference = ExpenseRules.Optional(input.Reference, ExpenseRules.ReferenceMax, "Reference");
+        var mode = MoneyRules.Mode(input.PaymentMode);
+        var reference = MoneyRules.Reference(mode, input.Reference);
         await using var c = await Open(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         var before = await LoadExpense(c, tx, id, true, ct);
@@ -286,12 +290,14 @@ public sealed class SqlExpenseStore(ITenantConnectionFactory connections, TimePr
         if (amount > balance) throw new ArgumentException($"The amount paid cannot be more than the balance ({balance:N2}).");
         if (date < before.Date.Date) throw new ArgumentException("The payment date cannot be before the bill date.");
         var username = await Username(c, tx, actor, ct);
+        var account = await MoneyLedger.AccountFor(c, tx, mode, input.AccountId, ct);
         var paymentId = await c.QuerySingleAsync<int>(new CommandDefinition("""
-            INSERT dbo.expense_payment(expenseid,amount,[date],paymentmode,reference,username,recordedutc) VALUES(@id,@amount,@date,@mode,@reference,@username,@now);
+            INSERT dbo.expense_payment(expenseid,amount,[date],paymentmode,reference,username,recordedutc,accountid) VALUES(@id,@amount,@date,@mode,@reference,@username,@now,@accountId);
             SELECT CONVERT(int,SCOPE_IDENTITY());
-            """, new { id, amount, date, mode = Ansi(mode, 30), reference = Ansi(reference, ExpenseRules.ReferenceMax), username = Ansi(username, 45), now = clock.GetUtcNow().UtcDateTime },
+            """, new { id, amount, date, mode = Ansi(mode, 30), reference = Ansi(reference, ExpenseRules.ReferenceMax), username = Ansi(username, 45), now = clock.GetUtcNow().UtcDateTime, accountId = account.Id },
             tx, cancellationToken: ct));
-        await Audit(c, tx, actor, "ExpensePaid", "Expense", id, new { paymentId, amount, date, mode, reference, balanceBefore = balance, balanceAfter = balance - amount }, ct);
+        await MoneyLedger.Record(c, tx, account.Id, date, -amount, "ExpensePayment", paymentId, $"Bill payment: {before.SupplierName ?? before.TypeName}", username, clock.GetUtcNow().UtcDateTime, ct);
+        await Audit(c, tx, actor, "ExpensePaid", "Expense", id, new { paymentId, amount, date, mode, reference, account = account.Name, balanceBefore = balance, balanceAfter = balance - amount }, ct);
         var after = (await LoadExpense(c, tx, id, false, ct))!;
         await tx.CommitAsync(ct);
         return ExpenseOf(after, await PaymentsOf(c, null, id, ct));
@@ -308,27 +314,6 @@ public sealed class SqlExpenseStore(ITenantConnectionFactory connections, TimePr
             .Select(g => new PayableSupplierView(g.Key.SupplierId, g.Key.Name, g.Count(), g.Sum(b => b.Balance), g.Where(b => b.Status == "Overdue").Sum(b => b.Balance)))
             .OrderByDescending(s => s.Balance).ThenBy(s => s.SupplierName).ToList();
         return new(suppliers, bills, bills.Sum(b => b.Balance), bills.Where(b => b.Status == "Overdue").Sum(b => b.Balance));
-    }
-
-    public async Task<ReceivablePage> Receivables(string? search, int? estateId, int skip, int take, CancellationToken ct)
-    {
-        skip = Math.Max(0, skip); take = Math.Clamp(take, 1, 100);
-        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
-        if (term is { Length: > 100 }) throw new ArgumentException("Search must be at most 100 characters.");
-        var args = new { estateId, pattern = Ansi(term is null ? null : "%" + Like(term) + "%", 255), skip, take };
-        const string from = """
-            FROM dbo.customer c LEFT JOIN dbo.estate e ON e.id=c.estateid
-            WHERE c.currentbalance > 0 AND (@estateId IS NULL OR c.estateid=@estateId)
-              AND (@pattern IS NULL OR c.name LIKE @pattern OR c.account LIKE @pattern OR c.gate_house_no LIKE @pattern OR c.contact1 LIKE @pattern)
-            """;
-        await using var c = await Open(ct);
-        var totals = await c.QuerySingleAsync<(int Total, decimal? Balance)>(new CommandDefinition($"SELECT COUNT(*), SUM(c.currentbalance) {from}", args, cancellationToken: ct));
-        var rows = await c.QueryAsync<ReceivableView>(new CommandDefinition($"""
-            SELECT c.idcustomer AS Id, c.account AS Account, c.name AS Name, c.contact1 AS Contact, c.estateid AS EstateId, e.estate AS EstateName,
-              c.gate_house_no AS HouseNo, c.currentbalance AS Balance {from}
-            ORDER BY c.currentbalance DESC, c.account OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY
-            """, args, cancellationToken: ct));
-        return new(rows.ToList(), totals.Total, totals.Balance ?? 0);
     }
 
     private async Task<ExpenseInput> ExpenseValues(SqlConnection c, DbTransaction tx, ExpenseInput? input, ExpenseRow? before, CancellationToken ct)
@@ -351,15 +336,22 @@ public sealed class SqlExpenseStore(ITenantConnectionFactory connections, TimePr
             if (input.DueDate is { } due && due.Date < date) throw new ArgumentException("The due date cannot be before the expense date.");
             return new(input.TypeId, amount, date, memo, input.SupplierId, true, input.DueDate?.Date, null, null);
         }
-        return new(input.TypeId, amount, date, memo, input.SupplierId, false, null, ExpenseRules.Mode(input.PaymentMode),
-            ExpenseRules.Optional(input.Reference, ExpenseRules.ReferenceMax, "Reference"));
+        var mode = MoneyRules.Mode(input.PaymentMode);
+        var reference = MoneyRules.Reference(mode, input.Reference);
+        var account = await MoneyLedger.AccountFor(c, tx, mode, input.AccountId, ct);
+        return new(input.TypeId, amount, date, memo, input.SupplierId, false, null, mode, reference, account.Id);
     }
 
     private static object ExpenseArgs(int id, ExpenseInput v, string username) => new
     {
         id, v.TypeId, v.Amount, v.Date, username = Ansi(username, 45), Memo = Ansi(v.Memo, ExpenseRules.MemoMax), v.SupplierId, v.PayLater, v.DueDate,
-        PaymentMode = Ansi(v.PaymentMode, 30), Reference = Ansi(v.Reference, ExpenseRules.ReferenceMax)
+        PaymentMode = Ansi(v.PaymentMode, 30), Reference = Ansi(v.Reference, ExpenseRules.ReferenceMax), v.AccountId
     };
+
+    /// <summary>M12: a paid-now expense takes its amount out of the account of its payment mode.</summary>
+    private Task PaidNow(SqlConnection c, DbTransaction tx, int id, ExpenseInput v, ExpenseRow after, string username, CancellationToken ct) =>
+        MoneyLedger.Record(c, tx, v.AccountId!.Value, v.Date, -v.Amount, "ExpensePaidNow", id,
+            $"Expense: {after.TypeName}{(after.Memo is null ? "" : " - " + after.Memo)}", username, clock.GetUtcNow().UtcDateTime, ct);
 
     private static async Task<string> Username(SqlConnection c, DbTransaction tx, Actor actor, CancellationToken ct)
     {
@@ -374,7 +366,7 @@ public sealed class SqlExpenseStore(ITenantConnectionFactory connections, TimePr
 
     private static async Task<IReadOnlyList<ExpensePaymentView>> PaymentsOf(SqlConnection c, DbTransaction? tx, int id, CancellationToken ct) =>
         (await c.QueryAsync<ExpensePaymentView>(new CommandDefinition(
-            "SELECT id AS Id, amount AS Amount, [date] AS [Date], paymentmode AS PaymentMode, reference AS Reference, username AS Username FROM dbo.expense_payment WHERE expenseid=@id ORDER BY [date], id",
+            "SELECT p.id AS Id, p.amount AS Amount, p.[date] AS [Date], p.paymentmode AS PaymentMode, p.reference AS Reference, p.username AS Username, a.name AS AccountName FROM dbo.expense_payment p LEFT JOIN dbo.money_account a ON a.id=p.accountid WHERE p.expenseid=@id ORDER BY p.[date], p.id",
             new { id }, tx, cancellationToken: ct))).ToList();
 
     private static string ExpenseVersion(ExpenseRow r) => Version(r);
@@ -383,7 +375,7 @@ public sealed class SqlExpenseStore(ITenantConnectionFactory connections, TimePr
     {
         var balance = Math.Max(0, r.Amount - r.Paid);
         return new(r.Id, r.TypeId, r.TypeName, r.Amount, r.Date, r.Memo, r.SupplierId, r.SupplierName, r.PayLater, r.DueDate, r.PaymentMode, r.Reference,
-            r.Paid, balance, ExpenseRules.Status(r.PayLater, r.Paid, balance, r.DueDate, Today), r.Username ?? "", payments, ExpenseVersion(r));
+            r.Paid, balance, ExpenseRules.Status(r.PayLater, r.Paid, balance, r.DueDate, Today), r.Username ?? "", payments, ExpenseVersion(r), r.AccountName);
     }
 
     // ---------- shared ----------
@@ -404,5 +396,5 @@ public sealed class SqlExpenseStore(ITenantConnectionFactory connections, TimePr
     private sealed record ServiceRow(int Id, string? Name, decimal Charges);
     private sealed record SupplierRow(int Id, string Name, string? Phone, string? Notes, bool Active, decimal Owed);
     private sealed record ExpenseRow(int Id, int? TypeId, string? TypeName, decimal Amount, DateTime Date, string? Memo, int? SupplierId, string? SupplierName,
-        bool PayLater, DateTime? DueDate, string? PaymentMode, string? Reference, string? Username, decimal Paid, int Payments);
+        bool PayLater, DateTime? DueDate, string? PaymentMode, string? Reference, string? Username, decimal Paid, int Payments, string? AccountName);
 }

@@ -110,7 +110,7 @@ public sealed class ExpenseTests(IsolatedTenantDatabases databases)
         Assert.Equal(("Overdue", 5000m, (string?)null), (bill.Status, bill.Balance, bill.PaymentMode));
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/expenses/{bill.Id}/payments", new ExpensePaymentInput(bill.Version, 6000, Today, "Cash", null))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/expenses/{bill.Id}/payments", new ExpensePaymentInput(bill.Version, 100, Today.AddDays(-11), "Cash", null))).StatusCode);
-        var part = await Read<ExpenseView>(await client.PostAsJsonAsync($"/api/expenses/{bill.Id}/payments", new ExpensePaymentInput(bill.Version, 2000, Today, "Bank", "TRF1")));
+        var part = await Read<ExpenseView>(await client.PostAsJsonAsync($"/api/expenses/{bill.Id}/payments", new ExpensePaymentInput(bill.Version, 2000, Today, "Bank transfer", "TRF1", await BankAccount(client))));
         Assert.Equal((2000m, 3000m, 1), (part.Paid, part.Balance, part.Payments.Count));
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/expenses/{bill.Id}/payments", new ExpensePaymentInput(bill.Version, 100, Today, "Cash", null))).StatusCode);
 
@@ -149,8 +149,41 @@ public sealed class ExpenseTests(IsolatedTenantDatabases databases)
         Assert.Equal(2, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.AuditEvents WHERE EntityType=N'Expense' AND EntityId=@Id AND Action=N'ExpensePaid'", bill));
     }
 
+    private static async Task<int> BankAccount(HttpClient client) =>
+        (await Read<MoneyAccountView>(await client.PostAsJsonAsync("/api/money-accounts", new MoneyAccountInput(Name("bank"), null, null, 0, Today, true)), HttpStatusCode.Created)).Id;
+
+    private static async Task<decimal> Balance(HttpClient client, string kind) =>
+        (await client.GetFromJsonAsync<List<MoneyAccountView>>("/api/money-accounts"))!.Single(a => a.Kind == kind).Balance;
+
     [InternalSqlFact]
-    public async Task DesktopExpensesCountAsPaidAndReceivablesListCustomersWhoOwe()
+    public async Task ExpensePaymentsMoveMoneyOutOfTheirAccount()
+    {
+        var (host, client) = await SignIn(); await using var _h = host; using var _c = client;
+        var fuel = (await client.GetFromJsonAsync<List<NamedItemView>>("/api/expense-types"))!.First(t => t.Name == "FUEL");
+        var supplier = await Read<SupplierView>(await client.PostAsJsonAsync("/api/suppliers", new SupplierInput(Name("supplier"), null, null)), HttpStatusCode.Created);
+        var petty = await Balance(client, "Cash");
+        var paid = await Read<ExpenseView>(await client.PostAsJsonAsync("/api/expenses", new ExpenseInput(fuel.Id, 1000, Today, null, null, false, null, "Cash", null)), HttpStatusCode.Created);
+        Assert.Equal("Petty cash", paid.AccountName);
+        Assert.Equal(petty - 1000, await Balance(client, "Cash"));
+
+        var bill = await Read<ExpenseView>(await client.PostAsJsonAsync("/api/expenses", new ExpenseInput(fuel.Id, 900, Today, null, supplier.Id, true, null, null, null)), HttpStatusCode.Created);
+        var mobile = await Balance(client, "MobileMoney");
+        var part = await Read<ExpenseView>(await client.PostAsJsonAsync($"/api/expenses/{bill.Id}/payments", new ExpensePaymentInput(bill.Version, 400, Today, "M-Pesa", "QX1")));
+        Assert.Equal("Mobile money", part.Payments.Single().AccountName);
+        Assert.Equal(mobile - 400, await Balance(client, "MobileMoney"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/expenses/{bill.Id}/payments", new ExpensePaymentInput(part.Version, 10, Today, "Cheque", "C1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/expenses/{bill.Id}/payments", new ExpensePaymentInput(part.Version, 10, Today, "Bank transfer", "T1"))).StatusCode);
+        var pettyId = (await client.GetFromJsonAsync<List<MoneyAccountView>>("/api/money-accounts"))!.Single(a => a.Kind == "Cash").Id;
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/expenses/{bill.Id}/payments", new ExpensePaymentInput(part.Version, 10, Today, "Bank transfer", "T1", pettyId))).StatusCode);
+        var bank = await BankAccount(client);
+        var byBank = await Read<ExpenseView>(await client.PostAsJsonAsync($"/api/expenses/{bill.Id}/payments", new ExpensePaymentInput(part.Version, 500, Today, "bank transfer", "t2", bank)));
+        Assert.Equal(("Paid", "Bank transfer"), (byBank.Status, byBank.Payments.Last().PaymentMode));
+        Assert.Equal(-500m, (await client.GetFromJsonAsync<List<MoneyAccountView>>("/api/money-accounts"))!.Single(a => a.Id == bank).Balance);
+    }
+
+    [InternalSqlFact]
+    public async Task DesktopExpensesCountAsPaid()
     {
         var (host, client) = await SignIn(); await using var _h = host; using var _c = client;
         await using var db = new SqlConnection(databases.TenantA);
@@ -158,15 +191,7 @@ public sealed class ExpenseTests(IsolatedTenantDatabases databases)
         var view = (await client.GetFromJsonAsync<ExpenseView>($"/api/expenses/{legacy}"))!;
         Assert.Equal(("Paid", false, 0m), (view.Status, view.PayLater, view.Balance));
 
-        var account = "R" + Guid.NewGuid().ToString("N")[..8];
-        var phone = "07" + Random.Shared.Next(10000000, 99999999);
-        await db.ExecuteAsync("""
-            INSERT dbo.customer(account,name,contact1,contact2,status,account_date,category,estate_no,gate_house_no,currentbalance)
-            VALUES(@account,'RECEIVABLE TEST',@phone,'','Active',@d,'Individual','X001','H1',1234.50)
-            """, new { account, phone, d = Today });
-        var page = (await client.GetFromJsonAsync<ReceivablePage>($"/api/receivables?search={account}"))!;
-        Assert.Equal(1, page.Total);
-        Assert.Equal((account, 1234.50m), (page.Items.Single().Account, page.TotalBalance));
+        // M12: receivables list invoices only (ReceiptTests.ReceivablesListInvoiceBalancesOnly).
     }
 
     [InternalSqlFact]

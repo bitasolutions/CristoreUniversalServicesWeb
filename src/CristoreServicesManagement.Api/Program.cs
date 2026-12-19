@@ -28,6 +28,10 @@ builder.Services.AddScoped<ICustomerStore>(sp => new SqlCustomerStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IOpeningBalanceStore>(sp => new SqlOpeningBalanceStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<IMoneyStore>(sp => new SqlMoneyStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<IInvoiceStore>(sp => new SqlInvoiceStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IExpenseStore>(sp => new SqlExpenseStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IMessageTemplateStore>(sp => new SqlMessageTemplateStore(
@@ -55,7 +59,10 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 });
 builder.Services.AddAuthorization(o => { foreach (var p in Permissions.All) o.AddPolicy(p, policy => policy.RequireAuthenticatedUser().RequireAssertion(context => TenantSession.HasPermission(context.User, p))); 
     // M07: roles and their default permissions are changed by Admin only (users.manage alone could escalate itself).
-    o.AddPolicy("roles.write", policy => policy.RequireAuthenticatedUser().RequireRole("admin")); });
+    o.AddPolicy("roles.write", policy => policy.RequireAuthenticatedUser().RequireRole("admin"));
+    // M12: the account list (names and balances) is needed by anyone who moves money, not only by money-account readers.
+    o.AddPolicy("money-accounts.list", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
+        new[] { "accounts.read", "expenses.write", "expenses.pay", "payments.receive" }.Any(p => TenantSession.HasPermission(context.User, p)))); });
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
@@ -236,7 +243,31 @@ app.MapPost("/api/expenses", async (ExpenseInput input, IExpenseStore store, Htt
 app.MapPut("/api/expenses/{id:int}", async (int id, ExpenseUpdate update, IExpenseStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateExpense(id, update, GetActor(ctx), ct) is { } e ? Results.Ok(e) : Results.NotFound()).RequireAuthorization("expenses.write");
 app.MapPost("/api/expenses/{id:int}/payments", async (int id, ExpensePaymentInput input, IExpenseStore store, HttpContext ctx, CancellationToken ct) => await store.PayExpense(id, input, GetActor(ctx), ct) is { } e ? Results.Ok(e) : Results.NotFound()).RequireAuthorization("expenses.pay");
 app.MapGet("/api/payables", async (IExpenseStore store, CancellationToken ct) => Results.Ok(await store.Payables(ct))).RequireAuthorization("expenses.read");
-app.MapGet("/api/receivables", async (string? search, int? estateId, int? skip, int? take, IExpenseStore store, CancellationToken ct) => Results.Ok(await store.Receivables(search, estateId, skip ?? 0, take ?? 15, ct))).RequireAuthorization("customers.read");
+
+// M12 money accounts (dbo.money_account, migration 013). Petty cash and Mobile money are built in; users add bank accounts. No deletes.
+app.MapGet("/api/money-accounts", async (IMoneyStore store, CancellationToken ct) => Results.Ok(await store.Accounts(ct))).RequireAuthorization("money-accounts.list");
+app.MapGet("/api/money-accounts/{id:int}", async (int id, IMoneyStore store, CancellationToken ct) => await store.Account(id, ct) is { } a ? Results.Ok(a) : Results.NotFound()).RequireAuthorization("accounts.read");
+app.MapGet("/api/money-accounts/{id:int}/movements", async (int id, int? skip, int? take, IMoneyStore store, CancellationToken ct) => await store.Movements(id, skip ?? 0, take ?? 15, ct) is { } m ? Results.Ok(m) : Results.NotFound()).RequireAuthorization("accounts.read");
+app.MapPost("/api/money-accounts", async (MoneyAccountInput input, IMoneyStore store, HttpContext ctx, CancellationToken ct) => { var a = await store.CreateBankAccount(input, GetActor(ctx), ct); return Results.Created($"/api/money-accounts/{a.Id}", a); }).RequireAuthorization("accounts.write");
+app.MapPut("/api/money-accounts/{id:int}", async (int id, MoneyAccountUpdate update, IMoneyStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateAccount(id, update, GetActor(ctx), ct) is { } a ? Results.Ok(a) : Results.NotFound()).RequireAuthorization("accounts.write");
+
+// M12 invoices for credit customers (dbo.sales_invoice, migration 013). Never edited: an unpaid invoice is cancelled with a reason.
+app.MapGet("/api/credit-customers", async (string? search, IInvoiceStore store, CancellationToken ct) => Results.Ok(await store.CreditCustomers(search, ct))).RequireAuthorization("invoices.read");
+app.MapGet("/api/invoices", async (string? search, string? status, int? customerId, DateTime? from, DateTime? to, int? skip, int? take, IInvoiceStore store, CancellationToken ct) =>
+    Results.Ok(await store.Invoices(search, status, customerId, from, to, skip ?? 0, take ?? 15, ct))).RequireAuthorization("invoices.read");
+app.MapGet("/api/invoices/{id:int}", async (int id, IInvoiceStore store, CancellationToken ct) => await store.Invoice(id, ct) is { } i ? Results.Ok(i) : Results.NotFound()).RequireAuthorization("invoices.read");
+app.MapGet("/api/invoices/{id:int}/print", async (int id, IInvoiceStore store, CancellationToken ct) => await store.InvoicePrint(id, ct) is { } p ? Results.Ok(p) : Results.NotFound()).RequireAuthorization("invoices.read");
+app.MapPost("/api/invoices", async (InvoiceInput input, IInvoiceStore store, HttpContext ctx, CancellationToken ct) => { var i = await store.CreateInvoice(input, GetActor(ctx), ct); return Results.Created($"/api/invoices/{i.Id}", i); }).RequireAuthorization("invoices.write");
+app.MapPost("/api/invoices/{id:int}/cancel", async (int id, InvoiceCancelInput input, IInvoiceStore store, HttpContext ctx, CancellationToken ct) => await store.CancelInvoice(id, input, GetActor(ctx), ct) is { } i ? Results.Ok(i) : Results.NotFound()).RequireAuthorization("invoices.write");
+
+// M12 payments received against invoices (dbo.customer_receipt). Never edited: a wrong payment is reversed with a reason.
+app.MapGet("/api/receipts", async (string? search, int? customerId, DateTime? from, DateTime? to, int? skip, int? take, IInvoiceStore store, CancellationToken ct) =>
+    Results.Ok(await store.Receipts(search, customerId, from, to, skip ?? 0, take ?? 15, ct))).RequireAuthorization("invoices.read");
+app.MapGet("/api/receipts/{id:int}", async (int id, IInvoiceStore store, CancellationToken ct) => await store.Receipt(id, ct) is { } r ? Results.Ok(r) : Results.NotFound()).RequireAuthorization("invoices.read");
+app.MapGet("/api/receipts/{id:int}/print", async (int id, IInvoiceStore store, CancellationToken ct) => await store.ReceiptPrint(id, ct) is { } p ? Results.Ok(p) : Results.NotFound()).RequireAuthorization("invoices.read");
+app.MapPost("/api/receipts", async (ReceiptInput input, IInvoiceStore store, HttpContext ctx, CancellationToken ct) => { var r = await store.ReceivePayment(input, GetActor(ctx), ct); return Results.Created($"/api/receipts/{r.Id}", r); }).RequireAuthorization("payments.receive");
+app.MapPost("/api/receipts/{id:int}/reverse", async (int id, ReceiptReverseInput input, IInvoiceStore store, HttpContext ctx, CancellationToken ct) => await store.ReverseReceipt(id, input, GetActor(ctx), ct) is { } r ? Results.Ok(r) : Results.NotFound()).RequireAuthorization("payments.receive");
+app.MapGet("/api/receivables", async (string? search, int? skip, int? take, IInvoiceStore store, CancellationToken ct) => Results.Ok(await store.Receivables(search, skip ?? 0, take ?? 15, ct))).RequireAuthorization("invoices.read");
 
 // M08 message templates (desktop SmsTemplate, dbo.TblSms). No delete, like the desktop.
 app.MapGet("/api/message-templates", async (string? search, int? skip, int? take, IMessageTemplateStore store, CancellationToken ct) => Results.Ok(await store.Templates(search, skip ?? 0, take ?? 15, ct))).RequireAuthorization("messages.read");

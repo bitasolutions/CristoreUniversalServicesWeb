@@ -10,6 +10,7 @@
 - **Docs:** handoff and checklist in docs/modules/M07-roles-users-handoff.md.
 - **Verification:** backend 89/89 passed (2 new; existing "no permission" tests moved to a synthetic no-permission role, and the runtime-grant test now checks that passwords, stamps, usernames and peter stay unwritable); Angular production build passed. Development API restarted; 011 applied to tenant-a and tenant-b; `/api/roles` answers 401 when signed out. Nothing checked in a browser.
 - **M11 accounts (expenses, payables, receivables, suppliers, types, services):** implemented, migration 012 applied in Development, 94/94 tests pass. Handoff: docs/modules/M11-expenses-payables-handoff.md.
+- **M12 invoices, payments received and money accounts:** credit-customer invoices with PDF, payments by Cash / M-Pesa / Bank transfer applied to invoices, reversals, money accounts (Petty cash and Mobile money seeded, bank accounts added by users) shared with expense payments, receivables now invoice balances only. Migration 013 applied in Development, 115/115 tests pass, frontend build clean. Awaiting owner UI testing. Handoff: docs/modules/M12-invoices-receipts-accounts-handoff.md.
 - **Next:** owner UI checks of M02.1–M10 and M07; commit when asked.
 
 # M09 M-Pesa payments and raw messages — ready for owner UI testing (19 December 2026)

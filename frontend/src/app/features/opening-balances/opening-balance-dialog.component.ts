@@ -31,7 +31,7 @@ const snapshot = (r: BalanceRow): BalanceSnapshot => ({ charges: r.charges, bf: 
             <dt class="text-slate-500">Current balance</dt><dd class="text-right tabular-nums">{{ r.cBalance | number: '1.2-2' }}</dd>
             <dt class="text-slate-500">Paid in months ({{ r.year }})</dt><dd class="text-right tabular-nums">{{ r.paid | number: '1.2-2' }}</dd>
           </dl>
-          <label>Charges<input class="mt-1 text-right" type="number" inputmode="decimal" step="0.01" min="0.01" formControlName="charges" data-dialog-initial-focus [attr.aria-invalid]="invalid('charges')" /></label>
+          <label>Charges<input class="mt-1" type="number" inputmode="decimal" step="0.01" min="0.01" formControlName="charges" data-dialog-initial-focus [attr.aria-invalid]="invalid('charges')" /></label>
           @if (mode() === 'opening') {
             <label>Months for annual balance
               <span class="mt-1 flex gap-2">
@@ -42,8 +42,8 @@ const snapshot = (r: BalanceRow): BalanceSnapshot => ({ charges: r.charges, bf: 
                 <button type="button" class="secondary shrink-0 !px-2 !py-1 text-xs" [disabled]="busy()" (click)="calculate()">Calculate</button>
               </span>
             </label>
-            <label>Annual balance<input class="mt-1 text-right" type="number" inputmode="decimal" step="0.01" formControlName="annual" [attr.aria-invalid]="invalid('annual')" /></label>
-            <label>Balance forward<input class="mt-1 text-right" type="number" inputmode="decimal" step="0.01" formControlName="bf" [attr.aria-invalid]="invalid('bf')" /></label>
+            <label>Annual balance<input class="mt-1" type="number" inputmode="decimal" step="0.01" formControlName="annual" [attr.aria-invalid]="invalid('annual')" /></label>
+            <label>Balance forward<input class="mt-1" type="number" inputmode="decimal" step="0.01" formControlName="bf" [attr.aria-invalid]="invalid('bf')" /></label>
             <p class="field-help sm:col-span-2">
               New opening balance: <strong class="tabular-nums">{{ newOpening() === null ? '-' : (newOpening()! | number: '1.2-2') }}</strong> (annual + balance forward). Only the {{ r.year }} row changes.
               {{ statementNote() }}

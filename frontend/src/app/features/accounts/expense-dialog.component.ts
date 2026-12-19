@@ -4,14 +4,16 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { ApiError } from '../../api';
 import { DialogComponent } from '../../shared/dialog.component';
 import { DialogService } from '../../shared/dialog.service';
-import { AccountsService, dateOnly, Expense, ExpenseInput, isoDate, NamedItem, PAYMENT_MODES, Supplier } from './accounts.service';
+import { paymentFields } from '../money/money.service';
+import { PaymentModeFieldsComponent } from '../money/payment-mode-fields.component';
+import { AccountsService, dateOnly, Expense, ExpenseInput, isoDate, NamedItem, Supplier } from './accounts.service';
 
 /**
  * M11 expense form (desktop AddExpense: type, amount, date, memo) plus the owner-approved choice: paid now (how it was paid) or
  * a bill to pay later (supplier and due date). Bills with payments stay bills and cannot drop below what was paid.
  */
 @Component({
-  selector: 'app-expense-dialog', imports: [ReactiveFormsModule, DialogComponent, DecimalPipe, DatePipe],
+  selector: 'app-expense-dialog', imports: [ReactiveFormsModule, DialogComponent, DecimalPipe, DatePipe, PaymentModeFieldsComponent],
   template: `
     <app-dialog [open]="open()" [wide]="true" [busy]="busy()" (dismissed)="cancel()"
       [title]="!editable() ? 'Expense' : expenseId() === null ? 'New expense' : 'Edit expense'"
@@ -39,7 +41,7 @@ import { AccountsService, dateOnly, Expense, ExpenseInput, isoDate, NamedItem, P
           </select>
         </label>
         <label>Amount<span class="text-red-600" aria-hidden="true"> *</span>
-          <input class="mt-1 text-right" type="number" inputmode="decimal" step="0.01" min="0.01" formControlName="amount" [attr.aria-invalid]="invalid('amount')" />
+          <input class="mt-1" type="number" inputmode="decimal" step="0.01" min="0.01" formControlName="amount" [attr.aria-invalid]="invalid('amount')" />
         </label>
         <label>Date<span class="text-red-600" aria-hidden="true"> *</span>
           <input class="mt-1" type="date" formControlName="date" [max]="today" [attr.aria-invalid]="invalid('date')" />
@@ -54,16 +56,10 @@ import { AccountsService, dateOnly, Expense, ExpenseInput, isoDate, NamedItem, P
           <label>Due date<span class="font-normal text-slate-500"> (optional)</span>
             <input class="mt-1" type="date" formControlName="dueDate" [min]="form.controls.date.value" [attr.aria-invalid]="invalid('dueDate')" />
           </label>
-        } @else {
-          <label>How it was paid<span class="text-red-600" aria-hidden="true"> *</span>
-            <select class="mt-1" formControlName="paymentMode" [attr.aria-invalid]="invalid('paymentMode')">
-              <option value="" disabled>Choose</option>
-              @for (m of modes; track m) { <option [value]="m">{{ m }}</option> }
-            </select>
-          </label>
-          <label>Reference<span class="font-normal text-slate-500"> (optional)</span>
-            <input class="mt-1 uppercase" formControlName="reference" maxlength="50" autocomplete="off" placeholder="e.g. M-Pesa code" />
-          </label>
+        } @else if (editable()) {
+          <app-payment-mode-fields [form]="form.controls.payment" [amount]="amount()" direction="out" [showErrors]="submitted()" [active]="open()" />
+        } @else if (current(); as e) {
+          <p class="text-sm sm:col-span-2"><span class="text-slate-500">Paid by</span> {{ e.paymentMode || '-' }}@if (e.accountName) { · {{ e.accountName }}}@if (e.reference) { · {{ e.reference }}}</p>
         }
         <label class="sm:col-span-2">Memo<span class="font-normal text-slate-500"> (optional)</span>
           <input class="mt-1" formControlName="memo" maxlength="255" autocomplete="off" placeholder="What it was for" />
@@ -74,7 +70,7 @@ import { AccountsService, dateOnly, Expense, ExpenseInput, isoDate, NamedItem, P
             <p class="text-xs font-semibold text-slate-600">Payments made: {{ current()!.paid | number: '1.2-2' }} · balance {{ current()!.balance | number: '1.2-2' }}</p>
             <ul class="mt-1 grid gap-0.5">
               @for (p of current()!.payments; track p.id) {
-                <li class="tabular-nums text-slate-700">{{ p.date | date: 'dd MMM yyyy' }} · {{ p.amount | number: '1.2-2' }} · {{ p.paymentMode }}@if (p.reference) { · {{ p.reference }}} · {{ p.username }}</li>
+                <li class="tabular-nums text-slate-700">{{ p.date | date: 'dd MMM yyyy' }} · {{ p.amount | number: '1.2-2' }} · {{ p.paymentMode }}@if (p.accountName) { · {{ p.accountName }}}@if (p.reference) { · {{ p.reference }}} · {{ p.username }}</li>
               }
             </ul>
           </section>
@@ -108,7 +104,6 @@ export class ExpenseDialogComponent {
   readonly canWrite = input(false);
   readonly saved = output<Expense>();
   readonly closed = output<void>();
-  readonly modes = PAYMENT_MODES;
   readonly today = isoDate();
   readonly busy = signal(false);
   readonly error = signal('');
@@ -117,6 +112,7 @@ export class ExpenseDialogComponent {
   readonly expenseId = signal<number | null>(null);
   readonly current = signal<Expense | null>(null);
   readonly payLater = signal(false);
+  readonly amount = signal<number | null>(null);
   /** Paid expenses (paid now, fully paid bills, desktop entries) are view-only (owner, 19 Dec 2026); the server refuses edits too. */
   readonly isPaid = computed(() => this.current()?.status === 'Paid');
   readonly editable = computed(() => this.canWrite() && !this.isPaid());
@@ -131,22 +127,22 @@ export class ExpenseDialogComponent {
     date: new FormControl(isoDate(), { nonNullable: true, validators: [Validators.required] }),
     supplierId: new FormControl<number | null>(null),
     dueDate: new FormControl('', { nonNullable: true }),
-    paymentMode: new FormControl('Cash', { nonNullable: true }),
-    reference: new FormControl('', { nonNullable: true }),
+    payment: paymentFields(),
     memo: new FormControl('', { nonNullable: true })
   });
 
   constructor() {
     effect(() => { if (this.open()) { const e = this.expense(); untracked(() => this.load(e)); } });
     this.form.controls.payLater.valueChanges.subscribe(v => { this.payLater.set(v); this.rules(); });
+    this.form.controls.amount.valueChanges.subscribe(v => this.amount.set(v));
   }
 
   private rules(): void {
     const later = this.form.controls.payLater.value;
     this.form.controls.supplierId.setValidators(later ? [Validators.required] : []);
-    this.form.controls.paymentMode.setValidators(later ? [] : [Validators.required]);
     this.form.controls.supplierId.updateValueAndValidity({ emitEvent: false });
-    this.form.controls.paymentMode.updateValueAndValidity({ emitEvent: false });
+    // A bill paid later has no payment details now; the shared fields validate themselves while enabled.
+    if (later || !this.editable()) this.form.controls.payment.disable({ emitEvent: false }); else this.form.controls.payment.enable({ emitEvent: false });
   }
 
   invalid(name: keyof typeof this.form.controls): boolean {
@@ -158,7 +154,8 @@ export class ExpenseDialogComponent {
     if (c.amount.invalid) return 'Enter an amount greater than zero.';
     if (c.date.invalid) return 'Enter the date.';
     if (c.supplierId.invalid) return 'Choose the supplier you owe.';
-    if (c.paymentMode.invalid) return 'Choose how it was paid.';
+    if (c.payment.controls.accountId.invalid) return 'Choose the bank account it was paid from.';
+    if (c.payment.controls.reference.invalid) return c.payment.controls.paymentMode.value === 'M-Pesa' ? 'Enter the M-Pesa code.' : 'Enter the bank reference.';
     return 'Correct the highlighted entries.';
   }
 
@@ -166,11 +163,13 @@ export class ExpenseDialogComponent {
     this.current.set(e); this.expenseId.set(e?.id ?? null);
     this.form.reset({
       payLater: e?.payLater ?? false, typeId: e?.typeId ?? null, amount: e?.amount ?? null, date: e ? dateOnly(e.date) : isoDate(),
-      supplierId: e?.supplierId ?? null, dueDate: dateOnly(e?.dueDate ?? null), paymentMode: e ? (e.paymentMode ?? '') : 'Cash',
-      reference: e?.reference ?? '', memo: e?.memo ?? ''
+      supplierId: e?.supplierId ?? null, dueDate: dateOnly(e?.dueDate ?? null), memo: e?.memo ?? '',
+      payment: { paymentMode: 'Cash', accountId: null, reference: '' }
     });
-    this.payLater.set(this.form.controls.payLater.value); this.rules();
+    this.amount.set(this.form.controls.amount.value);
+    this.payLater.set(this.form.controls.payLater.value);
     if (!this.editable()) this.form.disable({ emitEvent: false }); else this.form.enable({ emitEvent: false });
+    this.rules();
     this.submitted.set(false); this.error.set(''); this.conflict.set(false);
   }
 
@@ -182,8 +181,9 @@ export class ExpenseDialogComponent {
     if (Math.round(v.amount! * 100) / 100 !== v.amount) { this.error.set('Amount: at most two decimal places.'); return; }
     const input: ExpenseInput = {
       typeId: v.typeId!, amount: v.amount!, date: v.date, memo: v.memo.trim() || null, supplierId: v.supplierId, payLater: v.payLater,
-      dueDate: v.payLater && v.dueDate ? v.dueDate : null, paymentMode: v.payLater ? null : v.paymentMode,
-      reference: v.payLater ? null : v.reference.trim().toUpperCase() || null
+      dueDate: v.payLater && v.dueDate ? v.dueDate : null, paymentMode: v.payLater ? null : v.payment.paymentMode,
+      reference: v.payLater ? null : v.payment.reference.trim().toUpperCase() || null,
+      accountId: v.payLater || v.payment.paymentMode !== 'Bank transfer' ? null : v.payment.accountId
     };
     const id = this.expenseId(), current = this.current();
     this.busy.set(true);

@@ -12,6 +12,9 @@
   label { display: block; font-size: .875rem; font-weight: 600; color: #334155; }
   input, select, textarea { display: block; width: 100%; min-width: 0; border: 1px solid #cbd5e1; border-radius: 6px; padding: 9px 11px; background: white; color: #17324c; }
   input[aria-invalid="true"] { border-color: #dc2626; }
+  /* Number inputs: no spinner buttons, values left aligned (UI rule). */
+  input[type="number"] { appearance: textfield; -moz-appearance: textfield; text-align: left; }
+  input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
   input:read-only { background: #f8fafc; }
 }
 @layer components {
@@ -55,6 +58,7 @@
 .app-dialog { width: min(448px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 0; border-radius: 9px; padding: 0; margin: auto; overflow: hidden; background: #fffefa; color: #1e293b; box-shadow: 0 20px 60px #0003; }
 .app-dialog::backdrop { background: #0009; }
 .app-dialog.app-dialog-wide { width: min(760px, calc(100vw - 32px)); }
+.app-dialog.app-dialog-xl { width: min(1180px, calc(100vw - 32px)); }
 .dialog-layout { display: flex; max-height: calc(100dvh - 32px); min-height: 0; flex-direction: column; }
 .dialog-header { display: flex; flex-shrink: 0; max-height: 40dvh; overflow: auto; align-items: flex-start; gap: 16px; padding: 24px 24px 8px; }
 .dialog-header h2 { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }

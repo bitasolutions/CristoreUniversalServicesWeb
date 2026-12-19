@@ -11,6 +11,8 @@ export const PERMISSION_GROUPS = [
   { module: 'M-Pesa', items: [{ code: 'mpesa.read', label: 'View M-Pesa payments' }, { code: 'mpesa.delete', label: 'Delete unmatched M-Pesa payments' }] },
   { module: 'Expenses', items: [{ code: 'expenses.read', label: 'View expenses, bills and suppliers' }, { code: 'expenses.write', label: 'Add and edit expenses, suppliers and types' }, { code: 'expenses.pay', label: 'Pay bills' }] },
   { module: 'Services', items: [{ code: 'services.read', label: 'View services' }, { code: 'services.write', label: 'Add and edit services' }] },
+  { module: 'Invoices', items: [{ code: 'invoices.read', label: 'View invoices, payments and receivables' }, { code: 'invoices.write', label: 'Create and cancel invoices' }, { code: 'payments.receive', label: 'Receive and reverse payments' }] },
+  { module: 'Money accounts', items: [{ code: 'accounts.read', label: 'View money accounts' }, { code: 'accounts.write', label: 'Add and edit money accounts' }] },
   { module: 'Users', items: [{ code: 'users.manage', label: 'Manage users' }] }
 ] as const;
 

@@ -107,15 +107,59 @@ public sealed record SupplierInput(string? Name, string? Phone, string? Notes, b
 public sealed record SupplierUpdate(string? Version, SupplierInput Changes);
 /// <summary>PayLater = a bill (onaccount): paid later with payments. Otherwise paid when entered with PaymentMode.</summary>
 public sealed record ExpenseInput(int TypeId, decimal Amount, DateTime Date, string? Memo, int? SupplierId, bool PayLater, DateTime? DueDate,
-    string? PaymentMode, string? Reference);
+    string? PaymentMode, string? Reference, int? AccountId = null);
 public sealed record ExpenseUpdate(string? Version, ExpenseInput Changes);
-public sealed record ExpensePaymentView(int Id, decimal Amount, DateTime Date, string PaymentMode, string? Reference, string Username);
+public sealed record ExpensePaymentView(int Id, decimal Amount, DateTime Date, string PaymentMode, string? Reference, string Username, string? AccountName = null);
 public sealed record ExpenseView(int Id, int? TypeId, string? TypeName, decimal Amount, DateTime Date, string? Memo, int? SupplierId, string? SupplierName,
     bool PayLater, DateTime? DueDate, string? PaymentMode, string? Reference, decimal Paid, decimal Balance, string Status, string Username,
-    IReadOnlyList<ExpensePaymentView> Payments, string Version);
+    IReadOnlyList<ExpensePaymentView> Payments, string Version, string? AccountName = null);
 public sealed record ExpensePage(IReadOnlyList<ExpenseView> Items, int Total, decimal TotalAmount, decimal TotalBalance);
-public sealed record ExpensePaymentInput(string? Version, decimal Amount, DateTime Date, string? PaymentMode, string? Reference);
+/// <summary>M12: AccountId is the bank account for Bank transfer; Cash and M-Pesa use Petty cash and Mobile money.</summary>
+public sealed record ExpensePaymentInput(string? Version, decimal Amount, DateTime Date, string? PaymentMode, string? Reference, int? AccountId = null);
 public sealed record PayableSupplierView(int? SupplierId, string SupplierName, int Bills, decimal Balance, decimal Overdue);
 public sealed record PayablesView(IReadOnlyList<PayableSupplierView> Suppliers, IReadOnlyList<ExpenseView> Bills, decimal Total, decimal Overdue);
-public sealed record ReceivableView(int Id, string Account, string Name, string? Contact, int? EstateId, string? EstateName, string HouseNo, decimal Balance);
-public sealed record ReceivablePage(IReadOnlyList<ReceivableView> Items, int Total, decimal TotalBalance);
+
+// M12 money accounts (owner decision 19 December 2026): Petty cash and Mobile money are seeded; users add bank accounts.
+// New tables only (dbo.money_account, dbo.money_movement); the unused desktop dbo.accounts is not touched.
+public sealed record MoneyAccountView(int Id, string Name, string Kind, string? BankName, string? AccountNumber, decimal OpeningBalance, DateTime OpeningDate,
+    bool Active, decimal Balance, string Version);
+public sealed record MoneyAccountInput(string? Name, string? BankName, string? AccountNumber, decimal OpeningBalance, DateTime OpeningDate, bool Active);
+public sealed record MoneyAccountUpdate(string? Version, MoneyAccountInput Changes);
+/// <summary>Balance is the running balance after this movement.</summary>
+public sealed record MoneyMovementView(int Id, DateTime Date, string Description, decimal In, decimal Out, decimal Balance, string SourceKind, int SourceId, string Username);
+/// <summary>Movements newest first.</summary>
+public sealed record MoneyMovementPage(IReadOnlyList<MoneyMovementView> Items, int Total, decimal OpeningBalance, decimal Balance);
+
+// M12 invoices for credit customers (new dbo.sales_invoice / dbo.sales_invoice_line; desktop invoice tables are not used).
+public sealed record CreditCustomerView(int Id, string Account, string Name, string? Contact, string? EstateName, string HouseNo, decimal InvoiceBalance);
+public sealed record InvoiceLineInput(int? ServiceId, string? Description, decimal Quantity, decimal UnitPrice);
+/// <summary>DueDate null = invoice date + 30 days.</summary>
+public sealed record InvoiceInput(int CustomerId, DateTime Date, DateTime? DueDate, string? Notes, IReadOnlyList<InvoiceLineInput>? Lines);
+public sealed record InvoiceLineView(int Id, int? ServiceId, string Description, decimal Quantity, decimal UnitPrice, decimal Total);
+public sealed record InvoicePaymentView(int ReceiptId, string ReceiptNumber, DateTime Date, decimal Amount, string Mode, bool Reversed);
+/// <summary>Status: Unpaid, Part paid, Paid, Overdue or Cancelled. Paid counts payments that were not reversed. List rows carry no lines or payments.</summary>
+public sealed record InvoiceView(int Id, string Number, int CustomerId, string CustomerAccount, string CustomerName, DateTime Date, DateTime DueDate, string? Notes,
+    decimal Total, decimal Paid, decimal Balance, string Status, string Username, string? CancelReason, IReadOnlyList<InvoiceLineView> Lines,
+    IReadOnlyList<InvoicePaymentView> Payments, string Version);
+public sealed record InvoicePage(IReadOnlyList<InvoiceView> Items, int Total, decimal TotalAmount, decimal TotalBalance);
+public sealed record InvoiceCancelInput(string? Version, string? Reason);
+/// <summary>The company masthead for printed documents (dbo.company_details), so printing needs no settings permission.</summary>
+public sealed record PrintHeader(string Name, string Address, string Contact, string Email, string Footer1, string Footer2);
+public sealed record InvoicePrintView(PrintHeader Company, InvoiceView Invoice, string? CustomerContact, string? EstateName, string HouseNo);
+
+// M12 payments received against invoices (dbo.customer_receipt + allocations). Modes: Cash, M-Pesa, Bank transfer.
+public sealed record ReceiptAllocationInput(int InvoiceId, decimal Amount);
+/// <summary>Allocations null = applied to the customer's open invoices oldest first. AccountId is the bank account for Bank transfer.</summary>
+public sealed record ReceiptInput(int CustomerId, DateTime Date, decimal Amount, string? Mode, int? AccountId, string? Reference, string? Notes,
+    IReadOnlyList<ReceiptAllocationInput>? Allocations);
+public sealed record ReceiptAllocationView(int InvoiceId, string InvoiceNumber, decimal Amount);
+public sealed record ReceiptView(int Id, string Number, int CustomerId, string CustomerAccount, string CustomerName, DateTime Date, decimal Amount, string Mode,
+    int AccountId, string AccountName, string? Reference, string? Notes, string Username, bool Reversed, string? ReverseReason,
+    IReadOnlyList<ReceiptAllocationView> Allocations, string Version);
+public sealed record ReceiptPage(IReadOnlyList<ReceiptView> Items, int Total, decimal TotalAmount);
+public sealed record ReceiptReverseInput(string? Version, string? Reason);
+public sealed record ReceiptPrintView(PrintHeader Company, ReceiptView Receipt);
+/// <summary>M12 receivables: customers' unpaid invoice balances (owner: invoices only, not regular service balances).</summary>
+public sealed record ReceivableView(int CustomerId, string Account, string Name, string? Contact, string? EstateName, string HouseNo, int Invoices,
+    decimal Balance, decimal Overdue, DateTime OldestDate);
+public sealed record ReceivablePage(IReadOnlyList<ReceivableView> Items, int Total, decimal TotalBalance, decimal TotalOverdue);

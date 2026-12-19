@@ -70,7 +70,7 @@ const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
             @for (p of periods; track p.value) { <option [ngValue]="p.value">{{ p.label }}</option> }
           </select>
         </label>
-        <label>Charges<span class="text-red-600" aria-hidden="true"> *</span><input class="mt-1 text-right" type="number" inputmode="decimal" step="0.01" min="0" formControlName="charges" [attr.aria-invalid]="invalid('charges')" /></label>
+        <label>Charges<span class="text-red-600" aria-hidden="true"> *</span><input class="mt-1" type="number" inputmode="decimal" step="0.01" min="0" formControlName="charges" [attr.aria-invalid]="invalid('charges')" /></label>
         <label>First payment month<span class="text-red-600" aria-hidden="true"> *</span>
           <select class="mt-1" formControlName="firstPaymentMonth" [attr.aria-invalid]="invalid('firstPaymentMonth')">
             @for (m of months; track m) { <option [value]="m">{{ m }}</option> }
@@ -80,7 +80,7 @@ const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
         @if (customerId()) {
           <label>Opening balance<input class="mt-1 text-right" [value]="currentBalance() | number: '1.2-2'" readonly aria-describedby="customer-balance-help" /></label>
         } @else {
-          <label>Opening balance<input class="mt-1 text-right" type="number" inputmode="decimal" step="0.01" formControlName="openingBalance" aria-describedby="customer-balance-help" [attr.aria-invalid]="invalid('openingBalance')" /></label>
+          <label>Opening balance<input class="mt-1" type="number" inputmode="decimal" step="0.01" formControlName="openingBalance" aria-describedby="customer-balance-help" [attr.aria-invalid]="invalid('openingBalance')" /></label>
         }
         <div class="flex flex-wrap items-end gap-x-5 gap-y-2 pb-2">
           <label class="flex items-center gap-2 font-normal"><input type="checkbox" class="!w-auto" formControlName="smsAllowed" />SMS allowed</label>

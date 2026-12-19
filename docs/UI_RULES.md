@@ -41,6 +41,8 @@ These apply to every list and dialog, existing and new:
 - **Table row actions are icons, not words.** Use the shared `row-action` button with an `app-icon` (edit pencil, view eye, or an action-specific icon). Every icon button carries a `title` tooltip and an `aria-label` naming the action and the row.
 - **Empty cells show `-`** (hyphen), never `—`.
 - **Every modal has a closing X at the top right.** It behaves exactly like Escape: it is disabled while a save is in progress and goes through the same unsaved-changes confirmation as Cancel. Hide it only where closing is not allowed, such as a required first password change (`[closable]="false"`).
+- **Number inputs have no spinner buttons and their values are left aligned.** This is set once in `styles.css` for every `input[type="number"]`; do not add `text-right` to inputs. Totals shown as table text may stay right aligned.
+- **Date-range filters default to the last month:** From is the same day one month ago, To is today (`monthAgo()` and `isoDate()` from `accounts.service.ts`). Both fields set `[max]` to today so future dates are disabled, From's max is also the To date, and To's min is the From date.
 - **Dialog footer order:** `Save and add another` alone on the bottom left (where the form offers it). On the right: **Save** first, then **Cancel**, and Cancel has a red background (`cancel-button`). Read-only dialogs keep a single Close. The shared Yes/No confirmation keeps the owner's outlined No and orange Yes.
 
 ## Modal forms, details and messages
@@ -62,7 +64,7 @@ These apply to every list and dialog, existing and new:
 - Use environment/proxy configuration for the API origin. Keep HTTPS/proxy defaults working for both `ng serve` and `npm start`. Never put database credentials/connection strings in the frontend.
 - A client tenant selection is a routing hint only; the server validates and binds tenant identity to the session. No browser-trusted role, user/tenant ID or permission authority.
 - Preserve secure same-origin cookie/CSRF behavior. The salon project's browser token storage is not an instruction to replace this app's security model.
-- Reuse a shared server-backed PDF/A4 report rendering/preview/export path when report work is approved; do not add arbitrary browser-only print tables. Renderer selection and actual API contracts must be verified first; salon-specific renderer names are not existing Cristore endpoints.
+- All PDFs (invoices, payment receipts) and reports use the shared jsPDF renderer in `frontend/src/app/shared/pdf` (`PdfRendererService` + `PdfPreviewDialogComponent`), ported from the salon frontend (owner decision 19 December 2026). The data and every figure come from the API; the PDF is only drawn in the browser. Do not add other print paths or ad-hoc print tables.
 
 ## Owner manual UI acceptance
 

@@ -4,7 +4,7 @@ import { ApiError } from '../../api';
 import { AuthService } from '../../core/auth.service';
 import { IconComponent } from '../../shared/icon.component';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
-import { AccountsService, Expense, ExpenseFilter, isoDate, NamedItem, Supplier } from './accounts.service';
+import { AccountsService, Expense, ExpenseFilter, isoDate, monthAgo, NamedItem, Supplier } from './accounts.service';
 import { ExpenseDialogComponent } from './expense-dialog.component';
 import { PayDialogComponent } from './pay-dialog.component';
 
@@ -107,7 +107,7 @@ export class ExpensesTabComponent implements OnInit, OnDestroy {
   readonly canPay = computed(() => this.auth.can('expenses.pay'));
   readonly types = signal<NamedItem[]>([]);
   readonly suppliers = signal<Supplier[]>([]);
-  readonly filter = signal<ExpenseFilter>({ from: isoDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)), to: isoDate(), typeId: null, supplierId: null, status: 'all', search: '' });
+  readonly filter = signal<ExpenseFilter>({ from: monthAgo(), to: isoDate(), typeId: null, supplierId: null, status: 'all', search: '' });
   readonly items = signal<Expense[]>([]);
   readonly total = signal<number | null>(null);
   readonly totalAmount = signal(0);
