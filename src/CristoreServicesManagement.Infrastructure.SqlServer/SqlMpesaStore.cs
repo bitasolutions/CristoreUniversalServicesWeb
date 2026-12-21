@@ -1,3 +1,4 @@
+using CristoreServicesManagement.Domain;
 using System.Text.Json;
 using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Application.Tenancy;
@@ -17,7 +18,6 @@ namespace CristoreServicesManagement.Infrastructure.SqlServer;
 public sealed class SqlMpesaStore(ITenantConnectionFactory connections, TimeProvider clock) : IMpesaStore
 {
     public const int ExportMax = 50_000;
-    private static readonly TimeZoneInfo Nairobi = TimeZoneInfo.FindSystemTimeZoneById("Africa/Nairobi");
     private const string Columns = """
         idvouchermpesa AS Id, transaction_number AS TransactionNumber, customer_name AS CustomerName, entry_date AS EntryDate,
         transaction_date AS TransactionDate, transaction_time AS TransactionTime, tel AS Tel, amount AS Amount, CONVERT(bit, CASE WHEN status=1 THEN 1 ELSE 0 END) AS Matched
@@ -93,7 +93,7 @@ public sealed class SqlMpesaStore(ITenantConnectionFactory connections, TimeProv
             TransactionNumber = Ansi(row.TransactionNumber, 225), CustomerName = Ansi(row.CustomerName, 200), row.EntryDate, row.Amount,
             TransactionDate = Ansi(row.TransactionDate, 15), TransactionTime = Ansi(row.TransactionTime, 15), FullMessage = Ansi(row.FullMessage ?? "", -1),
             row.Status, Username = Ansi(row.Username, 45), Tel = Ansi(row.Tel, 15), UsedAt = Ansi(row.UsedAt, 50), row.FullMessageId,
-            DeletedBy = Ansi(deletedBy.Length > 225 ? deletedBy[..225] : deletedBy, 225), DeleteDate = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Nairobi).DateTime, row.Id
+            DeletedBy = Ansi(deletedBy.Length > 225 ? deletedBy[..225] : deletedBy, 225), DeleteDate = BusinessTime.Now(clock.GetUtcNow()), row.Id
         }, tx, cancellationToken: ct));
         await c.ExecuteAsync(new CommandDefinition("DELETE dbo.mpesa_details WHERE idvouchermpesa=@id", new { id }, tx, cancellationToken: ct));
         await c.ExecuteAsync(new CommandDefinition("INSERT app.AuditEvents(ActorId,Action,EntityType,EntityId,Details,RecordedUtc,CorrelationId) VALUES(@Id,N'MpesaPaymentDeleted',N'MpesaPayment',@entityId,@details,@now,@CorrelationId)",

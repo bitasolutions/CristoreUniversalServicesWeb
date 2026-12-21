@@ -1,45 +1,18 @@
 <div class="app-frame">
-  <header class="topbar">
+  <ejs-appbar class="topbar" colorMode="Dark" mode="Dense">
     <a class="brand" routerLink="/" aria-label="Cristore Services Management home"
       ><app-icon name="grid" class="h-4 w-4" /><span>Cristore</span
       ><span class="brand-divider"></span><span class="brand-product">Services</span></a
     >
     @if (auth.session(); as user) {
       <nav class="top-navigation" aria-label="Main navigation">
-        <a
-          routerLink="/"
-          routerLinkActive="nav-active"
-          [routerLinkActiveOptions]="{ exact: true }"
-          ariaCurrentWhenActive="page"
-          ><app-icon name="home" class="h-4 w-4" /><span>Home</span></a
-        >
-        @for (entry of navigation(); track entry.label) {
-          @if (entry.items.length === 1) {
-            <a [routerLink]="entry.items[0].route" routerLinkActive="nav-active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page"
-              ><app-icon [name]="entry.icon" class="h-4 w-4" /><span>{{ entry.label }}</span></a
-            >
-          } @else {
-            <div
-              class="nav-group"
-              [class.open]="openMenu() === entry.label"
-              routerLinkActive="nav-active"
-              (pointerenter)="$event.pointerType === 'mouse' && openMenu.set(entry.label)"
-              (pointerleave)="$event.pointerType === 'mouse' && openMenu.set(null)"
-            >
-              <button type="button" class="nav-trigger" aria-haspopup="true" [attr.aria-expanded]="openMenu() === entry.label"
-                (click)="openMenu.set(openMenu() === entry.label ? null : entry.label)"
-                ><app-icon [name]="entry.icon" class="h-4 w-4" /><span>{{ entry.label }}</span><app-icon name="chevron" class="h-3.5 w-3.5 opacity-70" /></button
-              >
-              <div class="nav-menu" [attr.aria-label]="entry.label + ' menu'">
-                @for (item of entry.items; track item.route) {
-                  <a [routerLink]="item.route" routerLinkActive="nav-item-active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page"
-                    (click)="openMenu.set(null)">{{ item.label }}</a>
-                }
-              </div>
-            </div>
-          }
-        }
+        <ejs-menu #menu cssClass="top-menu" [items]="menuItems()" [showItemOnClick]="false" [hamburgerMode]="narrow()" title="Menu" (select)="go($event)" (beforeItemRender)="itemRendered($event)">
+          <ng-template #template let-item>
+            <span class="top-menu-item">@if (iconFor(item.id); as icon) { <app-icon [name]="icon" class="h-4 w-4" /> }<span>{{ item.text }}</span></span>
+          </ng-template>
+        </ejs-menu>
       </nav>
+      <div class="e-appbar-spacer"></div>
       <div class="tenant-context" [title]="user.tenant.name">{{ user.tenant.name }}</div>
       <details class="account-menu" #accountMenu>
         <summary [title]="user.username">
@@ -71,9 +44,10 @@
         </div>
       </details>
     } @else {
+      <div class="e-appbar-spacer"></div>
       <span class="topbar-caption">Your company workspace</span>
     }
-  </header>
+  </ejs-appbar>
   <main id="main-content" class="main-content">
     @if (auth.state() === 'checking') {
       <section class="status-panel" role="status">

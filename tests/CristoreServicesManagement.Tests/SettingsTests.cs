@@ -186,4 +186,22 @@ public sealed class SettingsTests(IsolatedTenantDatabases databases)
         }
         finally { await db.ExecuteAsync("REVERT"); }
     }
+
+    [InternalSqlFact]
+    public async Task Migration016AddsTheSmsGatewayColumnsOlderDesktopDatabasesLack()
+    {
+        // An older desktop database (like a restored KijaniWaste) has company_details without UseSmsGatewayApp.
+        await using var db = new SqlConnection(databases.TenantB);
+        await db.ExecuteAsync("""
+            DECLARE @d sysname = (SELECT dc.name FROM sys.default_constraints dc JOIN sys.columns c ON c.default_object_id=dc.object_id
+                WHERE c.object_id=OBJECT_ID('dbo.company_details') AND c.name='UseSmsGatewayApp');
+            IF @d IS NOT NULL EXEC('ALTER TABLE dbo.company_details DROP CONSTRAINT ' + @d);
+            IF COL_LENGTH('dbo.company_details','UseSmsGatewayApp') IS NOT NULL ALTER TABLE dbo.company_details DROP COLUMN UseSmsGatewayApp;
+            """);
+        await IsolatedTenantDatabases.Script(databases.TenantB, "database/universal/016_desktop_sms_gateway_columns.sql");
+        await IsolatedTenantDatabases.Script(databases.TenantB, "database/universal/016_desktop_sms_gateway_columns.sql");
+        Assert.Equal(0, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM dbo.company_details WHERE UseSmsGatewayApp<>0"));
+        Assert.NotNull(await db.QuerySingleOrDefaultAsync<int?>("SELECT COL_LENGTH('dbo.customer','SmsGatewayAllowed')"));
+        Assert.Equal(0, await db.QuerySingleAsync<int>("SELECT is_nullable FROM sys.columns WHERE object_id=OBJECT_ID('dbo.company_details') AND name='UseSmsGatewayApp'"));
+    }
 }

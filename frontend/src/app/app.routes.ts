@@ -4,13 +4,19 @@ import { AuthService } from './core/auth.service';
 import { permissionGuard, sessionGuard } from './core/session.guard';
 
 const invoices = () => import('./features/invoices/invoices-page.component').then(m => m.InvoicesPageComponent);
+const billing = () => import('./features/billing/billing-page.component').then(m => m.BillingPageComponent);
 const accounts = () => import('./features/accounts/accounts.component').then(m => m.AccountsComponent);
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', canActivate: [sessionGuard], loadComponent: () => import('./features/home/home.component').then(m => m.HomeComponent), title: 'Home · Cristore Services Management' },
   { path: 'estates', canActivate: [sessionGuard, permissionGuard('estates.read')], loadComponent: () => import('./features/estates/estates.component').then(m => m.EstatesComponent), title: 'Estates · Cristore Services Management' },
   { path: 'customers', pathMatch: 'full', canActivate: [sessionGuard, permissionGuard('customers.read')], loadComponent: () => import('./features/customers/customers.component').then(m => m.CustomersComponent), title: 'Customers · Cristore Services Management' },
-  { path: 'customers/billing', canActivate: [sessionGuard, permissionGuard('billing.read')], loadComponent: () => import('./features/billing/billing-page.component').then(m => m.BillingPageComponent), title: 'Billing · Cristore Services Management' },
+  // Billing sections are separate screens under the top menu's Customers › Billing submenu (no tabs).
+  { path: 'customers/billing', pathMatch: 'full', canActivate: [sessionGuard, permissionGuard('billing.read')], data: { section: 'monthly' }, loadComponent: billing, title: 'Billing · Month by month · Cristore Services Management' },
+  { path: 'customers/billing/payments', canActivate: [sessionGuard, permissionGuard('billing.read')], loadComponent: () => import('./features/billing/payment-entries-page.component').then(m => m.PaymentEntriesPageComponent), title: 'Billing · Payments · Cristore Services Management' },
+  { path: 'customers/billing/generate', canActivate: [sessionGuard, permissionGuard('billing.read')], data: { section: 'generate' }, loadComponent: billing, title: 'Billing · Generate · Cristore Services Management' },
+  { path: 'customers/billing/runs', canActivate: [sessionGuard, permissionGuard('billing.read')], data: { section: 'runs' }, loadComponent: billing, title: 'Billing · Runs · Cristore Services Management' },
+  { path: 'customers/payment-entries', pathMatch: 'full', redirectTo: '/customers/billing/payments' },
   { path: 'customers/invoices', canActivate: [sessionGuard, permissionGuard('invoices.read')], data: { view: 'invoices' }, loadComponent: invoices, title: 'Invoices · Cristore Services Management' },
   { path: 'customers/payments', canActivate: [sessionGuard, permissionGuard('invoices.read')], data: { view: 'payments' }, loadComponent: invoices, title: 'Payments received · Cristore Services Management' },
   { path: 'customers/receivables', canActivate: [sessionGuard, permissionGuard('invoices.read')], data: { view: 'receivables' }, loadComponent: invoices, title: 'Receivables · Cristore Services Management' },

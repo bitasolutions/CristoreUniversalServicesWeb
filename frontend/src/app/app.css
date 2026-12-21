@@ -1,23 +1,12 @@
 :host { display: block; height: 100%; min-height: 0; min-width: 0; }
 .app-frame { display: flex; height: 100%; min-height: 0; min-width: 0; flex-direction: column; overflow: hidden; }
-.topbar { position: relative; z-index: 10; display: flex; flex-shrink: 0; align-items: center; min-width: 0; height: 40px; gap: 16px; padding: 0 12px; background: #0b2236; border-bottom: 3px solid transparent; border-image: linear-gradient(90deg, #318acd, #27bf8a, #ffc040, #ef5250) 1; color: #edf6ff; font-size: 13px; }
+/* The Syncfusion AppBar keeps the original top bar look; the Menu inside it is styled in styles.css (its items are drawn outside this component's styles). */
+.topbar { position: relative; z-index: 10; display: flex; flex-shrink: 0; align-items: center; min-width: 0; height: 40px; min-height: 40px; gap: 16px; padding: 0 12px; background: #0b2236; border-bottom: 3px solid transparent; border-image: linear-gradient(90deg, #318acd, #27bf8a, #ffc040, #ef5250) 1; color: #edf6ff; font-size: 13px; box-shadow: none; overflow: visible; }
 .brand { display: inline-flex; flex-shrink: 0; align-items: center; gap: 9px; text-decoration: none; font-weight: 600; color: #7dbbf0; }
 .brand-divider { height: 17px; width: 1px; background: #3b5265; }
 .brand-product { font-weight: 500; color: #c9e4ff; }
-.top-navigation { align-self: stretch; display: flex; min-width: 0; align-items: center; gap: 2px; }
-.top-navigation a { display: flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 4px; text-decoration: none; color: #c9dcec; }
-.top-navigation a:hover { color: #fff; background: #ffffff0b; }
-.top-navigation a.nav-active { color: #fff; background: #ffffff1a; }
-.nav-group { position: relative; display: flex; align-self: stretch; align-items: center; }
-.nav-trigger { display: flex; align-items: center; gap: 6px; padding: 5px 10px 5px 12px; border: 0; border-radius: 4px; background: transparent; color: #c9dcec; font: inherit; cursor: pointer; }
-.nav-trigger:hover, .nav-group.open .nav-trigger { color: #fff; background: #ffffff0b; }
-.nav-group.nav-active .nav-trigger { color: #fff; background: #ffffff1a; }
-.nav-menu { display: none; position: absolute; left: 0; top: 100%; z-index: 20; min-width: 190px; max-height: calc(100dvh - 56px); overflow: auto; padding: 6px; border: 1px solid #d6dfe6; border-radius: 7px; background: white; box-shadow: 0 10px 30px #0b223629; }
-.nav-group.open .nav-menu { display: block; }
-.top-navigation .nav-menu a { display: block; padding: 8px 10px; border-radius: 4px; color: #17324c; white-space: nowrap; }
-.top-navigation .nav-menu a:hover { background: #eff6ff; color: #17324c; }
-.top-navigation .nav-menu a.nav-item-active { background: #e0edff; color: #1d4ed8; font-weight: 600; }
-.tenant-context { margin-left: auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #7dbbf0; }
+.top-navigation { align-self: stretch; display: flex; min-width: 0; align-items: center; }
+.tenant-context { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #7dbbf0; }
 .account-menu { position: relative; flex-shrink: 0; max-width: 30%; }
 .account-menu summary { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; list-style: none; }
 .account-menu summary::-webkit-details-marker { display: none; }
@@ -26,7 +15,7 @@
 .account-dropdown p { padding: 7px 10px; font-size: 11px; color: #64748b; border-bottom: 1px solid #edf1f4; }
 .account-dropdown button { display: block; width: 100%; border: 0; border-radius: 4px; background: white; padding: 9px 10px; text-align: left; }
 .account-dropdown button:hover { background: #eff6ff; }
-.topbar-caption { margin-left: auto; font-size: 12px; color: #b4cadc; }
+.topbar-caption { font-size: 12px; color: #b4cadc; }
 .main-content { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; overflow: hidden; }
 .route-content { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; overflow: hidden; }
 .route-content > router-outlet { display: none; }
@@ -42,6 +31,5 @@
 @media (max-width: 640px) {
   .topbar { gap: 8px; padding-inline: 8px; }
   .brand-product, .brand-divider, .tenant-context, .topbar-caption { display: none; }
-  .account-menu { margin-left: auto; max-width: 40%; }
-  .top-navigation a, .nav-trigger { padding-inline: 8px; }
+  .account-menu { max-width: 40%; }
 }

@@ -23,7 +23,7 @@ public sealed class SqlExpenseStore(ITenantConnectionFactory connections, TimePr
     private static DbString Ansi(string? value, int length) => new() { Value = value, IsAnsi = true, Length = length };
     private static string Like(string value) => value.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]");
     private static string Version(object row) => Convert.ToBase64String(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(row)))[..22];
-    private DateTime Today => clock.GetLocalNow().Date;
+    private DateTime Today => BusinessTime.Today(clock.GetUtcNow());
     private async Task<SqlConnection> Open(CancellationToken ct) => (SqlConnection)await connections.OpenAsync(ct);
 
     // ---------- expense types (dbo.expenses_category) ----------

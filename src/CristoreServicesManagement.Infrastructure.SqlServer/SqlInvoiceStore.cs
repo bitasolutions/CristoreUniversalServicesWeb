@@ -27,7 +27,7 @@ public sealed partial class SqlInvoiceStore(ITenantConnectionFactory connections
                      WHERE a.invoiceid=i.id AND r.reversedutc IS NULL) p
         """;
 
-    private DateTime Today => clock.GetLocalNow().Date;
+    private DateTime Today => BusinessTime.Today(clock.GetUtcNow());
     private DateTime NowUtc => clock.GetUtcNow().UtcDateTime;
     private async Task<SqlConnection> Open(CancellationToken ct) => (SqlConnection)await connections.OpenAsync(ct);
 
@@ -168,7 +168,7 @@ public sealed partial class SqlInvoiceStore(ITenantConnectionFactory connections
 
     // ---------- shared ----------
 
-    private static async Task<PrintHeader> Header(SqlConnection c, CancellationToken ct)
+    internal static async Task<PrintHeader> Header(SqlConnection c, CancellationToken ct)
     {
         var h = await c.QuerySingleOrDefaultAsync<(string? Name, string? Address, string? Contact, string? Email, string? Footer1, string? Footer2)?>(new CommandDefinition(
             "SELECT TOP (1) name, address, contact, email, footer1, footer2 FROM dbo.company_details ORDER BY idcompany", cancellationToken: ct));

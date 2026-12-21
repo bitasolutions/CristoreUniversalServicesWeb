@@ -19,7 +19,7 @@ public sealed partial class SqlBillingStore(ITenantConnectionFactory connections
 {
     private const string Received = "CONVERT(decimal(15,2), b.january+b.february+b.march+b.april+b.may+b.june+b.july+b.august+b.september+b.october+b.november+b.december)";
 
-    private DateTime Today => clock.GetLocalNow().Date;
+    private DateTime Today => BusinessTime.Today(clock.GetUtcNow());
     private DateTime NowUtc => clock.GetUtcNow().UtcDateTime;
     private async Task<SqlConnection> Open(CancellationToken ct) => (SqlConnection)await connections.OpenAsync(ct);
 

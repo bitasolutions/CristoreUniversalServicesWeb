@@ -65,7 +65,7 @@ builder.Services.AddAuthorization(o => { foreach (var p in Permissions.All) o.Ad
     o.AddPolicy("roles.write", policy => policy.RequireAuthenticatedUser().RequireRole("admin"));
     // M12: the account list (names and balances) is needed by anyone who moves money, not only by money-account readers.
     o.AddPolicy("money-accounts.list", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-        new[] { "accounts.read", "expenses.write", "expenses.pay", "payments.receive", "billing.payments" }.Any(p => TenantSession.HasPermission(context.User, p)))); });
+        new[] { "accounts.read", "expenses.write", "expenses.pay", "payments.receive", "billing.payments", "billing.edit" }.Any(p => TenantSession.HasPermission(context.User, p)))); });
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
@@ -279,12 +279,22 @@ app.MapPost("/api/message-templates", async (MessageTemplateInput input, IMessag
 app.MapPut("/api/message-templates/{id:int}", async (int id, MessageTemplateUpdate update, IMessageTemplateStore store, HttpContext ctx, CancellationToken ct) => await store.Update(id, update, GetActor(ctx), ct) is { } t ? Results.Ok(t) : Results.NotFound()).RequireAuthorization("messages.write");
 // M13 regular-customer billing.
 app.MapGet("/api/billing/preview", async (int? year, int? estateId, string? flag, int? skip, int? take, IBillingStore store, CancellationToken ct) =>
-    Results.Ok(await store.Preview(year ?? BillingRules.DefaultYear(DateTime.Today), estateId, flag, skip ?? 0, take ?? 15, ct))).RequireAuthorization("billing.read");
+    Results.Ok(await store.Preview(year ?? BillingRules.DefaultYear(BusinessTime.Today(TimeProvider.System.GetUtcNow())), estateId, flag, skip ?? 0, take ?? 15, ct))).RequireAuthorization("billing.read");
 app.MapPost("/api/billing/runs", async (BillingRunInput input, IBillingStore store, HttpContext ctx, CancellationToken ct) => { var r = await store.Generate(input, GetActor(ctx), ct); return Results.Created($"/api/billing/runs/{r.Id}", r); }).RequireAuthorization("billing.generate");
 app.MapGet("/api/billing/runs", async (int? skip, int? take, IBillingStore store, CancellationToken ct) => Results.Ok(await store.Runs(skip ?? 0, take ?? 15, ct))).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/runs/{id:int}", async (int id, string? search, int? skip, int? take, IBillingStore store, CancellationToken ct) =>
     await store.Run(id, search, skip ?? 0, take ?? 15, ct) is { } r ? Results.Ok(r) : Results.NotFound()).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/estate-options", async (IApplicationStore store, CancellationToken ct) => Results.Ok(await store.Estates(ct))).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/monthly", async (int? year, int? estateId, string? search, bool? gapsOnly, string? balance, int? period, int? skip, int? take, bool? all, IBillingStore store, CancellationToken ct) =>
+    Results.Ok(await store.Monthly(new BillingMonthlyQuery(year ?? BusinessTime.Today(TimeProvider.System.GetUtcNow()).Year, estateId, search, gapsOnly ?? false, balance, period,
+        skip ?? 0, take ?? 15, all ?? false), ct))).RequireAuthorization("billing.read");
+app.MapPost("/api/billing/monthly/{rowId:int}/months/{month:int}", async (int rowId, int month, RegularMonthEditInput input, IBillingStore store, HttpContext ctx, CancellationToken ct) =>
+    await store.EditMonth(rowId, month, input, GetActor(ctx), ct) is { } e ? Results.Created($"/api/billing/edits/{e.Id}", e) : Results.NotFound()).RequireAuthorization("billing.edit");
+app.MapGet("/api/billing/edits/{id:int}", async (int id, IBillingStore store, CancellationToken ct) => await store.MonthEdit(id, ct) is { } e ? Results.Ok(e) : Results.NotFound()).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/entries", async (string? search, string? account, DateTime? from, DateTime? to, string? mode, string? kind, int? skip, int? take, IBillingStore store, CancellationToken ct) =>
+    Results.Ok(await store.Entries(search, from, to, mode, kind, skip ?? 0, take ?? 15, ct, account))).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/print-header", async (IBillingStore store, CancellationToken ct) => Results.Ok(await store.PrintHeader(ct))).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/customers/{account}/months", async (string account, IBillingStore store, CancellationToken ct) => Results.Ok(await store.OpenMonths(account, ct))).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/customers", async (string? search, IBillingStore store, CancellationToken ct) => Results.Ok(await store.Customers(search, ct))).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/payments", async (string? search, DateTime? from, DateTime? to, int? skip, int? take, IBillingStore store, CancellationToken ct) =>
     Results.Ok(await store.Payments(search, from, to, skip ?? 0, take ?? 15, ct))).RequireAuthorization("billing.read");
@@ -293,7 +303,7 @@ app.MapPost("/api/billing/payments", async (RegularPaymentInput input, IBillingS
 app.MapPost("/api/billing/payments/{id:int}/reverse", async (int id, RegularPaymentReverseInput input, IBillingStore store, HttpContext ctx, CancellationToken ct) =>
     await store.ReversePayment(id, input, GetActor(ctx), ct) is { } p ? Results.Ok(p) : Results.NotFound()).RequireAuthorization("billing.payments").RequireAuthorization("billing.reverse");
 app.MapGet("/api/money/income", async (DateTime? from, DateTime? to, int? accountId, string? source, int? skip, int? take, IMoneyStore store, CancellationToken ct) =>
-    Results.Ok(await store.Income(from ?? DateTime.Today.AddMonths(-1), to ?? DateTime.Today, accountId, source, skip ?? 0, take ?? 15, ct))).RequireAuthorization("accounts.read");
+    Results.Ok(await store.Income(from ?? BusinessTime.Today(TimeProvider.System.GetUtcNow()).AddMonths(-1), to ?? BusinessTime.Today(TimeProvider.System.GetUtcNow()), accountId, source, skip ?? 0, take ?? 15, ct))).RequireAuthorization("accounts.read");
 
 app.Run();
 

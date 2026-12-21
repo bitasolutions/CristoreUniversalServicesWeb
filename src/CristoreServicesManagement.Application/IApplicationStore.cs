@@ -4,7 +4,7 @@ namespace CristoreServicesManagement.Application;
 
 public static class Permissions
 {
-    public static readonly string[] All = ["estates.read", "estates.write", "customers.read", "customers.write", "opening-balances.read", "opening-balances.write", "settings.read", "settings.write", "messages.read", "messages.write", "messages.send", "mpesa.read", "mpesa.delete", "users.manage", "expenses.read", "expenses.write", "expenses.pay", "services.read", "services.write", "invoices.read", "invoices.write", "payments.receive", "accounts.read", "accounts.write", "billing.read", "billing.generate", "billing.payments", "billing.reverse"];
+    public static readonly string[] All = ["estates.read", "estates.write", "customers.read", "customers.write", "opening-balances.read", "opening-balances.write", "settings.read", "settings.write", "messages.read", "messages.write", "messages.send", "mpesa.read", "mpesa.delete", "users.manage", "expenses.read", "expenses.write", "expenses.pay", "services.read", "services.write", "invoices.read", "invoices.write", "payments.receive", "accounts.read", "accounts.write", "billing.read", "billing.generate", "billing.payments", "billing.reverse", "billing.edit"];
 }
 
 public sealed class ConcurrencyConflictException(string message) : Exception(message);
@@ -184,6 +184,18 @@ public interface IBillingStore
     Task<BillingRunView> Generate(BillingRunInput input, Actor actor, CancellationToken ct);
     Task<BillingRunList> Runs(int skip, int take, CancellationToken ct);
     Task<BillingRunPage?> Run(int id, string? search, int skip, int take, CancellationToken ct);
+    /// <summary>The desktop GeneralList: active customers' rows for a year, month by month, by estate, house number and name.
+    /// GapsOnly: only rows with a skipped month. All: every matching row (printing and Excel), ignoring Skip and Take.</summary>
+    Task<BillingMonthlyPage> Monthly(BillingMonthlyQuery query, CancellationToken ct);
+    /// <summary>Sets one month of a balance row (billing.edit); null when the row does not exist.</summary>
+    Task<RegularMonthEditView?> EditMonth(int rowId, int month, RegularMonthEditInput input, Actor actor, CancellationToken ct);
+    Task<RegularMonthEditView?> MonthEdit(int id, CancellationToken ct);
+    /// <summary>Every generated year of the customer with its months still open for payment, oldest first.</summary>
+    Task<IReadOnlyList<RegularOpenMonths>> OpenMonths(string account, CancellationToken ct);
+    /// <summary>The company name, address and footers printed on billing lists.</summary>
+    Task<PrintHeader> PrintHeader(CancellationToken ct);
+    /// <summary>Payments and month edits, newest first. mode: Cash, M-Pesa or Bank transfer; kind: Payment or Edit; account: one customer only (exact account number).</summary>
+    Task<PaymentEntryPage> Entries(string? search, DateTime? from, DateTime? to, string? mode, string? kind, int skip, int take, CancellationToken ct, string? account = null);
     /// <summary>Customers with at least one balance row (any status), max 20.</summary>
     Task<IReadOnlyList<RegularCustomerView>> Customers(string? search, CancellationToken ct);
     Task<RegularPaymentPage> Payments(string? search, DateTime? from, DateTime? to, int skip, int take, CancellationToken ct);

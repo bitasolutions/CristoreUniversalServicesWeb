@@ -9,13 +9,15 @@ using static CristoreServicesManagement.Infrastructure.SqlServer.StoreSql;
 namespace CristoreServicesManagement.Infrastructure.SqlServer;
 
 /// <summary>
-/// M13 regular-customer payments (port of the desktop payment entry: one paidtoday row and one statement line per payment, filed under
-/// the month received). All writes go through RegularPaymentPoster under BillingLock; numbers share the RCT- receipt series (M12).
+/// M13 regular-customer payments (port of the desktop payment entry: one paidtoday row and one statement line per payment). Owner,
+/// 21 December 2026: a payment is FOR a chosen billed month with nothing paid yet, of any generated year; the whole amount goes into that
+/// month (a lump sum is never split: the balance shows what it covers). All writes go through RegularPaymentPoster under BillingLock;
+/// numbers share the RCT- receipt series (M12).
 /// </summary>
 public sealed partial class SqlBillingStore
 {
     private const string PaymentSelect = """
-        SELECT p.id AS Id, p.number AS Number, p.account AS Account, ISNULL(c.name,'') AS Name, p.[date] AS [Date], p.[year] AS [Year], p.amount AS Amount,
+        SELECT p.id AS Id, p.number AS Number, p.account AS Account, ISNULL(c.name,'') AS Name, p.[date] AS [Date], p.[year] AS [Year], ISNULL(CAST(p.paidmonth AS int), MONTH(p.[date])) AS [Month], p.amount AS Amount,
           p.mode AS Mode, a.name AS AccountName, p.reference AS Reference, p.notes AS Notes, p.username AS Username, p.recordedutc AS RecordedUtc,
           CAST(CASE WHEN v.paymentid IS NULL THEN 0 ELSE 1 END AS bit) AS Reversed, v.reason AS ReverseReason, v.username AS ReversedBy
         FROM dbo.regular_payment p
@@ -24,10 +26,10 @@ public sealed partial class SqlBillingStore
         LEFT JOIN dbo.regular_payment_reversal v ON v.paymentid=p.id
         """;
 
-    private sealed record PaymentRow(int Id, string Number, string Account, string Name, DateTime Date, int Year, decimal Amount, string Mode, string AccountName,
+    private sealed record PaymentRow(int Id, string Number, string Account, string Name, DateTime Date, int Year, int Month, decimal Amount, string Mode, string AccountName,
         string? Reference, string? Notes, string Username, DateTime RecordedUtc, bool Reversed, string? ReverseReason, string? ReversedBy);
 
-    private static RegularPaymentView PaymentOf(PaymentRow r, IReadOnlyList<PaymentEffectView> effects) => new(r.Id, r.Number, r.Account, r.Name, r.Date, r.Year,
+    private static RegularPaymentView PaymentOf(PaymentRow r, IReadOnlyList<PaymentEffectView> effects) => new(r.Id, r.Number, r.Account, r.Name, r.Date, r.Year, r.Month,
         r.Amount, r.Mode, r.AccountName, r.Reference, r.Notes, r.Username, r.RecordedUtc, r.Reversed, r.ReverseReason, r.ReversedBy, effects);
 
     public async Task<IReadOnlyList<RegularCustomerView>> Customers(string? search, CancellationToken ct)
@@ -89,6 +91,11 @@ public sealed partial class SqlBillingStore
         var notes = ExpenseRules.Optional(input.Notes, 255, "Notes");
         var accountNo = (input.Account ?? "").Trim();
         if (accountNo.Length is 0 or > 45) throw new ArgumentException("Choose a customer.");
+        if (input.Month is not (>= 1 and <= 12)) throw new ArgumentException("Choose the month being paid for.");
+        var month = input.Month.Value;
+        var year = input.Year ?? date.Year;
+        if (year is < 2000 or > 2100) throw new ArgumentException("Choose the month being paid for.");
+        var column = BillingRules.MonthColumn(month);
 
         await using var c = await Open(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
@@ -96,9 +103,15 @@ public sealed partial class SqlBillingStore
         var customer = await c.QuerySingleOrDefaultAsync<(string Account, string Name)?>(new CommandDefinition(
             "SELECT account, name FROM dbo.customer WHERE account=@accountNo", new { accountNo = Ansi(accountNo, 45) }, tx, cancellationToken: ct))
             ?? throw new ArgumentException("Choose a customer.");
-        if (await c.ExecuteScalarAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM dbo.balance WHERE account=@account AND [year]=@year",
-                new { account = Ansi(customer.Account, 45), year = date.Year }, tx, cancellationToken: ct)) == 0)
-            throw new ArgumentException($"Generate {date.Year} billing first.");
+        var row = await c.QuerySingleOrDefaultAsync<(int StartingMonth, decimal Paid)?>(new CommandDefinition($"""
+            SELECT TOP (1) CASE WHEN StartingMonth BETWEEN 1 AND 12 THEN StartingMonth ELSE 1 END, ISNULL([{column}],0)
+            FROM dbo.balance WITH (UPDLOCK, HOLDLOCK) WHERE account=@account AND [year]=@year ORDER BY idbalance
+            """, new { account = Ansi(customer.Account, 45), year }, tx, cancellationToken: ct))
+            ?? throw new ArgumentException($"Generate {year} billing first.");
+        if (month < row.StartingMonth)
+            throw new ArgumentException($"{BillingRules.MonthName(month)} {year} is before this customer's first billed month ({BillingRules.MonthName(row.StartingMonth)}).");
+        if (row.Paid > 0)
+            throw new ArgumentException($"{BillingRules.MonthName(month)} {year} already has a payment. Choose a month with nothing paid, or ask someone who may edit months to change it.");
         // An M-Pesa code is recorded once: by the desktop (paidtoday) or by a web payment that has not been reversed.
         if (mode == "M-Pesa" && await c.ExecuteScalarAsync<int>(new CommandDefinition("""
                 SELECT COUNT(*) FROM dbo.paidtoday p WHERE p.transactionno=@reference
@@ -110,8 +123,8 @@ public sealed partial class SqlBillingStore
         var number = InvoiceRules.Number("RCT", await NextNumber(c, tx, "Receipt", ct));
         var username = await Username(c, tx, actor, ct);
         var id = await RegularPaymentPoster.Post(c, tx,
-            new(number, customer.Account, customer.Name, date, amount, mode, moneyAccount.Id, reference, notes, username), today, NowUtc, ct);
-        await Audit(c, tx, clock, actor, "RegularPaymentReceived", "RegularPayment", id, new { number, customer.Account, date, amount, mode, moneyAccount = moneyAccount.Name, reference }, ct);
+            new(number, customer.Account, customer.Name, date, year, month, amount, mode, moneyAccount.Id, reference, notes, username), today, NowUtc, ct);
+        await Audit(c, tx, clock, actor, "RegularPaymentReceived", "RegularPayment", id, new { number, customer.Account, date, year, month, amount, mode, moneyAccount = moneyAccount.Name, reference }, ct);
         var view = (await FullPayment(c, tx, id, ct))!;
         await tx.CommitAsync(ct);
         return view;
@@ -125,6 +138,11 @@ public sealed partial class SqlBillingStore
         await BillingLock.Take(c, tx, ct);
         if (await FullPayment(c, tx, id, ct) is not { } before) return null;
         if (before.Reversed) throw new ArgumentException("This payment is already reversed.");
+        // Reversing takes the amount back off the month; after a direct edit set that month, that would undo part of the edit.
+        if (await c.ExecuteScalarAsync<int>(new CommandDefinition("""
+                SELECT COUNT(*) FROM dbo.regular_month_edit WHERE account=@Account AND [year]=@Year AND [month]=@Month AND recordedutc >= @RecordedUtc
+                """, new { Account = Ansi(before.Account, 45), before.Year, Month = (byte)before.Month, before.RecordedUtc }, tx, cancellationToken: ct)) > 0)
+            throw new ArgumentException($"{BillingRules.MonthName(before.Month)} {before.Year} was edited after this payment. Edit the month instead of reversing the payment.");
         var username = await Username(c, tx, actor, ct);
         await RegularPaymentPoster.Reverse(c, tx, id, reason, username, Today, NowUtc, ct);
         await Audit(c, tx, clock, actor, "RegularPaymentReversed", "RegularPayment", id, new { before.Number, before.Account, before.Amount, reason }, ct);

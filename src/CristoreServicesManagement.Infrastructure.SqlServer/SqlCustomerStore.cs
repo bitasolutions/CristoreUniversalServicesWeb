@@ -17,7 +17,6 @@ namespace CristoreServicesManagement.Infrastructure.SqlServer;
 /// </summary>
 public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeProvider clock) : ICustomerStore
 {
-    private static readonly TimeZoneInfo Nairobi = TimeZoneInfo.FindSystemTimeZoneById("Africa/Nairobi");
     private const string Columns = """
         c.idcustomer AS Id, c.account AS Account, c.name AS Name, c.mpesaname AS MpesaName, c.contact1 AS Contact1, c.contact2 AS Contact2,
         c.status AS Status, c.account_date AS AccountDate, c.category AS Category, c.estateid AS EstateId, e.estate AS EstateName,
@@ -33,7 +32,7 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
 
     private static string Like(string value) => value.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]");
 
-    private DateTime Now() => TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Nairobi).DateTime;
+    private DateTime Now() => BusinessTime.Now(clock.GetUtcNow());
     private static DbString Ansi(string? value, int length) => new() { Value = value, IsAnsi = true, Length = length };
     private async Task<SqlConnection> Open(CancellationToken ct) => (SqlConnection)await connections.OpenAsync(ct);
 

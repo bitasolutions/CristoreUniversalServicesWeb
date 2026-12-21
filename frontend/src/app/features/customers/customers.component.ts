@@ -6,6 +6,7 @@ import { IconComponent } from '../../shared/icon.component';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
 import { CustomerDialogComponent, PERIODS } from './customer-dialog.component';
 import { CustomersService } from './customers.service';
+import { EstatePickerComponent } from '../../shared/estate-picker.component';
 
 const PAGE = 15;
 
@@ -15,7 +16,7 @@ const PAGE = 15;
  * account column hidden, account date shown; icon row actions.
  */
 @Component({
-  selector: 'app-customers', imports: [DatePipe, DecimalPipe, IconComponent, RecordsPagerComponent, CustomerDialogComponent], host: { class: 'workspace-screen' },
+  selector: 'app-customers', imports: [DatePipe, DecimalPipe, IconComponent, RecordsPagerComponent, CustomerDialogComponent, EstatePickerComponent], host: { class: 'workspace-screen' },
   template: `
     <header class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 pb-3">
       <h1 class="flex min-w-0 items-center gap-2 text-lg font-semibold"><app-icon name="customers" class="h-6 w-6 text-blue-700" />Customers</h1>
@@ -23,12 +24,7 @@ const PAGE = 15;
         <label class="min-w-44 max-w-72 flex-1"><span class="sr-only">Search customers</span>
           <input type="search" placeholder="Name, M-Pesa name, phone, account or house code" [value]="search()" (input)="onSearch($any($event.target).value)" maxlength="100" autocomplete="off" />
         </label>
-        <label class="w-48"><span class="sr-only">Estate</span>
-          <select (change)="onEstate($any($event.target).value)" [disabled]="estatesLoading()">
-            <option value="" [selected]="estateId() === null">{{ estatesLoading() ? 'Loading estates…' : 'All estates' }}</option>
-            @for (e of estates(); track e.id) { <option [value]="e.id" [selected]="estateId() === e.id">{{ e.code }} - {{ e.name }}</option> }
-          </select>
-        </label>
+        <app-estate-picker class="w-64" [estates]="estates()" [value]="estateId()" [loading]="estatesLoading()" allLabel="All estates" (picked)="onEstate($event)" />
         <label class="w-36"><span class="sr-only">House no.</span>
           <input type="search" [placeholder]="estateId() === null ? 'Pick an estate first' : 'House no.'" [value]="houseNo()" [disabled]="estateId() === null"
             [attr.title]="estateId() === null ? 'Choose an estate to filter by house no.' : null" (input)="onHouseNo($any($event.target).value)" maxlength="45" autocomplete="off" />
@@ -129,9 +125,9 @@ export class CustomersComponent implements OnInit, OnDestroy {
   period(value: number | null): string { return PERIODS.find(p => p.value === value)?.label ?? '-'; }
   onSearch(value: string): void { this.search.set(value); this.debounce(); }
   onHouseNo(value: string): void { this.houseNo.set(value); this.debounce(); }
-  onEstate(value: string): void {
-    this.estateId.set(value ? Number(value) : null);
-    if (!value) this.houseNo.set(''); // the house no. filter only applies within an estate
+  onEstate(id: number | null): void {
+    this.estateId.set(id);
+    if (id === null) this.houseNo.set(''); // the house no. filter only applies within an estate
     void this.reload();
   }
   onStatus(value: string): void { this.status.set(value); void this.reload(); }

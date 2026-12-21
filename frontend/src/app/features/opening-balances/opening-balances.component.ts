@@ -6,12 +6,13 @@ import { IconComponent } from '../../shared/icon.component';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
 import { BalanceMode, OpeningBalanceDialogComponent } from './opening-balance-dialog.component';
 import { OpeningBalancesService } from './opening-balances.service';
+import { EstatePickerComponent } from '../../shared/estate-picker.component';
 
 const PAGE = 15;
 
 /** Port of the desktop GeneralList yearly balances grid (opening-balance and charges actions only). Server-side paging. */
 @Component({
-  selector: 'app-opening-balances', imports: [DecimalPipe, IconComponent, RecordsPagerComponent, OpeningBalanceDialogComponent], host: { class: 'workspace-screen' },
+  selector: 'app-opening-balances', imports: [DecimalPipe, IconComponent, RecordsPagerComponent, OpeningBalanceDialogComponent, EstatePickerComponent], host: { class: 'workspace-screen' },
   template: `
     <header class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 pb-3">
       <h1 class="flex min-w-0 items-center gap-2 text-lg font-semibold"><app-icon name="balance" class="h-6 w-6 text-blue-700" />Opening balances</h1>
@@ -24,12 +25,7 @@ const PAGE = 15;
         <label class="min-w-44 max-w-72 flex-1"><span class="sr-only">Search balances</span>
           <input type="search" placeholder="Name, account or house code" [value]="search()" (input)="onSearch($any($event.target).value)" maxlength="100" autocomplete="off" />
         </label>
-        <label class="w-52"><span class="sr-only">Estate</span>
-          <select (change)="onEstate($any($event.target).value)">
-            <option value="">All estates</option>
-            @for (e of estates(); track e.id) { <option [value]="e.id" [selected]="estateId() === e.id">{{ e.code }} — {{ e.name }}</option> }
-          </select>
-        </label>
+        <app-estate-picker class="w-64" [estates]="estates()" [value]="estateId()" allLabel="All estates" (picked)="onEstate($event)" />
         <button type="button" class="secondary" [disabled]="loading()" (click)="reload()">Refresh</button>
       </div>
     </header>
@@ -130,7 +126,7 @@ export class OpeningBalancesComponent implements OnInit, OnDestroy {
   }
 
   onYear(value: string): void { this.year.set(Number(value)); void this.reload(); }
-  onEstate(value: string): void { this.estateId.set(value ? Number(value) : null); void this.reload(); }
+  onEstate(id: number | null): void { this.estateId.set(id); void this.reload(); }
   onSearch(value: string): void {
     this.search.set(value);
     clearTimeout(this.searchTimer);

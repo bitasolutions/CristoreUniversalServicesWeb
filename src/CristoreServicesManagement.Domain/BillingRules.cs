@@ -19,6 +19,9 @@ public static class BillingRules
     /// <summary>paidtoday.paidmonth and the payment statement invoice_no, e.g. "august/2026".</summary>
     public static string PaidMonth(DateTime date) => $"{date.ToString("MMMM", CultureInfo.InvariantCulture).ToLowerInvariant()}/{date.Year}";
 
+    /// <summary>"March": the month as people read it.</summary>
+    public static string MonthName(int month) => CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month is >= 1 and <= 12 ? month : throw new ArgumentOutOfRangeException(nameof(month)));
+
     /// <summary>The only source of dbo.balance month column names put into SQL text.</summary>
     public static string MonthColumn(int month) =>
         month is >= 1 and <= 12 ? Columns[month - 1] : throw new ArgumentOutOfRangeException(nameof(month));

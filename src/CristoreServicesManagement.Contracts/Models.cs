@@ -176,17 +176,44 @@ public sealed record BillingRunLineView(string Account, string Name, int Balance
     decimal? PreviousCharges, decimal? PreviousBf, decimal? PreviousReceived, decimal NewBf, string Flags);
 public sealed record BillingRunPage(BillingRunView Run, IReadOnlyList<BillingRunLineView> Items, int Total);
 
+/// <summary>One desktop balance row month by month (GeneralList). Months[0] is January. A payment is a lump sum in the month it is for,
+/// so a month is judged by the running balance: States[i] is "none" (before StartingMonth), "skipped" (due, nothing in it and still
+/// owing then), "short" (due, paid below the charge and still owing then), "covered" (nothing in it but paid ahead), "paid", or
+/// "future" (not due yet, nothing in it). Gaps counts skipped months, Short counts short ones. A month is due up to UpToMonth.</summary>
+public sealed record BillingMonthlyRow(int RowId, string Account, string Name, string? Contact, string? HouseNo, string? EstateName, decimal Charges,
+    decimal Bf, int StartingMonth, IReadOnlyList<decimal> Months, decimal Paid, decimal Balance, int Gaps, int Short, IReadOnlyList<string> States,
+    int PaymentPeriod);
+/// <summary>UpToMonth: 12 for a closed year, this month for the current year, 0 for a future year.</summary>
+public sealed record BillingMonthlyPage(int Year, int UpToMonth, IReadOnlyList<BillingMonthlyRow> Items, int Total, IReadOnlyList<decimal> MonthTotals, int CustomersWithGaps);
+/// <summary>balance: "owing" (balance above zero), "clear" (zero or credit) or null. period: the customer's payment period (1, 3, 6, 12) or null.</summary>
+public sealed record BillingMonthlyQuery(int Year, int? EstateId, string? Search, bool GapsOnly, string? Balance, int? Period, int Skip, int Take, bool All = false);
 /// <summary>M13 regular customer for receiving payments: the latest balance row's year and its balance now.</summary>
 public sealed record RegularCustomerView(string Account, string Name, string? Contact, string? EstateName, string HouseNo, string Status, decimal Charges,
     int? Year, decimal? Balance);
-public sealed record RegularPaymentInput(string? Account, DateTime Date, decimal Amount, string? Mode, int? AccountId, string? Reference, string? Notes);
+/// <summary>A generated year of a customer: Open lists the billed months (StartingMonth to December) with nothing paid yet.</summary>
+public sealed record RegularOpenMonths(int Year, int StartingMonth, decimal Charges, IReadOnlyList<decimal> Months, IReadOnlyList<int> Open);
+/// <summary>Year and Month: the month being paid for (a billed month with nothing paid). The amount is a lump sum in that month.</summary>
+public sealed record RegularPaymentInput(string? Account, DateTime Date, decimal Amount, string? Mode, int? AccountId, string? Reference, string? Notes,
+    int? Year = null, int? Month = null);
 /// <summary>One value a payment or its reversal changed. Column "(new row)" means a row was added; After is then its amount.</summary>
 public sealed record PaymentEffectView(bool Reversal, string Table, int RowId, string Column, decimal? Before, decimal? After);
-public sealed record RegularPaymentView(int Id, string Number, string Account, string Name, DateTime Date, int Year, decimal Amount, string Mode,
+/// <summary>Year and Month: the month the payment is for.</summary>
+public sealed record RegularPaymentView(int Id, string Number, string Account, string Name, DateTime Date, int Year, int Month, decimal Amount, string Mode,
     string AccountName, string? Reference, string? Notes, string Username, DateTime RecordedUtc, bool Reversed, string? ReverseReason, string? ReversedBy,
     IReadOnlyList<PaymentEffectView> Effects);
 public sealed record RegularPaymentPage(IReadOnlyList<RegularPaymentView> Items, int Total, decimal TotalAmount);
 public sealed record RegularPaymentReverseInput(string? Reason);
+/// <summary>Set one month of a balance row to Amount. Expected is the amount the user saw (a different current amount is a conflict).
+/// The difference is income (rise) or a correction (drop) in the money account of Mode on Date.</summary>
+public sealed record RegularMonthEditInput(decimal Expected, decimal Amount, DateTime Date, string? Mode, int? AccountId, string? Reference, string? Reason);
+public sealed record RegularMonthEditView(int Id, string Number, string Account, string Name, int Year, int Month, decimal Before, decimal After,
+    DateTime Date, string Mode, string AccountName, string? Reference, string Reason, string Username, DateTime RecordedUtc, IReadOnlyList<PaymentEffectView> Effects);
+/// <summary>A payment (Kind "Payment") or a month edit (Kind "Edit"). Amount: the payment, or After - Before for an edit.</summary>
+public sealed record PaymentEntryView(string Kind, int Id, string Number, DateTime Date, DateTime RecordedUtc, string Account, string Name, int Year, int Month,
+    decimal Amount, decimal? Before, decimal? After, string Mode, string AccountName, string? Reference, string? Note, string Username, bool Reversed);
+public sealed record ModeTotal(string Mode, int Count, decimal Amount);
+/// <summary>TotalAmount and ByMode leave reversed payments out.</summary>
+public sealed record PaymentEntryPage(IReadOnlyList<PaymentEntryView> Items, int Total, decimal TotalAmount, IReadOnlyList<ModeTotal> ByMode);
 
 /// <summary>M13 income: money received into the money accounts (regular payments and invoice payments, net of reversals).</summary>
 public sealed record IncomeLineView(int Id, DateTime Date, string AccountName, string Source, int SourceId, string Description, decimal Amount, string Username);

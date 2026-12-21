@@ -1,5 +1,5 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, effect, inject, input, OnDestroy, output, signal, untracked } from '@angular/core';
+import { Component, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiError } from '../../api';
 import { DialogComponent } from '../../shared/dialog.component';
@@ -7,41 +7,49 @@ import { DialogService } from '../../shared/dialog.service';
 import { isoDate } from '../accounts/accounts.service';
 import { paymentFields } from '../money/money.service';
 import { PaymentModeFieldsComponent } from '../money/payment-mode-fields.component';
-import { BillingService, RegularCustomer, RegularPayment } from './billing.service';
+import { BillingService, MONTH_NAMES, RegularCustomer, RegularOpenMonths, RegularPayment } from './billing.service';
+import { RegularCustomerPickerComponent } from './regular-customer-picker.component';
 
 /**
- * M13 receive a payment from a regular customer: Cash, M-Pesa or Bank transfer, in whole shillings. The server files it under the
- * month received (as the desktop does), records it as income in the money account and keeps every value it changed.
+ * M13 receive a payment from a regular customer: Cash, M-Pesa or Bank transfer, in whole shillings, FOR a month the user picks
+ * (only billed months with nothing paid). The whole amount goes to that month, never split (owner, 21 December 2026): the balance
+ * (months due x charges + B/F - paid) then shows what is covered. The server records it as income and keeps every value it changed.
  */
 @Component({
-  selector: 'app-receive-regular-payment-dialog', imports: [ReactiveFormsModule, DialogComponent, PaymentModeFieldsComponent, DecimalPipe],
+  selector: 'app-receive-regular-payment-dialog', imports: [ReactiveFormsModule, DialogComponent, PaymentModeFieldsComponent, DecimalPipe, RegularCustomerPickerComponent],
   template: `
     <app-dialog [open]="open()" [busy]="busy()" [wide]="true" (dismissed)="cancel()" title="Receive payment"
-      [description]="customer() ? customer()!.name + ' · ' + customer()!.account : 'Regular customer payment, filed under the month it was received.'">
+      [description]="customer() ? customer()!.name + ' · ' + customer()!.account : 'Regular customer payment, for a month with nothing paid yet.'">
       <form id="regular-receive-form" [formGroup]="form" (ngSubmit)="save()" class="grid gap-3 sm:grid-cols-2" novalidate>
         <div class="sm:col-span-2">
           <span class="block text-sm font-medium">Customer<span class="text-red-600" aria-hidden="true"> *</span></span>
+          <app-regular-customer-picker class="mt-1" [value]="customer()" [invalid]="submitted() && !customer()" [disabled]="busy()" [autofocus]="true" (picked)="choose($event)" />
           @if (customer(); as c) {
-            <div class="mt-1 flex items-center gap-2 rounded-md border border-blue-300 bg-blue-50 px-3 py-2 text-sm">
-              <span class="min-w-0 flex-1 truncate"><strong>{{ c.name }}</strong> · {{ c.account }} · {{ c.estateName || '-' }} {{ c.houseNo }}
-                @if (c.status !== 'Active') { · <span class="text-amber-800">{{ c.status }}</span> }
-                · balance {{ c.year }}: <strong class="tabular-nums">{{ c.balance | number: '1.2-2' }}</strong></span>
-              <button type="button" class="text-xs font-semibold text-blue-700 underline" [disabled]="busy()" (click)="customer.set(null)">Change</button>
-            </div>
-          } @else {
-            <input class="mt-1" type="search" placeholder="Search by name, account, phone or house" maxlength="100" autocomplete="off"
-              [attr.aria-invalid]="submitted() && !customer()" (input)="onSearch($any($event.target).value)" data-dialog-initial-focus />
-            <ul class="mt-1 max-h-48 overflow-auto rounded-md border border-slate-200" aria-label="Matching customers">
-              @if (searching()) { <li class="p-3 text-sm text-slate-500" role="status">Searching…</li> }
-              @else if (results().length === 0) { <li class="p-3 text-sm text-slate-500">No customer with a billing year matches.</li> }
-              @for (r of results(); track r.account) {
-                <li><button type="button" class="flex w-full gap-2 border-t border-slate-100 px-3 py-1.5 text-left text-sm hover:bg-blue-50" (click)="choose(r)">
-                  <span class="min-w-0 flex-1 truncate"><strong>{{ r.name }}</strong> · {{ r.account }} · {{ r.estateName || '-' }} {{ r.houseNo }}</span>
-                  <span class="tabular-nums text-slate-600">{{ r.balance | number: '1.2-2' }}</span></button></li>
-              }
-            </ul>
+            <p class="mt-1 text-xs text-slate-600">{{ c.account }} · {{ c.estateName || '-' }} {{ c.houseNo }}
+              @if (c.status !== 'Active') { · <span class="text-amber-800">{{ c.status }}</span> }
+              @if (c.year) { · balance {{ c.year }}: <strong class="tabular-nums">{{ c.balance | number: '1.2-2' }}</strong> }</p>
           }
         </div>
+        @if (customer()) {
+          @if (loadingMonths()) { <p class="text-sm text-slate-500 sm:col-span-2" role="status">Loading open months…</p> }
+          @else if (openYears().length === 0) {
+            <p class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 sm:col-span-2" role="note">
+              No open month: every billed month of this customer has a payment, or no year is generated yet. Generate the next year, or ask someone who may edit months to change one.</p>
+          } @else {
+            <label>Year<span class="text-red-600" aria-hidden="true"> *</span>
+              <select class="mt-1" formControlName="year">
+                @for (y of openYears(); track y.year) { <option [ngValue]="y.year">{{ y.year }} ({{ y.open.length }} open)</option> }
+              </select>
+            </label>
+            <label>Month paid for<span class="text-red-600" aria-hidden="true"> *</span>
+              <select class="mt-1" formControlName="month" [attr.aria-invalid]="submitted() && form.controls.month.invalid">
+                <option [ngValue]="null">Choose the month</option>
+                @for (m of openInYear(); track m) { <option [ngValue]="m">{{ monthNames[m - 1] }}</option> }
+              </select>
+              <span class="mt-1 block text-xs text-slate-500">Only months with nothing paid. The whole amount goes to this month.</span>
+            </label>
+          }
+        }
         <label>Amount received (whole shillings)<span class="text-red-600" aria-hidden="true"> *</span>
           <input class="mt-1" type="number" inputmode="numeric" step="1" min="1" formControlName="amount" [attr.aria-invalid]="invalid('amount')" />
         </label>
@@ -61,7 +69,7 @@ import { BillingService, RegularCustomer, RegularPayment } from './billing.servi
       </div>
     </app-dialog>`
 })
-export class ReceiveRegularPaymentDialogComponent implements OnDestroy {
+export class ReceiveRegularPaymentDialogComponent {
   private readonly billing = inject(BillingService);
   private readonly dialogs = inject(DialogService);
   readonly open = input(false);
@@ -72,11 +80,14 @@ export class ReceiveRegularPaymentDialogComponent implements OnDestroy {
   readonly error = signal('');
   readonly submitted = signal(false);
   readonly customer = signal<RegularCustomer | null>(null);
-  readonly results = signal<RegularCustomer[]>([]);
-  readonly searching = signal(false);
-  private ticket = 0;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  readonly monthNames = MONTH_NAMES;
+  readonly loadingMonths = signal(false);
+  readonly openYears = signal<RegularOpenMonths[]>([]);
+  readonly openInYear = signal<number[]>([]);
+  private monthsTicket = 0;
   readonly form = new FormGroup({
+    year: new FormControl<number | null>(null, Validators.required),
+    month: new FormControl<number | null>(null, Validators.required),
     amount: new FormControl<number | null>(null, [Validators.required, Validators.min(1)]),
     date: new FormControl(isoDate(), { nonNullable: true, validators: [Validators.required] }),
     notes: new FormControl('', { nonNullable: true }),
@@ -85,29 +96,45 @@ export class ReceiveRegularPaymentDialogComponent implements OnDestroy {
 
   constructor() {
     effect(() => { if (this.open()) untracked(() => this.reset()); });
+    this.form.controls.year.valueChanges.subscribe(y => {
+      this.openInYear.set(this.openYears().find(o => o.year === y)?.open ?? []);
+      if (!this.openInYear().includes(this.form.controls.month.value ?? 0)) this.form.controls.month.setValue(null);
+    });
   }
-  ngOnDestroy(): void { clearTimeout(this.timer); }
 
   private reset(): void {
-    this.form.reset({ amount: null, date: isoDate(), notes: '', payment: { paymentMode: 'M-Pesa', accountId: null, reference: '' } });
-    this.customer.set(null); this.results.set([]); this.submitted.set(false); this.error.set('');
-    void this.search('');
+    this.form.reset({ year: null, month: null, amount: null, date: isoDate(), notes: '', payment: { paymentMode: 'M-Pesa', accountId: null, reference: '' } });
+    this.customer.set(null); this.submitted.set(false); this.error.set(''); this.openYears.set([]); this.openInYear.set([]);
   }
 
-  onSearch(value: string): void { clearTimeout(this.timer); this.timer = setTimeout(() => void this.search(value), 300); }
-  private async search(value: string): Promise<void> {
-    const ticket = ++this.ticket;
-    this.searching.set(true);
-    try { const found = await this.billing.customers(value); if (ticket === this.ticket) this.results.set(found); }
-    catch { if (ticket === this.ticket) this.results.set([]); }
-    finally { if (ticket === this.ticket) this.searching.set(false); }
+  choose(c: RegularCustomer | null): void {
+    this.customer.set(c); this.form.markAsDirty();
+    this.openYears.set([]); this.form.controls.year.setValue(null);
+    if (c) void this.loadMonths(c.account);
   }
-  choose(c: RegularCustomer): void { this.customer.set(c); this.form.markAsDirty(); }
+
+  /** The customer's generated years with open months; the latest year that has one is chosen, the month is left to the user. */
+  private async loadMonths(account: string): Promise<void> {
+    const ticket = ++this.monthsTicket;
+    this.loadingMonths.set(true);
+    try {
+      const years = (await this.billing.openMonths(account)).filter(y => y.open.length > 0);
+      if (ticket !== this.monthsTicket) return;
+      this.openYears.set(years);
+      const now = new Date().getFullYear();
+      const pick = years.find(y => y.year === now) ?? years[years.length - 1] ?? null;
+      this.form.controls.year.setValue(pick?.year ?? null);
+    } catch (error) {
+      if (ticket === this.monthsTicket) this.error.set(error instanceof ApiError ? error.message : 'The open months could not be loaded.');
+    } finally { if (ticket === this.monthsTicket) this.loadingMonths.set(false); }
+  }
 
   invalid(name: 'amount' | 'date'): boolean { const c = this.form.controls[name]; return c.invalid && (c.touched || this.submitted()); }
   problem(): string {
     if (!this.customer()) return 'Choose the customer who paid.';
     const c = this.form.controls;
+    if (this.loadingMonths()) return 'Wait for the open months to load.';
+    if (c.year.invalid || c.month.invalid) return this.openYears().length ? 'Choose the month being paid for.' : 'This customer has no open month to pay for.';
     if (c.amount.invalid) return 'Enter the amount received.';
     if (!Number.isInteger(c.amount.value)) return 'Enter the amount in whole shillings.';
     if (c.date.invalid) return 'Enter the date received.';
@@ -127,7 +154,7 @@ export class ReceiveRegularPaymentDialogComponent implements OnDestroy {
       const payment = await this.billing.receive({
         account: customer.account, date: v.date, amount: v.amount!, mode: v.payment.paymentMode,
         accountId: v.payment.paymentMode === 'Bank transfer' ? v.payment.accountId : null,
-        reference: v.payment.reference.trim().toUpperCase() || null, notes: v.notes.trim() || null
+        reference: v.payment.reference.trim().toUpperCase() || null, notes: v.notes.trim() || null, year: v.year!, month: v.month!
       });
       this.form.markAsPristine();
       this.saved.emit(payment);

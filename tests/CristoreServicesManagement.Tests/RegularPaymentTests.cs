@@ -12,7 +12,7 @@ namespace CristoreServicesManagement.Tests;
 public sealed class RegularPaymentTests(IsolatedTenantDatabases databases)
 {
     private static readonly DateTime August29 = new(2026, 8, 29);
-    private static string Code() => "QX" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+    internal static string Code() => "QX" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
     private async Task<string> CustomerWithRows(params int[] years)
     {
@@ -25,8 +25,8 @@ public sealed class RegularPaymentTests(IsolatedTenantDatabases databases)
     private static async Task<decimal> Balance(HttpClient client, string kind) =>
         (await M12.Read<List<MoneyAccountView>>(await client.GetAsync("/api/money-accounts"))).Single(a => a.Kind == kind).Balance;
 
-    private static Task<HttpResponseMessage> Pay(HttpClient client, string account, decimal amount, DateTime date, string mode = "M-Pesa", string? reference = null) =>
-        client.PostAsJsonAsync("/api/billing/payments", new RegularPaymentInput(account, date, amount, mode, null, reference ?? (mode == "Cash" ? null : Code()), null));
+    internal static Task<HttpResponseMessage> Pay(HttpClient client, string account, decimal amount, DateTime date, string mode = "M-Pesa", string? reference = null, int? month = null, int? year = null) =>
+        client.PostAsJsonAsync("/api/billing/payments", new RegularPaymentInput(account, date, amount, mode, null, reference ?? (mode == "Cash" ? null : Code()), null, year ?? date.Year, month ?? date.Month));
 
     [InternalSqlFact]
     public async Task PaymentWritesDesktopRowsAndIncome()
@@ -61,17 +61,16 @@ public sealed class RegularPaymentTests(IsolatedTenantDatabases databases)
     }
 
     [InternalSqlFact]
-    public async Task SecondPaymentSameMonthAdds()
+    public async Task AMonthThatAlreadyHasAPaymentIsNotOfferedAgain()
     {
         var account = await CustomerWithRows(2026);
         var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
-        var pettyBefore = await Balance(client, "Cash");
         await M12.Read<RegularPaymentView>(await Pay(client, account, 1500, August29), HttpStatusCode.Created);
-        await M12.Read<RegularPaymentView>(await Pay(client, account, 500, August29.AddDays(-3), "Cash"), HttpStatusCode.Created);
+        var again = await Pay(client, account, 500, August29.AddDays(-3), "Cash");
+        Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
+        Assert.Contains("August 2026 already has a payment", await again.Content.ReadAsStringAsync());
         await using var db = new SqlConnection(databases.TenantA);
-        Assert.Equal(2000m, await db.QuerySingleAsync<decimal>("SELECT august FROM dbo.balance WHERE account=@account AND [year]=2026", new { account }));
-        Assert.Equal("CASH", await db.QuerySingleAsync<string>("SELECT paidmode FROM dbo.paidtoday WHERE customer=@account AND amount=500", new { account }));
-        Assert.Equal(pettyBefore + 500, await Balance(client, "Cash"));
+        Assert.Equal(1500m, await db.QuerySingleAsync<decimal>("SELECT august FROM dbo.balance WHERE account=@account AND [year]=2026", new { account }));
     }
 
     [InternalSqlFact]
@@ -191,7 +190,7 @@ public sealed class RegularPaymentTests(IsolatedTenantDatabases databases)
         Assert.Equal(HttpStatusCode.NotFound, (await Reverse(client, 990000 + Random.Shared.Next(1, 9999), "x")).StatusCode);
 
         var (host2, payer) = await M12.SignIn(databases, "billing.read", "billing.payments"); await using var _h2 = host2; using var _p = payer;
-        var other = await M12.Read<RegularPaymentView>(await Pay(payer, account, 100, August29), HttpStatusCode.Created);
+        var other = await M12.Read<RegularPaymentView>(await Pay(payer, account, 100, August29, month: 9), HttpStatusCode.Created);
         Assert.Equal(HttpStatusCode.Forbidden, (await Reverse(payer, other.Id, "No right")).StatusCode);
     }
 

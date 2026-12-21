@@ -169,6 +169,46 @@ public sealed class BillingTests(IsolatedTenantDatabases databases)
     }
 
     [InternalSqlFact]
+    public async Task MonthlyShowsEachMonthAndFlagsSkippedMonths()
+    {
+        const int y = 2025; // a closed year: all twelve months are due
+        var estate = await M13.Estate(databases.TenantA);
+        var a = await M13.Customer(databases.TenantA, estate, 100);
+        var b = await M13.Customer(databases.TenantA, estate, 100);
+        var c = await M13.Customer(databases.TenantA, estate, 100, accountDate: new DateTime(y, 6, 2));
+        await M13.Row(databases.TenantA, a, y, 100, bf: 0, received: 100);
+        await M13.Row(databases.TenantA, b, y, 100, bf: 50, received: 100);
+        await M13.Row(databases.TenantA, c, y, 100, bf: 0, received: 100, startingMonth: 6, month: 6);
+        await M13.Row(databases.TenantA, a, y + 1, 100, bf: 150, received: 0);
+        await using (var db = new SqlConnection(databases.TenantA))
+        {
+            // a: February skipped, March short (both while still owing). b: every month paid. c: joined in June, paid every month since.
+            await db.ExecuteAsync("UPDATE dbo.balance SET march=50,april=100,may=100,june=100,july=100,august=100,september=100,october=100,november=100,december=100 WHERE account=@a AND [year]=@y", new { a, y });
+            await db.ExecuteAsync("UPDATE dbo.balance SET february=100,march=100,april=100,may=100,june=100,july=100,august=100,september=100,october=100,november=100,december=100 WHERE account=@b AND [year]=@y", new { b, y });
+            await db.ExecuteAsync("UPDATE dbo.balance SET july=100,august=100,september=100,october=100,november=100,december=100 WHERE account=@c AND [year]=@y", new { c, y });
+        }
+        var (host, client) = await M12.SignIn(databases, "billing.read"); await using var _h = host; using var _c = client;
+
+        var page = await M12.Read<BillingMonthlyPage>(await client.GetAsync($"/api/billing/monthly?year={y}&estateId={estate}&take=50"));
+        Assert.Equal((3, 12, 1), (page.Total, page.UpToMonth, page.CustomersWithGaps));
+        var rows = page.Items.ToDictionary(r => r.Account);
+        Assert.Equal([100m, 0m, 50m, 100m, 100m, 100m, 100m, 100m, 100m, 100m, 100m, 100m], rows[a].Months);
+        Assert.Equal((1, 1, 1050m, 150m), (rows[a].Gaps, rows[a].Short, rows[a].Paid, rows[a].Balance));
+        Assert.Equal((0, 0, 1200m, 50m), (rows[b].Gaps, rows[b].Short, rows[b].Paid, rows[b].Balance));
+        Assert.Equal((6, 0, 0, 0m), (rows[c].StartingMonth, rows[c].Gaps, rows[c].Short, rows[c].Balance));
+        Assert.Equal((100m, 150m), (page.MonthTotals[1], page.MonthTotals[2]));
+        Assert.Equal(12, page.MonthTotals.Count);
+
+        var gaps = await M12.Read<BillingMonthlyPage>(await client.GetAsync($"/api/billing/monthly?year={y}&estateId={estate}&gapsOnly=true"));
+        Assert.Equal(a, Assert.Single(gaps.Items).Account);
+        var found = await M12.Read<BillingMonthlyPage>(await client.GetAsync($"/api/billing/monthly?year={y}&estateId={estate}&search={b}"));
+        Assert.Equal(b, Assert.Single(found.Items).Account);
+
+        var (h2, other) = await M12.SignIn(databases, "billing.payments"); await using var _h2 = h2; using var _o = other;
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync($"/api/billing/monthly?year={y}")).StatusCode);
+    }
+
+    [InternalSqlFact]
     public async Task Migration015IndexesTheDesktopBillingLookups()
     {
         foreach (var tenant in new[] { databases.TenantA, databases.TenantB })

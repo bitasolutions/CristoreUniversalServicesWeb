@@ -6,6 +6,7 @@ import { DialogService } from '../../shared/dialog.service';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
 import { BILLING_FLAGS, BillingPreview, BillingPreviewLine, BillingService, defaultBillingYear, MONTHS } from './billing.service';
 import { RunDialogComponent } from './run-dialog.component';
+import { EstatePickerComponent } from '../../shared/estate-picker.component';
 
 const PAGE = 15;
 const FLAG_CLASS: Record<string, string> = {
@@ -17,7 +18,7 @@ const FLAG_CLASS: Record<string, string> = {
  * or missing bill lines), with flags to check, then one confirmed Generate. Re-running only fills gaps.
  */
 @Component({
-  selector: 'app-billing-generate-tab', imports: [DecimalPipe, RecordsPagerComponent, RunDialogComponent],
+  selector: 'app-billing-generate-tab', imports: [DecimalPipe, RecordsPagerComponent, RunDialogComponent, EstatePickerComponent],
   host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
     <div class="flex shrink-0 flex-wrap items-end gap-2 px-4 pb-3">
@@ -26,12 +27,9 @@ const FLAG_CLASS: Record<string, string> = {
           @for (y of years; track y) { <option [value]="y">{{ y }}</option> }
         </select>
       </label>
-      <label class="w-48 text-xs">Estate
-        <select class="mt-0.5" (change)="setEstate($any($event.target).value)">
-          <option value="">All estates</option>
-          @for (e of estates(); track e.id) { <option [value]="e.id">{{ e.name }}</option> }
-        </select>
-      </label>
+      <div class="w-64 text-xs">Estate
+        <app-estate-picker class="mt-0.5" [estates]="estates()" [value]="estateId()" allLabel="All estates" (picked)="setEstate($event)" />
+      </div>
       <label class="w-44 text-xs">Show
         <select class="mt-0.5" (change)="setFlag($any($event.target).value)">
           <option value="">All customers</option>
@@ -127,7 +125,7 @@ export class GenerateTabComponent implements OnInit {
   }
 
   setYear(y: number): void { this.year.set(y); this.notice.set(''); void this.reload(); }
-  setEstate(v: string): void { this.estateId.set(v ? Number(v) : null); void this.reload(); }
+  setEstate(id: number | null): void { this.estateId.set(id); void this.reload(); }
   setFlag(v: string): void { this.flag.set(v); void this.reload(); }
   async reload(): Promise<void> { await this.fetch(0); }
   async more(): Promise<void> { if (!this.loading()) await this.fetch(this.items().length); }

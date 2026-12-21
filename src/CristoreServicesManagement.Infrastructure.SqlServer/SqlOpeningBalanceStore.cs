@@ -17,7 +17,6 @@ namespace CristoreServicesManagement.Infrastructure.SqlServer;
 /// </summary>
 public sealed class SqlOpeningBalanceStore(ITenantConnectionFactory connections, TimeProvider clock) : IOpeningBalanceStore
 {
-    private static readonly TimeZoneInfo Nairobi = TimeZoneInfo.FindSystemTimeZoneById("Africa/Nairobi");
     private const string Paid = "(b.january+b.february+b.march+b.april+b.may+b.june+b.july+b.august+b.september+b.october+b.november+b.december)";
     private const string Columns = $"""
         b.idbalance AS Id, b.account AS Account, c.name AS Name, c.estate_no AS HouseCode, b.estateid AS EstateId, e.estate AS EstateName,
@@ -26,7 +25,7 @@ public sealed class SqlOpeningBalanceStore(ITenantConnectionFactory connections,
         """;
     private const string Joins = "LEFT JOIN dbo.customer c ON c.account=b.account LEFT JOIN dbo.estate e ON e.id=b.estateid";
 
-    private DateTime Now() => TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Nairobi).DateTime;
+    private DateTime Now() => BusinessTime.Now(clock.GetUtcNow());
     private static DbString Ansi(string? value, int length) => new() { Value = value, IsAnsi = true, Length = length };
     private async Task<SqlConnection> Open(CancellationToken ct) => (SqlConnection)await connections.OpenAsync(ct);
 

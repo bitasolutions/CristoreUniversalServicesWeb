@@ -103,9 +103,9 @@ public sealed class MoneyAccountTests(IsolatedTenantDatabases databases)
         var estate = await M13.Estate(databases.TenantA);
         var account = await M13.Customer(databases.TenantA, estate, 500);
         await M13.Row(databases.TenantA, account, 2026, 500, 0, 0);
-        await M12.Read<RegularPaymentView>(await client.PostAsJsonAsync("/api/billing/payments", new RegularPaymentInput(account, from, 1000, "Cash", null, null, null)), HttpStatusCode.Created);
+        await M12.Read<RegularPaymentView>(await client.PostAsJsonAsync("/api/billing/payments", new RegularPaymentInput(account, from, 1000, "Cash", null, null, null, 2026, 1)), HttpStatusCode.Created);
         var wrong = await M12.Read<RegularPaymentView>(await client.PostAsJsonAsync("/api/billing/payments",
-            new RegularPaymentInput(account, from, 200, "M-Pesa", null, "QI" + Guid.NewGuid().ToString("N")[..8], null)), HttpStatusCode.Created);
+            new RegularPaymentInput(account, from, 200, "M-Pesa", null, "QI" + Guid.NewGuid().ToString("N")[..8], null, 2026, 2)), HttpStatusCode.Created);
         await M12.Read<RegularPaymentView>(await client.PostAsJsonAsync($"/api/billing/payments/{wrong.Id}/reverse", new RegularPaymentReverseInput("Wrong")));
         var credit = await Customers.Create(databases.TenantA, "Credit");
         var invoice = await M12.Read<InvoiceView>(await client.PostAsJsonAsync("/api/invoices",

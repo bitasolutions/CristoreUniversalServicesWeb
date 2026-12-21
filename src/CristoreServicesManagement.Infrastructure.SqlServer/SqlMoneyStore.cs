@@ -23,7 +23,7 @@ public sealed class SqlMoneyStore(ITenantConnectionFactory connections, TimeProv
         OUTER APPLY (SELECT SUM(amount) AS Moved FROM dbo.money_movement WHERE accountid=a.id) m
         """;
 
-    private DateTime Today => clock.GetLocalNow().Date;
+    private DateTime Today => BusinessTime.Today(clock.GetUtcNow());
     private async Task<SqlConnection> Open(CancellationToken ct) => (SqlConnection)await connections.OpenAsync(ct);
 
     public async Task<IReadOnlyList<MoneyAccountView>> Accounts(CancellationToken ct)

@@ -63,6 +63,16 @@ public class RulesTests
     }
 
     [Fact]
+    public void BusinessTimeIsEastAfricaTimeWhateverTheServerZone()
+    {
+        // 22:30 UTC on 31 Dec is 01:30 EAT on 1 Jan: the business day and billing year are already the new ones.
+        var utc = new DateTimeOffset(2026, 12, 31, 22, 30, 0, TimeSpan.Zero);
+        Assert.Equal(new DateTime(2027, 1, 1, 1, 30, 0), BusinessTime.Now(utc));
+        Assert.Equal(new DateTime(2027, 1, 1), BusinessTime.Today(utc));
+        Assert.Equal(new DateTime(2027, 1, 1), BusinessTime.Today(new DateTimeOffset(2026, 12, 31, 23, 30, 0, TimeSpan.FromHours(-5)).AddHours(-4)));
+    }
+
+    [Fact]
     public void BillingRulesMatchTheDesktop()
     {
         Assert.Equal("Jan/2027", BillingRules.BillLabel(2027, 1));

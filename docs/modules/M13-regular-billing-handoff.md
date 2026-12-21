@@ -39,16 +39,37 @@ Spec: docs/superpowers/specs/2026-12-19-m13-regular-billing-design.md. Plan: doc
 - **Why:** the live tenants have only primary keys on these tables. Without the indexes, each customer lookup in **Generate** and each M-Pesa duplicate check scans the whole table while holding locks.
 - No table, column or row changes. The desktop app's queries only get faster.
 
+## Migration 016_desktop_sms_gateway_columns.sql (additive)
+- Adds `company_details.UseSmsGatewayApp` and `customer.SmsGatewayAllowed` (`bit NOT NULL DEFAULT 0`, as the desktop's Update002 does), only where missing.
+- **Why:** a database last opened by an older desktop build (the restored KijaniWaste) lacked `UseSmsGatewayApp`, so Settings failed with "Invalid column name".
+
+## Migration 017_billing_months_and_edits.sql (additive)
+- `regular_payment.paidmonth` (1–12, nullable): the month a payment is for. Older payments are read by the month of their date.
+- New permission `billing.edit`, also given to the built-in **User** role (the owner rule: User gets everything except users.manage). Remove it in Users and roles if it is not wanted.
+- `regular_month_edit` (EDT- numbers) and `regular_month_edit_effect`: each direct month change with before, after, mode, account, reference, reason, who and when, and every value it changed.
+- `money_movement` source kind `CustomerPaymentEdit`, and a `MonthEdit` document counter.
+
+## Owner rules, 21 December 2026
+- **A payment is for a month the user picks**, and only a billed month with nothing paid is offered. The amount is a lump sum in that month and is never split.
+- **A month is judged by the running balance** (desktop SendSms: months due × charges + B/F − paid). For example, 900 paid in May against charges of 300 covers June and July, so they do not show as skipped. Someone who pays the whole year in January never shows a debt.
+- **Direct month change** (double-click, billing.edit): sets the month to the new amount and keeps the difference. A rise is income into the chosen Cash, M-Pesa or bank account; a drop is a correction out of it. A reason is required. A payment whose month was changed later cannot be reversed; change the month instead.
+
 ## API
 - **Billing year:**
   - `GET /api/billing/preview?year&estateId&flag&skip&take` (billing.read): computed by the server; nothing is written.
   - `POST /api/billing/runs {year}` (billing.generate): allowed for last year, this year or next year. It recomputes under the lock, adds only missing rows and bills, and records the run. When there is nothing to add it returns 400 "Nothing to generate".
   - `GET /api/billing/runs` and `GET /api/billing/runs/{id}?search` (billing.read).
   - `GET /api/billing/estate-options` (billing.read).
+  - `GET /api/billing/monthly?year&estateId&search&gapsOnly&balance=owing|clear&period=1|3|6|12&all&skip&take` (billing.read): active customers' rows, sorted by estate, house number (letters, then the number in numeric order) and name. Each row has the twelve months, `states` (none, skipped, short, covered, paid, future), `gaps` and `short`. `all=true` returns every matching row (used for print and Excel).
+  - `POST /api/billing/monthly/{rowId}/months/{month} {expected, amount, date, mode, accountId, reference, reason}` (billing.edit): returns 409 when the month changed since it was opened.
+  - `GET /api/billing/edits/{id}` (billing.read): one month change with its effects.
+  - `GET /api/billing/print-header` (billing.read): the company details for printouts.
 - **Payments:**
   - `GET /api/billing/customers?search` (billing.read): customers with a balance row and their current balance.
   - `GET /api/billing/payments` and `GET /api/billing/payments/{id}` (billing.read). The detail includes `effects`.
-  - `POST /api/billing/payments` (billing.payments).
+  - `GET /api/billing/customers/{account}/months` (billing.read): each generated year with its open months.
+  - `POST /api/billing/payments` (billing.payments): `year` and `month` are required, and the month must be open.
+  - `GET /api/billing/entries?from&to&mode&kind=Payment|Edit&search&account&skip&take` (billing.read): payments and month changes, newest first, with totals by mode (reversed payments not counted). `account=` limits it to one customer (exact account number); the payment history uses it.
   - `POST /api/billing/payments/{id}/reverse {reason}` (needs billing.reverse **and** billing.payments, because a reversal posts money too). The screen shows **Reverse payment** only to users who have both.
   - Users with billing.payments can also list bank accounts (`GET /api/money-accounts`), so they can choose one for a Bank payment.
 - **Income:** `GET /api/money/income?from&to&accountId&source=regular|invoice` (accounts.read).
@@ -64,14 +85,34 @@ Spec: docs/superpowers/specs/2026-12-19-m13-regular-billing-design.md. Plan: doc
 7. One `regular_payment_effect` row for each item above.
 
 ## Screens
-- **Customers › Billing** (also a Home card) has three tabs:
+- **Top menu:** a Syncfusion Menu bar in a Syncfusion AppBar. Customers opens a submenu, and **Billing** inside it has its own submenu: **Month by month**, **Payments**, **Generate a year**, **Runs**. The screen shown and the headings leading to it are highlighted. Below 900px wide the menu folds behind one **Menu** button.
+- **Customers › Billing** has no tabs; each section is its own screen (`/customers/billing`, `/customers/billing/payments`, `/customers/billing/generate`, `/customers/billing/runs`; the old `/customers/payment-entries` address redirects):
+  - **Month by month** (also the Billing Home card) is a Syncfusion grid. It opens on the current calendar year, also in December (Generate is where next year is prepared):
+    - Columns: Name, House, Estate, Tel, Charges, Jan–Dec, Paid, Balance, Skipped. The account number and B/F are hidden on screen but kept in Excel and printouts; the account is searchable.
+    - Click a header to sort (Ctrl+click for more columns; house numbers sort as numbers), drag a header to reorder, drag a header edge to resize. The header stays in place while scrolling. Sorting applies to the rows loaded so far.
+    - **Group by estate** groups the rows by estate (no other grouping).
+    - **Freeze name & house** (on by default) keeps those two columns in view while scrolling sideways on a small screen.
+    - Colours: red = skipped while owing; amber = paid less than the charge; pale green = nothing paid but covered by earlier payments; grey dot = before the first billed month.
+    - One filter row: year, estate, search, balance (all, with balance, no balance), payment period, "Skipped a month only", Freeze, Group by estate, and the **Actions** menu at the far right. The counts (customers, skipped a month, months due) share one line with the pager and the colour key.
+    - The **Actions** menu: **Receive payment**; **Payment history**, **Change charges** and **Opening balance** for the selected row (charges and opening balance need opening-balances.write); **Print**, **Print with months** and **Export to Excel**, which take every matching row; **Refresh**.
+    - Double-click a month to change it (billing.edit). Double-click anywhere else on a row to open that customer's **Payment history**: received payments **and month changes** (a month set by double-click, which is how a desk payment is often recorded) newest first with the total; **View / print** opens a payment (what it changed, **Print receipt**, **Reverse**) or a month change (before → after, reason, **Print**); **Print list** prints the history.
   - **Generate:** pick the year, estate and flag; see the totals and flag counts, then the preview table; **Generate** asks for confirmation, then opens the run.
   - **Runs:** the run log; each run opens its customer lines.
-  - **Payments:** filters and **Receive payment**. Each payment opens to show **What was updated** (before → after) and **Reverse payment**.
+- **Customers › Billing › Payments** (Home card "Billing payments"; the payment entries list):
+  - Shows regular payments and month changes, newest first.
+  - Filters: dates, mode of payment, entry type and search.
+  - Shows totals by mode. **Print** and **Excel** take every matching entry, up to 5,000.
+  - Double-click an entry to open it: a payment shows **What was updated**, **Print receipt** and **Reverse payment**; a month change shows before → after, the reason and **Print**.
+- **Receive payment:** after the customer, choose the year and the month being paid for. Only open months are listed, and no month is chosen for you.
+- **Syncfusion license:** the key lives only in `frontend/syncfusion-license.txt`, which git ignores. `npm start`, `npm run build` and `npm run license` run Syncfusion's `syncfusion-license activate`, which reads that file. Without it the grids show Syncfusion's license banner. All Syncfusion packages stay on the same `~36.1.28` version, as their license check requires.
 - **Accounts › Income:** date range, account and source filters, total and per-account totals.
 
 ## Who gets billed
 - A customer whose account date is after the billing year is not billed for that year.
+
+## Searchable dropdowns
+- Estates: Billing (Generate, Month by month), Customers filter, the customer form and Opening balances use one searchable estate dropdown (name or code; cards show code and charges).
+- **Receive payment** uses a searchable customer dropdown (cards: name, estate · house, phone, account, balance of the latest year), like the invoice customer search.
 
 ## Read-only check on KijaniWaste (live 2026 data)
 - **A 2027 preview** would list 1,302 customers: 16 with credit carried, 53 who paid nothing, 3 with no 2026 row. Total B/F would be about 5.09 million.
@@ -79,15 +120,25 @@ Spec: docs/superpowers/specs/2026-12-19-m13-regular-billing-design.md. Plan: doc
 - **Speed:** the preview queries take about 0.3 s.
 
 ## Verification
-- Backend: 135 of 135 tests passed. 0 test databases remained. This includes the four tests added for the review fixes.
-- Frontend: the development build passed.
-- Development API restarted and migration 014 applied to both tenants. Nothing was checked in a browser.
+- 21 December 2026 (EAT):
+  - Later the same day: payment history now reads `GET /api/billing/entries?account=` (payments and month changes; found because a 5,000 recorded as a December month change for one KijaniWaste customer did not show) with test OneCustomersHistoryListsTheirPaymentsAndMonthChangesOnly (RED, then GREEN); the payments-list `account=` filter was removed again. Syncfusion Menu bar and AppBar, Billing submenu instead of tabs, layout changes. Full suite 148 of 148, 0 test databases left. Frontend build passed; checked in Edge against the built app with a stubbed API (menu, submenus, highlight, hamburger, month by month layout, payment history dialog), not against live data.
+  - Backend: 147 of 147 tests passed and 0 test databases remained. This includes 9 BillingMonthTests: month choice, open months, running-balance states and sort order, edits and their permission, reversal after an edit, entries and the print header.
+  - Frontend: the development build passed. Nothing was checked in a browser.
+  - Migrations 016 and 017 apply when the Development API restarts.
+- Earlier: 138 of 138 tests passed; migration 014 was applied to both tenants.
 
 ## Owner checklist (test in tenant-b first; tenant-a holds real data)
 1. **Preview:** Billing › Generate, year 2027. Read the flags, and filter by estate and by flag.
 2. **Generate:** generate 2027 and open the run. Generate again: it should say "Nothing to generate for 2027".
-3. **Receive:** Billing › Payments › Receive payment once by Cash, once by M-Pesa and once by Bank transfer. Open each payment and read "What was updated". Then check Accounts › Money accounts.
+3. **Receive:** Billing › Month by month › Receive payment (choose the month) once by Cash, once by M-Pesa and once by Bank transfer. Open each payment and read "What was updated". Then check Accounts › Money accounts.
 4. **Closed year:** pay into 2026 after 2027 exists; the customer's 2027 B/F should drop by that amount. Reverse that payment and see it restored.
 5. **Refusals:** a payment of 500.50, a future date, a repeated M-Pesa code, and a date in a year that is not generated should all be refused.
 6. **Income:** Accounts › Income should show regular and invoice payments.
-7. **Desktop:** open the same customer in the desktop app and check that its balance and statement match.
+7. **Lump sum:** pay 3 × charges for one month; the next two months should show pale green (covered), not red.
+8. **Change a month:** double-click a month, raise it, and give a reason. Check Billing › Payments (+ amount, mode), Money accounts and the edit's "What was updated". Then lower it and check the correction.
+9. **Small screen:** narrow the window; Name and House stay in view. Turn **Freeze name & house** off and on.
+   Sort by House and by Balance, drag a column to a new place, resize one, and tick **Group by estate**.
+10. **Print and Excel:** Print, Print with months and Excel on Month by month; Print, Excel and Print receipt on Billing › Payments.
+    Select a customer, choose Actions › Payment history: payments and month changes are both listed. Open each, print, then Print list.
+12. **Menu:** Customers › Billing › each of the four screens; the current one is highlighted. Narrow the window below 900px and use the **Menu** button.
+11. **Desktop:** open the same customer in the desktop app and check that its balance and statement match.

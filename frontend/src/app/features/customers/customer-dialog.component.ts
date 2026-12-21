@@ -5,6 +5,7 @@ import { ApiError, Customer, CustomerInput, Estate } from '../../api';
 import { DialogComponent } from '../../shared/dialog.component';
 import { DialogService } from '../../shared/dialog.service';
 import { CustomersService } from './customers.service';
+import { EstatePickerComponent } from '../../shared/estate-picker.component';
 
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const PERIODS = [{ value: 1, label: 'Monthly' }, { value: 3, label: 'Quarterly' }, { value: 6, label: 'Half yearly' }, { value: 12, label: 'Yearly' }];
@@ -18,7 +19,7 @@ const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 
 /** Port of desktop Frm/Client/Customer: Save (close), Save More (clear for another), Close (no save). */
 @Component({
-  selector: 'app-customer-dialog', imports: [ReactiveFormsModule, DialogComponent, DecimalPipe],
+  selector: 'app-customer-dialog', imports: [ReactiveFormsModule, DialogComponent, DecimalPipe, EstatePickerComponent],
   template: `
     <app-dialog [open]="open()" [wide]="true" [busy]="busy()" (dismissed)="cancel()"
       [title]="!canWrite() ? 'Customer details' : customerId() ? 'Edit customer' : 'New customer'"
@@ -56,12 +57,10 @@ const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
           <span id="customer-date-note" class="field-error" [class.hidden]="!form.controls.accountDate.hasError('earlyDate') && !form.controls.accountDate.hasError('futureDate')">
             {{ form.controls.accountDate.hasError('futureDate') ? 'Cannot be in the future.' : 'Must be in ' + (dateBounds()?.min ?? '').slice(0, 4) + '.' }}</span>
         </label>
-        <label>Estate<span class="text-red-600" aria-hidden="true"> *</span>
-          <select class="mt-1" formControlName="estateId" [attr.aria-invalid]="invalid('estateId')">
-            <option [ngValue]="null">{{ estatesLoading() ? 'Loading estates…' : 'Select an estate' }}</option>
-            @for (e of estates(); track e.id) { <option [ngValue]="e.id">{{ e.name }}</option> }
-          </select>
-        </label>
+        <div><span class="block text-sm font-medium">Estate<span class="text-red-600" aria-hidden="true"> *</span></span>
+          <app-estate-picker class="mt-1" [estates]="estates()" [value]="selectedEstate()" [loading]="estatesLoading()" placeholder="Select an estate"
+            [invalid]="invalid('estateId')" [disabled]="form.controls.estateId.disabled" (picked)="pickEstate($event)" />
+        </div>
         <label>House no.<input class="mt-1 uppercase" formControlName="houseNo" maxlength="45" autocomplete="off" [attr.aria-invalid]="invalid('houseNo')" /></label>
         <label>Road<input class="mt-1" formControlName="road" maxlength="150" autocomplete="off" [attr.aria-invalid]="invalid('road')" /></label>
         <label>Payment period<span class="text-red-600" aria-hidden="true"> *</span>
@@ -131,7 +130,7 @@ export class CustomerDialogComponent {
   readonly estates = signal<Estate[]>([]);
   readonly estatesLoading = signal(false);
   private readonly loaded = signal<Customer | null>(null);
-  private readonly selectedEstate = signal<number | null>(null);
+  readonly selectedEstate = signal<number | null>(null);
   private original: CustomerInput | null = null;
   /** Server today (Nairobi): an account date must fall in [1 Jan this year, today]; edits only when the date changes. */
   readonly dateBounds = signal<{ min: string; max: string } | null>(null);
@@ -176,6 +175,12 @@ export class CustomerDialogComponent {
     const estate = this.estates().find(e => e.id === estateId);
     return estate ? `${estate.code} + next number (${estate.startNo}), assigned on save` : 'house code assigned on save';
   });
+
+  /** The estate picker's choice goes into the form like a typed value (dirty, so a new customer's charges follow the estate). */
+  pickEstate(id: number | null): void {
+    const control = this.form.controls.estateId;
+    control.markAsDirty(); control.markAsTouched(); control.setValue(id);
+  }
 
   constructor() {
     effect(() => { if (this.open()) { const customer = this.customer(); untracked(() => void this.load(customer)); } });
