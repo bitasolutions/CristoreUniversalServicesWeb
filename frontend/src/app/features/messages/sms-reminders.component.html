@@ -9,10 +9,9 @@
         <label class="block text-xs">Estate / location<app-estate-picker class="mt-1" [estates]="estates()" [value]="form.controls.estateId.value" [disabled]="busy()" allLabel="Whole system" (picked)="pickEstate($event)" /></label>
         <label class="block text-xs">Road<select class="mt-1" formControlName="road" [attr.disabled]="busy() ? '' : null" (change)="load()"><option value="">All roads</option>@for (road of page()?.roads ?? []; track road) { <option [value]="road">{{ road }}</option> }</select></label>
         <div class="grid grid-cols-1 gap-2 min-[1000px]:grid-cols-2">
-          <label class="block text-xs">Status<input class="mt-1 bg-slate-50" type="text" formControlName="status" readonly /></label>
           <label class="block text-xs">Payment period<select class="mt-1" formControlName="period" [attr.disabled]="busy() ? '' : null" (change)="load()"><option value="">All periods</option><option value="1">Monthly</option><option value="3">Quarterly</option><option value="6">Half-yearly</option><option value="12">Yearly</option></select></label>
+          <label class="block text-xs">Search clients<input class="mt-1" type="search" formControlName="search" maxlength="100" placeholder="Name, account, phone, house or road" [readOnly]="busy()" /></label>
         </div>
-        <label class="block text-xs">Search clients<input class="mt-1" type="search" formControlName="search" maxlength="100" placeholder="Name, account, phone, house or road" [readOnly]="busy()" /></label>
         <div class="grid grid-cols-1 gap-2 min-[1000px]:grid-cols-2">
           <label class="block text-xs">Balance<select class="mt-1" formControlName="balance" [attr.disabled]="busy() ? '' : null"><option value="all">All balances</option><option value="owing">Owing</option><option value="clear">Clear / credit</option><option value="missing">No current billing</option><option value="duplicate">Duplicate billing</option></select></label>
           <label class="block text-xs">Channel eligibility<select class="mt-1" formControlName="channel" [attr.disabled]="busy() ? '' : null"><option value="all">All customers</option><option value="sms">SMS allowed</option><option value="whatsapp">WhatsApp allowed</option><option value="both">Both allowed</option><option value="neither">Neither allowed</option></select></label>
@@ -20,13 +19,13 @@
         <button type="submit" class="secondary w-full border-sky-600 bg-sky-600 text-white hover:bg-sky-700" [disabled]="busy() || loading()">Refresh clients</button>
         <fieldset class="space-y-2 border-t pt-3">
           <legend class="text-sm font-semibold">Message</legend>
-          <label class="block text-xs">Message source<select class="mt-1" formControlName="mode" [attr.disabled]="busy() ? '' : null"><option value="template">Saved template</option><option value="custom">Custom message · no template</option></select></label>
+          <label class="flex items-center gap-2 text-xs"><input class="h-4 w-4 p-0" type="checkbox" [checked]="form.controls.mode.value === 'custom'" [disabled]="busy()" (change)="form.controls.mode.setValue($any($event.target).checked ? 'custom' : 'template')" />Custom message · no template<span class="font-normal text-slate-500">(unticked uses a saved template)</span></label>
           @if (form.controls.mode.value === 'template') {
             <div class="flex min-w-0 items-end gap-1">
               <label class="min-w-0 flex-1 text-xs">Find template<input type="search" class="mt-1" formControlName="templateSearch" maxlength="100" [readOnly]="busy() || templatesBusy()" /></label>
               <button type="button" class="secondary shrink-0 border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100" [disabled]="busy() || templatesBusy() || form.controls.templateSearch.invalid" (click)="loadTemplates()">Find</button>
+              <label class="min-w-0 flex-[1.4] text-xs">Saved SMS template<select class="mt-1" formControlName="templateId" [attr.disabled]="busy() || templatesBusy() ? '' : null"><option [ngValue]="null">Choose a template</option>@for (t of templates(); track t.id) { <option [ngValue]="t.id">{{ t.title }}</option> }</select></label>
             </div>
-            <label class="block text-xs">Saved SMS template<select class="mt-1" formControlName="templateId" [attr.disabled]="busy() || templatesBusy() ? '' : null"><option [ngValue]="null">Choose a template</option>@for (t of templates(); track t.id) { <option [ngValue]="t.id">{{ t.title }}</option> }</select></label>
             @if (templates().length < templateTotal()) { <button type="button" class="secondary w-full" [disabled]="busy() || templatesBusy()" (click)="loadTemplates(true)">More templates ({{ templates().length }} / {{ templateTotal() }})</button> }
           } @else {
             <label class="block text-xs">Custom message<textarea class="mt-1 w-full resize-y" rows="4" formControlName="customMessage" maxlength="1000" [readOnly]="busy()" placeholder="Type your message"></textarea></label>
