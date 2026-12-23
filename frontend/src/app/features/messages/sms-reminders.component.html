@@ -14,7 +14,7 @@
         </div>
         <div class="grid grid-cols-1 gap-2 min-[1000px]:grid-cols-2">
           <label class="block text-xs">Balance<select class="mt-1" formControlName="balance" [attr.disabled]="busy() ? '' : null"><option value="all">All balances</option><option value="owing">Owing</option><option value="clear">Clear / credit</option><option value="missing">No current billing</option><option value="duplicate">Duplicate billing</option></select></label>
-          <label class="block text-xs">Channel eligibility<select class="mt-1" formControlName="channel" [attr.disabled]="busy() ? '' : null"><option value="all">All customers</option><option value="sms">SMS allowed</option><option value="whatsapp">WhatsApp allowed</option><option value="both">Both allowed</option><option value="neither">Neither allowed</option></select></label>
+          <label class="block text-xs">Channel eligibility<select class="mt-1" formControlName="channel" [attr.disabled]="busy() ? '' : null"><option value="either">SMS or WhatsApp</option><option value="all">All customers</option><option value="sms">SMS allowed</option><option value="whatsapp">WhatsApp allowed</option><option value="both">Both SMS and WhatsApp</option><option value="neither">Neither allowed</option></select></label>
         </div>
         <button type="submit" class="secondary w-full border-sky-600 bg-sky-600 text-white hover:bg-sky-700" [disabled]="busy() || loading()">Refresh clients</button>
         <fieldset class="space-y-2 border-t pt-3">

@@ -37,7 +37,7 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
     period: new FormControl('', { nonNullable: true }),
     status: new FormControl('Active', { nonNullable: true }),
     balance: new FormControl('all', { nonNullable: true }),
-    channel: new FormControl('both', { nonNullable: true }),
+    channel: new FormControl('either', { nonNullable: true }),
     search: new FormControl('', { nonNullable: true, validators: Validators.maxLength(100) }),
     mode: new FormControl('template', { nonNullable: true }),
     customMessage: new FormControl('', { nonNullable: true, validators: Validators.maxLength(1000) }),
@@ -51,6 +51,7 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
     const f = this.values(); const search = f.search.trim().toLocaleLowerCase();
     return this.rows().filter(x => (!search || [x.name,x.account,x.contact,x.houseNo,x.road].some(v => v?.toLocaleLowerCase().includes(search))) &&
       (f.channel === 'all' || (f.channel === 'sms' && x.smsAllowed) || (f.channel === 'whatsapp' && x.whatsAppAllowed) ||
+        (f.channel === 'either' && (x.smsAllowed || x.whatsAppAllowed)) ||
         (f.channel === 'both' && x.smsAllowed && x.whatsAppAllowed) || (f.channel === 'neither' && !x.smsAllowed && !x.whatsAppAllowed)) &&
       (f.balance === 'all' || (f.balance === 'owing' && x.balance !== null && x.balance > 0) ||
         (f.balance === 'clear' && x.balance !== null && x.balance <= 0) || (f.balance === 'missing' && x.balanceRows === 0) ||
