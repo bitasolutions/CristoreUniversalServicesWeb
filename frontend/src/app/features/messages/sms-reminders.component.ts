@@ -57,6 +57,11 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
         (f.balance === 'clear' && x.balance !== null && x.balance <= 0) || (f.balance === 'missing' && x.balanceRows === 0) ||
         (f.balance === 'duplicate' && x.balanceRows > 1)));
   });
+  /** SMS goes through Safaricom; flag numbers on other networks or of the wrong length. */
+  readonly smsInScope = computed(() => this.values().channel !== 'whatsapp' && this.values().channel !== 'neither');
+  readonly excludeRisky = signal(false);
+  readonly riskyShown = computed(() => this.smsInScope() ? this.visible().filter(x => phoneIssue(x.contact)).length : 0);
+  readonly issue = phoneIssue;
   readonly estates = signal<Estate[]>([]);
   readonly templates = signal<MessageTemplate[]>([]);
   readonly templateTotal = signal(0);
@@ -170,16 +175,25 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
   toggle(row: ReminderCustomer, checked: boolean): void {
     if (this.busy() || !this.filtersMatch()) return;
     const values = new Set(this.selected());
+    if (checked && this.blocked(row)) return;
     if (checked && values.size >= 5000) { this.error.set('Select at most 5,000 recipients per confirmed batch.'); return; }
     if (checked) values.add(row.customerId); else values.delete(row.customerId);
     this.selected.set(values); this.preview.set(null); this.focusClient(row);
   }
   selectClients(kind: 'all' | 'sms' | 'whatsapp'): void {
     if (this.busy() || !this.filtersMatch()) return;
-    const rows = this.visible().filter(x => kind === 'all' || (kind === 'sms' ? x.smsAllowed : x.whatsAppAllowed));
+    const rows = this.visible().filter(x => !this.blocked(x) && (kind === 'all' || (kind === 'sms' ? x.smsAllowed : x.whatsAppAllowed)));
     if (rows.length > 5000) { this.error.set('More than 5,000 customers match. Narrow the filters; no partial selection was made.'); return; }
     this.selected.set(new Set(rows.map(x => x.customerId))); this.preview.set(null);
     if (rows[0]) this.focusClient(rows[0]);
+  }
+  blocked(row: ReminderCustomer): boolean { return this.excludeRisky() && this.smsInScope() && phoneIssue(row.contact) !== null; }
+  toggleExcludeRisky(): void {
+    if (this.busy()) return;
+    const on = !this.excludeRisky(); this.excludeRisky.set(on);
+    if (!on) return;
+    const keep = new Set([...this.selected()].filter(id => { const r = this.rows().find(x => x.customerId === id); return !r || !phoneIssue(r.contact); }));
+    if (keep.size !== this.selected().size) { this.selected.set(keep); this.preview.set(null); }
   }
   clearSelection(): void { if (!this.busy()) { this.selected.set(new Set()); this.preview.set(null); this.clearFocus(); } }
   focusClient(row: ReminderCustomer): void {
@@ -288,4 +302,23 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
     finally { if (!this.dead) this.busy.set(false); }
   }
   private message(e: unknown): string { return e instanceof ApiError ? e.detail || e.message : 'The request failed. Refresh the saved results before continuing.'; }
+}
+
+const networks: [string, string, string][] = [
+  ['0100', '0108', 'Airtel'], ['0730', '0739', 'Airtel'], ['0750', '0756', 'Airtel'], ['0762', '0762', 'Airtel'], ['0780', '0789', 'Airtel'],
+  ['0763', '0766', 'Equitel'], ['0770', '0779', 'Telkom'], ['0120', '0129', 'Telkom']
+];
+/** Local 10-digit form (07…/01…) of a stored number: accepts +254…, 254…, 7…/1… with spaces or dashes. */
+export function localNumber(contact: string | null | undefined): string {
+  const d = (contact ?? '').replace(/[\s\-+()]/g, '');
+  if (d.length === 12 && d.startsWith('254')) return '0' + d.slice(3);
+  if (d.length === 9 && /^[17]/.test(d)) return '0' + d;
+  return d;
+}
+/** Why an SMS to this number is likely to fail on the Safaricom gateway, or null. */
+export function phoneIssue(contact: string | null | undefined): string | null {
+  const n = localNumber(contact);
+  if (n.length !== 10 || !/^\d+$/.test(n)) return 'Incomplete';
+  const p = n.slice(0, 4);
+  return networks.find(([from, to]) => p >= from && p <= to)?.[2] ?? null;
 }
