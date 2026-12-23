@@ -20,7 +20,8 @@ public sealed class SqlMpesaStore(ITenantConnectionFactory connections, TimeProv
     public const int ExportMax = 50_000;
     private const string Columns = """
         idvouchermpesa AS Id, transaction_number AS TransactionNumber, customer_name AS CustomerName, entry_date AS EntryDate,
-        transaction_date AS TransactionDate, transaction_time AS TransactionTime, tel AS Tel, amount AS Amount, CONVERT(bit, CASE WHEN status=1 THEN 1 ELSE 0 END) AS Matched
+        transaction_date AS TransactionDate, transaction_time AS TransactionTime, tel AS Tel, amount AS Amount, CONVERT(bit, CASE WHEN status=1 THEN 1 ELSE 0 END) AS Matched,
+        (SELECT ISNULL(MAX(m.paymentid),0) FROM dbo.mpesa_billing_payment m WHERE m.mpesaid=mpesa_details.idvouchermpesa) AS MatchRevision
         """;
     private const string Where = """
         WHERE (@from IS NULL OR entry_date>=@from) AND (@to IS NULL OR entry_date<=@to) AND (@unmatched=0 OR ISNULL(status,0)<>1)
@@ -108,12 +109,13 @@ public sealed class SqlMpesaStore(ITenantConnectionFactory connections, TimeProv
         skip = Math.Max(0, skip); take = Math.Clamp(take, 1, 100);
         var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         if (term is { Length: > 100 }) throw new ArgumentException("Search must be at most 100 characters.");
-        var args = new { from = day?.Date, to = day?.Date.AddDays(1), pattern = Ansi(term is null ? null : "%" + Like(term) + "%", -1), skip, take };
+        // Some desktop databases store Unicode messages; never narrow the search term through an ANSI parameter.
+        var args = new { from = day?.Date, to = day?.Date.AddDays(1), pattern = new DbString { Value = term is null ? null : "%" + Like(term) + "%", IsAnsi = false, Length = -1 }, skip, take };
         const string where = "WHERE (@from IS NULL OR ([date]>=@from AND [date]<@to)) AND (@pattern IS NULL OR message LIKE @pattern)";
         await using var c = await Open(ct);
         var total = await c.QuerySingleAsync<int>(new CommandDefinition($"SELECT COUNT(*) FROM dbo.mpesa_message {where}", args, cancellationToken: ct));
         var items = (await c.QueryAsync<MpesaMessageView>(new CommandDefinition(
-            $"SELECT idmpesa_message AS Id, [date] AS Date, message AS Message, used AS Used FROM dbo.mpesa_message {where} ORDER BY [date] DESC, idmpesa_message DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY",
+            $"SELECT idmpesa_message AS Id, [date] AS Date, message AS Message, CONVERT(bigint,used) AS Used FROM dbo.mpesa_message {where} ORDER BY [date] DESC, idmpesa_message DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY",
             args, cancellationToken: ct))).AsList();
         return new(items, total);
     }

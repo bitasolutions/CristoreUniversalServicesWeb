@@ -5,7 +5,7 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { ApiError } from '../../api';
 import { DialogComponent } from '../../shared/dialog.component';
 import { DialogService } from '../../shared/dialog.service';
-import { isoDate } from '../accounts/accounts.service';
+import { businessDate } from '../../core/business-time';
 import { paymentFields } from '../money/money.service';
 import { PaymentModeFieldsComponent } from '../money/payment-mode-fields.component';
 import { BillingMonthlyRow, BillingService, MONTH_NAMES, RegularMonthEdit } from './billing.service';
@@ -41,7 +41,7 @@ export interface MonthEditTarget { row: BillingMonthlyRow; year: number; month: 
             </p>
           }
           <label>Date<span class="text-red-600" aria-hidden="true"> *</span>
-            <input class="mt-1" type="date" formControlName="date" [max]="today" [attr.aria-invalid]="submitted() && form.controls.date.invalid" />
+            <input class="mt-1" type="date" formControlName="date" [min]="currentYear() + '-01-01'" [max]="today()" [attr.aria-invalid]="submitted() && form.controls.date.invalid" />
           </label>
           <app-payment-mode-fields [form]="form.controls.payment" [amount]="difference()" direction="in" [showErrors]="submitted()" [active]="open()" />
           <label class="sm:col-span-2">Reason for the change<span class="text-red-600" aria-hidden="true"> *</span>
@@ -67,13 +67,14 @@ export class MonthEditDialogComponent {
   /** The month changed since it was opened: the caller reloads. */
   readonly stale = output<void>();
   readonly closed = output<void>();
-  readonly today = isoDate();
+  readonly today = signal(businessDate());
+  readonly currentYear = computed(() => Number(this.today().slice(0, 4)));
   readonly busy = signal(false);
   readonly error = signal('');
   readonly submitted = signal(false);
   readonly form = new FormGroup({
     amount: new FormControl<number | null>(null, [Validators.required, Validators.min(0)]),
-    date: new FormControl(isoDate(), { nonNullable: true, validators: [Validators.required] }),
+    date: new FormControl(businessDate(), { nonNullable: true, validators: [Validators.required] }),
     reason: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
     payment: paymentFields()
   });
@@ -87,12 +88,14 @@ export class MonthEditDialogComponent {
   }
 
   private reset(): void {
-    this.form.reset({ amount: this.current(), date: isoDate(), reason: '', payment: { paymentMode: 'Cash', accountId: null, reference: '' } });
+    this.today.set(businessDate());
+    this.form.reset({ amount: this.current(), date: this.today(), reason: '', payment: { paymentMode: 'Cash', accountId: null, reference: '' } });
     this.submitted.set(false); this.error.set('');
   }
 
   problem(): string {
     const c = this.form.controls;
+    if (this.target()?.year !== this.currentYear() || Number(c.date.value.slice(0, 4)) !== this.currentYear()) return `Monthly payments can be changed only for the current year (${this.currentYear()}).`;
     if (c.amount.invalid) return 'Enter the new amount (0 or more).';
     if (!Number.isInteger(c.amount.value)) return 'Enter the amount in whole shillings.';
     if (this.difference() === 0) return `${this.monthName()} is already ${this.current()}. Enter a different amount.`;

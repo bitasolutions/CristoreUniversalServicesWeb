@@ -1,5 +1,22 @@
 # M13 Regular-customer billing and payments
 
+## Latest owner clarification — current year and historical protection (21 December 2026)
+
+Normal new-customer registration and payments continue in the current EAT year. Registration code is unchanged. There is no current-year membership freeze, snapshot table or migration 019. Annual rollover creates new rows only for active regular customers present in the immediately preceding annual list: 2027 uses 2026, without falling back to 2025 or creating a zero B/F for a missing member. Existing registration rows can still have missing bills completed; reruns remain idempotent.
+
+Regular payments, M-Pesa matching, direct month edits and payment reversals are limited to the current business year. Entered posting/payment dates must also be current-year dates and cannot be future dates. Open-month selectors offer only this year, without older-year fallback. An older unmatched receipt can settle current-year carried debt; its original receipt date is preserved and shown separately from the posting date. Annual B/F already includes older debt recursively through the preceding year's closing balance.
+
+Previous-year generation, opening-balance/charge corrections and reversals are refused by the API, including for Admin; UI actions are hidden or blocked. Historical lists/details/prints remain readable, and historical monthly views retain stored members even if the customer is now inactive. Current/next-year generation and current/future opening corrections retain their existing scope.
+
+A read-only check found three KijaniWaste accounts with 2025 closing balances totalling 4,100 and no 2026 row. They are excluded from direct 2027 rollover; no automatic repair or live financial change was made. Earlier preview counts that included these accounts are historical.
+
+Changes include BillingRules; SqlBillingStore generation/monthly/payment/edit/matching partials; SqlOpeningBalanceStore; current-year payment/month/edit/generation/opening dialogs; shared frontend business-time helper; AnnualCohortTests and CurrentYearPaymentTests. Test-only clocks verify Nairobi year rollover, recursive B/F and older receipt posting, rejection without financial effects, historical membership and normal existing registration coverage.
+
+No new migration for this rule. Migration 018 belongs to the earlier matching implementation; its deployed state was not re-inspected. No deployed write, service restart, commit or push. Owner Development configuration remains preserved. Internal results are recorded in PROGRESS.md; owner UI retesting remains pending.
+
+
+Owner acceptance (21 December 2026): owner reported "tested continue" and selected M-Pesa receipt matching next. M13 is accepted for progression; individual checklist results and deployment state were not supplied.
+
 Owner decisions (19 Dec 2026):
 - **Approach A:** keep the desktop tables (`balance`, `paidtoday`, `customer_statement`) and write them exactly as the desktop does, so the desktop keeps reading the same data during switch-over. Add a run log, a payment record that keeps every value it changed, and reversal instead of edits.
 - **Every regular payment is income:** it is recorded in the money accounts (Cash → Petty cash, M-Pesa → Mobile money, Bank transfer → chosen bank).
@@ -57,17 +74,17 @@ Spec: docs/superpowers/specs/2026-12-19-m13-regular-billing-design.md. Plan: doc
 ## API
 - **Billing year:**
   - `GET /api/billing/preview?year&estateId&flag&skip&take` (billing.read): computed by the server; nothing is written.
-  - `POST /api/billing/runs {year}` (billing.generate): allowed for last year, this year or next year. It recomputes under the lock, adds only missing rows and bills, and records the run. When there is nothing to add it returns 400 "Nothing to generate".
+  - `POST /api/billing/runs {year}` (billing.generate): allowed for this year or next year; previous years are read-only. It recomputes under the lock, adds only missing rows and bills, and records the run. When there is nothing to add it returns 400 "Nothing to generate".
   - `GET /api/billing/runs` and `GET /api/billing/runs/{id}?search` (billing.read).
   - `GET /api/billing/estate-options` (billing.read).
-  - `GET /api/billing/monthly?year&estateId&search&gapsOnly&balance=owing|clear&period=1|3|6|12&all&skip&take` (billing.read): active customers' rows, sorted by estate, house number (letters, then the number in numeric order) and name. Each row has the twelve months, `states` (none, skipped, short, covered, paid, future), `gaps` and `short`. `all=true` returns every matching row (used for print and Excel).
+  - `GET /api/billing/monthly?year&estateId&search&gapsOnly&balance=owing|clear&period=1|3|6|12&all&skip&take` (billing.read): historical stored members (current/future years: active customers only), sorted by estate, house number (letters, then the number in numeric order) and name. Each row has the twelve months, `states` (none, skipped, short, covered, paid, future), `gaps` and `short`. `all=true` returns every matching row (used for print and Excel).
   - `POST /api/billing/monthly/{rowId}/months/{month} {expected, amount, date, mode, accountId, reference, reason}` (billing.edit): returns 409 when the month changed since it was opened.
   - `GET /api/billing/edits/{id}` (billing.read): one month change with its effects.
   - `GET /api/billing/print-header` (billing.read): the company details for printouts.
 - **Payments:**
   - `GET /api/billing/customers?search` (billing.read): customers with a balance row and their current balance.
   - `GET /api/billing/payments` and `GET /api/billing/payments/{id}` (billing.read). The detail includes `effects`.
-  - `GET /api/billing/customers/{account}/months` (billing.read): each generated year with its open months.
+  - `GET /api/billing/customers/{account}/months` (billing.read): the current EAT year with its open months, or empty when none exist.
   - `POST /api/billing/payments` (billing.payments): `year` and `month` are required, and the month must be open.
   - `GET /api/billing/entries?from&to&mode&kind=Payment|Edit&search&account&skip&take` (billing.read): payments and month changes, newest first, with totals by mode (reversed payments not counted). `account=` limits it to one customer (exact account number); the payment history uses it.
   - `POST /api/billing/payments/{id}/reverse {reason}` (needs billing.reverse **and** billing.payments, because a reversal posts money too). The screen shows **Reverse payment** only to users who have both.
@@ -131,7 +148,7 @@ Spec: docs/superpowers/specs/2026-12-19-m13-regular-billing-design.md. Plan: doc
 1. **Preview:** Billing › Generate, year 2027. Read the flags, and filter by estate and by flag.
 2. **Generate:** generate 2027 and open the run. Generate again: it should say "Nothing to generate for 2027".
 3. **Receive:** Billing › Month by month › Receive payment (choose the month) once by Cash, once by M-Pesa and once by Bank transfer. Open each payment and read "What was updated". Then check Accounts › Money accounts.
-4. **Closed year:** pay into 2026 after 2027 exists; the customer's 2027 B/F should drop by that amount. Reverse that payment and see it restored.
+4. **Year protection:** pay into the current year after next year exists; next-year B/F should drop by that amount. Reverse the current-year payment and see it restored. Previous-year payment/edit/reversal/generation/opening/charge changes must be refused.
 5. **Refusals:** a payment of 500.50, a future date, a repeated M-Pesa code, and a date in a year that is not generated should all be refused.
 6. **Income:** Accounts › Income should show regular and invoice payments.
 7. **Lump sum:** pay 3 × charges for one month; the next two months should show pale green (covered), not red.

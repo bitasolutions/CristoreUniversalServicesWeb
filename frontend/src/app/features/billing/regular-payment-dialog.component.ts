@@ -3,6 +3,7 @@ import { Component, computed, effect, inject, input, output, signal, untracked }
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ApiError } from '../../api';
 import { AuthService } from '../../core/auth.service';
+import { businessYear } from '../../core/business-time';
 import { DialogComponent } from '../../shared/dialog.component';
 import { PdfPreviewDialogComponent } from '../../shared/pdf/pdf-preview-dialog.component';
 import { PdfRendererService, RenderedPdf } from '../../shared/pdf/pdf-renderer.service';
@@ -82,7 +83,7 @@ export class RegularPaymentDialogComponent {
   readonly justSaved = input(false);
   readonly changed = output<RegularPayment>();
   readonly closed = output<void>();
-  readonly canReverse = computed(() => this.auth.can('billing.payments') && this.auth.can('billing.reverse'));
+  readonly canReverse = computed(() => this.auth.can('billing.payments') && this.auth.can('billing.reverse') && this.payment()?.year === businessYear());
   readonly payment = signal<RegularPayment | null>(null);
   readonly busy = signal(false);
   readonly reversing = signal(false);

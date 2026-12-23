@@ -5,8 +5,8 @@ using static CristoreServicesManagement.Infrastructure.SqlServer.StoreSql;
 namespace CristoreServicesManagement.Infrastructure.SqlServer;
 
 /// <summary>
-/// The desktop GeneralList view: one balance row per customer for a year with the twelve month columns side by side. Active customers
-/// only, as on the desktop, sorted by estate, house number (letters, then the number, as the desktop does) and name. A payment is a
+/// The desktop GeneralList view: one balance row per customer/year with twelve month columns. Historical views retain stored members; current views show active customers
+/// sorted by estate, house number and name. A payment is a
 /// lump sum in the month it is for, so a month counts as skipped only when nothing is in it and the customer still owes at that month
 /// (running balance = bf + months billed so far x charges - everything paid so far); paying ahead covers the following months.
 /// </summary>
@@ -19,7 +19,7 @@ public sealed partial class SqlBillingStore
                    ISNULL(b.january,0) AS M1, ISNULL(b.february,0) AS M2, ISNULL(b.march,0) AS M3, ISNULL(b.april,0) AS M4,
                    ISNULL(b.may,0) AS M5, ISNULL(b.june,0) AS M6, ISNULL(b.july,0) AS M7, ISNULL(b.august,0) AS M8,
                    ISNULL(b.september,0) AS M9, ISNULL(b.october,0) AS M10, ISNULL(b.november,0) AS M11, ISNULL(b.december,0) AS M12,
-                   ISNULL(g.Gaps,0) AS Gaps,
+                   ISNULL(g.Gaps,0) AS Gaps, ISNULL(g.Paid,0) AS Paid,
                    (CASE WHEN @upTo >= s.StartingMonth THEN @upTo - s.StartingMonth + 1 ELSE 0 END) * ISNULL(b.charges,0) + ISNULL(b.bf,0) - ISNULL(g.Paid,0) AS Balance,
                    hb.HouseBlank, hb.HousePrefix, hn.HouseNumber
             FROM dbo.balance b
@@ -38,7 +38,7 @@ public sealed partial class SqlBillingStore
                                FROM (VALUES(1,b.january,s.StartingMonth,b.bf,b.charges),(2,b.february,s.StartingMonth,b.bf,b.charges),(3,b.march,s.StartingMonth,b.bf,b.charges),(4,b.april,s.StartingMonth,b.bf,b.charges),
                                            (5,b.may,s.StartingMonth,b.bf,b.charges),(6,b.june,s.StartingMonth,b.bf,b.charges),(7,b.july,s.StartingMonth,b.bf,b.charges),(8,b.august,s.StartingMonth,b.bf,b.charges),
                                            (9,b.september,s.StartingMonth,b.bf,b.charges),(10,b.october,s.StartingMonth,b.bf,b.charges),(11,b.november,s.StartingMonth,b.bf,b.charges),(12,b.december,s.StartingMonth,b.bf,b.charges)) m(n,v,st,bf,ch)) q) g
-            WHERE b.[year]=@year AND c.status='Active' AND (@estateId IS NULL OR b.estateid=@estateId) AND (@period IS NULL OR c.paymentperiod=@period)
+            WHERE b.[year]=@year AND (@year<@currentYear OR c.status='Active') AND (@estateId IS NULL OR b.estateid=@estateId) AND (@period IS NULL OR c.paymentperiod=@period)
               AND (@pattern IS NULL OR c.name LIKE @pattern OR b.account LIKE @pattern OR c.contact1 LIKE @pattern OR c.gate_house_no LIKE @pattern))
         """;
 
@@ -61,7 +61,7 @@ public sealed partial class SqlBillingStore
         var today = Today;
         // Months due so far: a closed year all twelve, the current year up to this month, a future year none.
         var upTo = q.Year < today.Year ? 12 : q.Year == today.Year ? today.Month : 0;
-        var args = new { year = q.Year, estateId = q.EstateId, pattern = Search(q.Search), gapsOnly = q.GapsOnly, balance, period = q.Period, upTo, skip, take };
+        var args = new { year = q.Year, currentYear = today.Year, estateId = q.EstateId, pattern = Search(q.Search), gapsOnly = q.GapsOnly, balance, period = q.Period, upTo, skip, take };
         const string where = """
              WHERE (@gapsOnly=0 OR x.Gaps>0)
                AND (@balance IS NULL OR (@balance='owing' AND x.Balance>0) OR (@balance='clear' AND x.Balance<=0))

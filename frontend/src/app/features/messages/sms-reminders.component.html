@@ -1,0 +1,146 @@
+<header class="shrink-0 px-3 pt-3 pb-2">
+  <h1 class="flex items-center gap-2 text-lg font-semibold"><app-icon name="messages" class="h-6 w-6 text-blue-700" />SMS reminders and messages · {{ page()?.year || currentYear }}</h1>
+</header>
+<div class="messaging-panels mx-3 mb-3">
+  <section class="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-slate-300 bg-white" aria-label="Message options and preview">
+    <h2 class="shrink-0 border-b bg-slate-50 px-3 py-2 text-sm font-semibold">Options and message</h2>
+    <div class="min-h-0 flex-1 overflow-auto p-3">
+      <form [formGroup]="form" (ngSubmit)="load()" class="space-y-3">
+        <label class="block text-xs">Estate / location<app-estate-picker class="mt-1" [estates]="estates()" [value]="form.controls.estateId.value" [disabled]="busy()" allLabel="Whole system" (picked)="pickEstate($event)" /></label>
+        <label class="block text-xs">Road<select class="mt-1" formControlName="road" [attr.disabled]="busy() ? '' : null" (change)="load()"><option value="">All roads</option>@for (road of page()?.roads ?? []; track road) { <option [value]="road">{{ road }}</option> }</select></label>
+        <div class="grid grid-cols-1 gap-2 min-[1000px]:grid-cols-2">
+          <label class="block text-xs">Status<input class="mt-1 bg-slate-50" type="text" formControlName="status" readonly /></label>
+          <label class="block text-xs">Payment period<select class="mt-1" formControlName="period" [attr.disabled]="busy() ? '' : null" (change)="load()"><option value="">All periods</option><option value="1">Monthly</option><option value="3">Quarterly</option><option value="6">Half-yearly</option><option value="12">Yearly</option></select></label>
+        </div>
+        <label class="block text-xs">Search clients<input class="mt-1" type="search" formControlName="search" maxlength="100" placeholder="Name, account, phone, house or road" [readOnly]="busy()" /></label>
+        <div class="grid grid-cols-1 gap-2 min-[1000px]:grid-cols-2">
+          <label class="block text-xs">Balance<select class="mt-1" formControlName="balance" [attr.disabled]="busy() ? '' : null"><option value="all">All balances</option><option value="owing">Owing</option><option value="clear">Clear / credit</option><option value="missing">No current billing</option><option value="duplicate">Duplicate billing</option></select></label>
+          <label class="block text-xs">Channel eligibility<select class="mt-1" formControlName="channel" [attr.disabled]="busy() ? '' : null"><option value="all">All customers</option><option value="sms">SMS allowed</option><option value="whatsapp">WhatsApp allowed</option><option value="both">Both allowed</option><option value="neither">Neither allowed</option></select></label>
+        </div>
+        <button type="submit" class="secondary w-full border-sky-600 bg-sky-600 text-white hover:bg-sky-700" [disabled]="busy() || loading()">Refresh clients</button>
+        <fieldset class="space-y-2 border-t pt-3">
+          <legend class="text-sm font-semibold">Message</legend>
+          <label class="block text-xs">Message source<select class="mt-1" formControlName="mode" [attr.disabled]="busy() ? '' : null"><option value="template">Saved template</option><option value="custom">Custom message · no template</option></select></label>
+          @if (form.controls.mode.value === 'template') {
+            <div class="flex min-w-0 items-end gap-1">
+              <label class="min-w-0 flex-1 text-xs">Find template<input type="search" class="mt-1" formControlName="templateSearch" maxlength="100" [readOnly]="busy() || templatesBusy()" /></label>
+              <button type="button" class="secondary shrink-0 border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100" [disabled]="busy() || templatesBusy() || form.controls.templateSearch.invalid" (click)="loadTemplates()">Find</button>
+            </div>
+            <label class="block text-xs">Saved SMS template<select class="mt-1" formControlName="templateId" [attr.disabled]="busy() || templatesBusy() ? '' : null"><option [ngValue]="null">Choose a template</option>@for (t of templates(); track t.id) { <option [ngValue]="t.id">{{ t.title }}</option> }</select></label>
+            @if (templates().length < templateTotal()) { <button type="button" class="secondary w-full" [disabled]="busy() || templatesBusy()" (click)="loadTemplates(true)">More templates ({{ templates().length }} / {{ templateTotal() }})</button> }
+          } @else {
+            <label class="block text-xs">Custom message<textarea class="mt-1 w-full resize-y" rows="4" formControlName="customMessage" maxlength="1000" [readOnly]="busy()" placeholder="Type your message"></textarea></label>
+            <p class="text-xs text-slate-500">Sent exactly as typed. No template is required and placeholders are not replaced.</p>
+          }
+        </fieldset>
+      </form>
+      @if (optionsError()) { <p role="alert" class="mt-2 text-sm text-red-800">{{ optionsError() }} <button type="button" class="secondary" [disabled]="busy()" (click)="loadOptions(); loadTemplates()">Reload options</button></p> }
+      <div class="mt-3 rounded border border-blue-200 bg-blue-50 p-3" aria-live="polite">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-1">
+          <h3 class="text-sm font-semibold">{{ focused() ? 'Client message preview' : 'Message preview' }}</h3>
+          @if (focused()) { <button type="button" class="secondary text-xs" [disabled]="busy()" (click)="clearFocus()">Template / text preview</button> }
+        </div>
+        @if (focused(); as client) {
+          <p class="mb-2 break-words text-xs"><strong>{{ client.name }}</strong><br />{{ client.account }} · {{ client.contact || '-' }}<br />{{ page()?.year || currentYear }} balance: {{ client.balance === null ? '-' : (client.balance | number:'1.2-2') }}</p>
+        }
+        @if (clientPreviewBusy()) { <p role="status" class="text-sm">Preparing client message…</p> }
+        @else if (clientPreviewError()) { <p role="alert" class="text-sm text-red-800">{{ clientPreviewError() }}</p>@if (focused(); as client) { <button type="button" class="secondary mt-2" (click)="focusClient(client)">Retry preview</button> } }
+        @else if (clientPreview(); as p) {
+          <p class="whitespace-pre-wrap break-words text-sm">{{ p.message || '-' }}</p>
+          <p class="mt-2 text-xs">{{ p.encoding }} · {{ p.units }} / {{ p.limit }} units</p>
+          <p class="mt-1 text-xs" [class.text-red-800]="!p.eligible">SMS: {{ p.eligible ? 'Eligible, subject to final checks' : p.reason }}</p>
+          @if (clientBlockedReason()) { <p role="alert" class="mt-1 text-xs text-red-800">{{ clientBlockedReason() }}</p> }
+        } @else {
+          <p class="whitespace-pre-wrap break-words text-sm">{{ sourceText() || 'Choose a saved template or type a custom message.' }}</p>
+          <p class="mt-2 text-xs text-slate-500">Select a client on the right to preview their details.</p>
+        }
+      </div>
+      <div class="mt-3 space-y-2 border-t pt-3">
+        <h3 class="text-sm font-semibold">Client selection</h3>
+        <div class="grid grid-cols-1 gap-2 min-[1000px]:grid-cols-2">
+          <button type="button" class="secondary border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100" [disabled]="busy() || loading() || !filtersMatch() || !visible().length" (click)="selectClients('all')">Select all shown</button>
+          <button type="button" class="secondary border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100" [disabled]="busy() || !selected().size" (click)="clearSelection()">Clear selection</button>
+          <button type="button" class="secondary border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100" [disabled]="busy() || loading() || !filtersMatch()" (click)="selectClients('sms')">Select SMS allowed</button>
+          <button type="button" class="secondary border-green-400 bg-green-50 text-green-800 hover:bg-green-100" [disabled]="busy() || loading() || !filtersMatch()" (click)="selectClients('whatsapp')">Select WhatsApp allowed</button>
+        </div>
+        <p class="text-xs">{{ selected().size }} selected · {{ smsCount() }} SMS allowed · {{ waCount() }} WhatsApp allowed. Both flags can be enabled.</p>
+        <p class="text-xs text-slate-500">WhatsApp eligibility is shown for selection only. Sending here uses SMS. Balance templates require current-year debt; general and custom notices can include clear or unbilled customers.</p>
+      </div>
+      @if (error()) { <p role="alert" class="mt-3 text-sm text-red-800">{{ error() }}</p> }
+    </div>
+    <footer class="flex shrink-0 flex-wrap gap-2 border-t bg-slate-50 p-2">
+      <button type="button" class="primary min-w-0 flex-1 whitespace-normal" [disabled]="busy() || loading() || !filtersMatch() || !selected().size || !messageReady()" (click)="showPreview()">Review {{ selected().size }} selected</button>
+      <button type="button" class="secondary min-w-0 flex-1 whitespace-normal border-violet-300 bg-violet-50 text-violet-800 hover:bg-violet-100" [disabled]="busy() || historyBusy()" (click)="openHistory()">Send history</button>
+    </footer>
+  </section>
+  <section class="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-slate-300 bg-white" aria-label="Complete client list">
+    <div class="shrink-0 border-b bg-slate-50 px-3 py-2">
+      <h2 class="text-sm font-semibold">Clients · {{ visible().length }} shown / {{ rows().length }} in selected scope</h2>
+      <p class="mt-1 text-xs text-slate-500">Active clients · complete list · no pagination. SMS / WhatsApp show saved permission flags. Click a row or its eye icon for a message preview.</p>
+      @if (!filtersMatch() && !loading()) { <p role="status" class="mt-1 text-xs text-amber-800">Location options changed. Refresh clients.</p> }
+    </div>
+    <div class="min-h-0 flex-1 overflow-auto" [attr.aria-busy]="loading()">
+      <table class="w-full whitespace-nowrap text-sm">
+        <thead class="sticky top-0 z-10 bg-slate-100 text-left"><tr><th class="px-3 py-2">Select</th><th class="px-3 py-2">Client</th><th class="px-3 py-2">Tel</th><th class="px-3 py-2">Estate / house</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">SMS?</th><th class="px-3 py-2">WhatsApp?</th><th class="px-3 py-2 text-right">Balance</th><th class="px-3 py-2">Preview</th></tr></thead>
+        <tbody>
+          @for (row of visible(); track row.customerId) {
+            <tr class="cursor-pointer border-t hover:bg-slate-50" [class.bg-blue-50]="focused()?.customerId === row.customerId" (click)="focusClient(row)">
+              <td class="px-3 py-2"><input class="h-4 w-4 p-0" type="checkbox" [checked]="selected().has(row.customerId)" [disabled]="busy() || !filtersMatch()" [attr.aria-label]="'Select ' + row.name" (click)="$event.stopPropagation()" (change)="toggle(row, $any($event.target).checked)" /></td>
+              <td class="px-3 py-2">{{ row.name || '-' }}</td><td class="px-3 py-2">{{ row.contact || '-' }}</td><td class="px-3 py-2">{{ row.estateName || '-' }} / {{ row.houseNo || '-' }}</td><td class="px-3 py-2">{{ row.status }}</td>
+              <td class="px-3 py-2" [class.text-green-800]="row.smsAllowed">{{ row.smsAllowed ? 'Yes' : 'No' }}</td><td class="px-3 py-2" [class.text-green-800]="row.whatsAppAllowed">{{ row.whatsAppAllowed ? 'Yes' : 'No' }}</td>
+              <td class="px-3 py-2 text-right">{{ row.balance === null ? '-' : (row.balance | number:'1.2-2') }}@if (row.balanceRows !== 1) { <span class="ml-1 text-xs text-amber-800">{{ row.balanceRows === 0 ? 'No current billing' : 'Duplicate billing' }}</span> }</td>
+              <td class="px-3 py-2"><button type="button" class="row-action" [disabled]="busy() || !filtersMatch()" title="Preview client message" [attr.aria-label]="'Preview message for ' + row.name" (click)="$event.stopPropagation(); focusClient(row)"><app-icon name="view" class="h-4 w-4" /></button></td>
+            </tr>
+          } @empty { <tr><td colspan="9" class="px-4 py-8 text-center text-slate-500">{{ loading() ? 'Loading all clients…' : error() ? 'Clients could not be loaded.' : 'No clients match the selected location and filters.' }}</td></tr> }
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<app-dialog [open]="preview() !== null" title="Preview selected SMS messages" [extraWide]="true" [busy]="busy()" (dismissed)="closePreview()">
+  @if (preview(); as p) {
+    <p class="mb-2 text-sm"><strong>{{ p.year }} · {{ p.templateTitle }}</strong> · Sender: {{ p.senderId || '(default)' }} · {{ eligible() }} eligible / {{ p.items.length }} selected.</p>
+    <p class="mb-3 text-xs text-slate-600">These are the exact messages and normalized numbers. Overlong text is blocked. Closing this preview saves nothing. Sending creates a saved batch and attempts eligible messages.</p>
+    @if (p.blockedReason) { <p role="alert" class="mb-2 text-sm text-red-800">{{ p.blockedReason }}</p> }
+    @if (error()) { <p role="alert" class="mb-2 text-sm text-red-800">{{ error() }}</p> }
+    <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="sticky top-0 bg-slate-100"><tr><th class="p-2">Recipient</th><th class="p-2">Message</th><th class="p-2">Length</th><th class="p-2">Eligibility</th></tr></thead><tbody>
+      @for (row of p.items; track row.customerId ?? row.rowId) { <tr class="border-t align-top"><td class="p-2"><strong>{{ row.name || '-' }}</strong><br />{{ row.account || '-' }}<br />{{ row.mobile || '-' }}<br />Balance: {{ row.balance === null ? '-' : (row.balance | number:'1.2-2') }}</td><td class="min-w-52 max-w-lg whitespace-pre-wrap break-words p-2">{{ row.message || '-' }}</td><td class="p-2">{{ row.encoding }}<br />{{ row.units }} / {{ row.limit }}</td><td class="max-w-xs p-2" [class.text-red-800]="!row.eligible">{{ row.eligible ? 'Eligible' : row.reason }}</td></tr> }
+    </tbody></table></div>
+  }
+  <div dialog-actions class="flex justify-end gap-2">
+    @if (auth.can('messages.send')) { <button type="button" class="primary" [disabled]="busy() || !eligible() || !!preview()?.blockedReason" (click)="confirmSend()">Confirm and send {{ eligible() }}</button> }
+    <button type="button" class="cancel-button" [disabled]="busy()" (click)="closePreview()">Cancel</button>
+  </div>
+</app-dialog>
+
+<app-dialog [open]="batch() !== null" title="SMS reminder results" [extraWide]="true" [busy]="busy()" (dismissed)="closeBatch()">
+  @if (batch(); as b) {
+    <p class="mb-2 text-sm"><strong>{{ b.year }} · {{ b.templateTitle }}</strong> · Sender: {{ b.senderId || '(default)' }} · Created {{ utc(b.createdUtc) | date:'medium':'+0300' }} EAT</p>
+    <div class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-sm"><span>{{ b.items.length }} selected</span><span>{{ pending() }} pending</span><span>{{ attempted() }} attempted</span><span>{{ accepted() }} API accepted</span><strong [class.text-amber-800]="unconfirmed() > 0">{{ unconfirmed() }} unconfirmed</strong></div>
+    <p class="mb-2 text-xs text-slate-600">Accepted means the API accepted the message; delivery is not confirmed. Unknown or Dispatching may already have sent: check the provider before making any new send. Attempted messages cannot be retried here. Pending messages expire at {{ utc(b.expiresUtc) | date:'shortTime':'+0300' }} EAT or at the end of the business day.</p>
+    @if (sending()) { <p role="status" class="mb-2 text-sm text-blue-800">{{ stopping() ? 'Stopping after the current request finishes…' : 'Sending one recipient at a time…' }}</p> }
+    @if (error()) { <p role="alert" class="mb-2 text-sm text-red-800">{{ error() }}</p> }
+    <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="sticky top-0 bg-slate-100"><tr><th class="p-2">Recipient</th><th class="p-2">Saved message</th><th class="p-2">Status</th><th class="p-2">Details</th></tr></thead><tbody>
+      @for (row of b.items; track row.id) { <tr class="border-t align-top"><td class="p-2"><strong>{{ row.name || '-' }}</strong><br />{{ row.account || '-' }}<br />{{ row.mobile || '-' }}<br />Balance: {{ row.balance === null ? '-' : (row.balance | number:'1.2-2') }}</td><td class="min-w-52 max-w-lg whitespace-pre-wrap break-words p-2">{{ row.message || '-' }}</td><td class="p-2 font-medium">{{ row.state }}</td><td class="max-w-sm p-2">{{ row.description || '-' }}</td></tr> }
+    </tbody></table></div>
+  }
+  <div dialog-actions class="flex flex-wrap justify-end gap-2">
+    @if (sending()) { <button type="button" class="cancel-button" [disabled]="stopping()" (click)="stop()">Stop after current</button> }
+    @else {
+      <button type="button" class="secondary border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100" [disabled]="busy()" (click)="refreshBatch()">Refresh results</button>
+      @if (auth.can('messages.send') && pending()) { <button type="button" class="primary" [disabled]="busy()" (click)="resume()">Continue {{ pending() }} pending</button> }
+    }
+    <button type="button" class="secondary" [disabled]="busy()" (click)="closeBatch()">Close</button>
+  </div>
+</app-dialog>
+
+<app-dialog [open]="historyOpen()" title="SMS reminder history" [extraWide]="true" [busy]="busy() || historyBusy()" (dismissed)="closeHistory()">
+  <p class="mb-2 text-xs text-slate-600">Your saved batches. Tenant Admin can view all batches in this company. Opening a batch never starts sending.</p>
+  <app-records-pager [loaded]="history().length" [total]="historyTotal()" [hasMore]="history().length < (historyTotal() ?? 0)" [busy]="historyBusy() || busy()" (more)="openHistory(true)" />
+  @if (historyError()) { <p role="alert" class="my-2 text-sm text-red-800">{{ historyError() }}</p> }
+  <div class="overflow-x-auto"><table class="w-full whitespace-nowrap text-left text-sm"><thead class="sticky top-0 bg-slate-100"><tr><th class="p-2">Created (EAT)</th><th class="p-2">Year / template</th><th class="p-2">Selected</th><th class="p-2">Pending</th><th class="p-2">API accepted</th><th class="p-2">Unconfirmed</th><th class="p-2">Details</th></tr></thead><tbody>
+    @for (row of history(); track row.id) { <tr class="border-t"><td class="p-2">{{ utc(row.createdUtc) | date:'medium':'+0300' }}</td><td class="p-2">{{ row.year }} / {{ row.templateTitle }}</td><td class="p-2">{{ row.total }}</td><td class="p-2">{{ row.pending }}</td><td class="p-2">{{ row.accepted }}</td><td class="p-2">{{ row.unconfirmed }}</td><td class="p-2"><button type="button" class="row-action" [disabled]="busy() || historyBusy()" title="View reminder results" [attr.aria-label]="'View reminder results for ' + row.templateTitle" (click)="viewBatch(row.id)"><app-icon name="view" class="h-4 w-4" /></button></td></tr> }
+    @empty { <tr><td colspan="7" class="p-6 text-center text-slate-500">{{ historyBusy() ? 'Loading history…' : historyError() ? 'History could not be loaded.' : 'No saved reminder batches.' }}</td></tr> }
+  </tbody></table></div>
+  <div dialog-actions class="flex justify-end gap-2"><button type="button" class="secondary" [disabled]="busy() || historyBusy()" (click)="openHistory()">Refresh</button><button type="button" class="secondary" [disabled]="busy() || historyBusy()" (click)="closeHistory()">Close</button></div>
+</app-dialog>

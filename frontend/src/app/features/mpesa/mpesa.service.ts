@@ -1,5 +1,11 @@
 import { inject, Injectable } from '@angular/core';
 import { Api, MpesaMessagePage, MpesaPaymentPage } from '../../api';
+import { RegularCustomer, RegularPayment } from '../billing/billing.service';
+
+export interface MpesaMatchCandidate extends RegularCustomer { matchReason: string }
+export interface MpesaMatchInput {
+  account: string; year: number; month: number; date: string; expectedTransactionNumber: string; expectedAmount: number; expectedMatchRevision: number;
+}
 
 export interface PaymentFilter { from: string; to: string; search: string; unmatched: boolean }
 
@@ -21,6 +27,8 @@ export class MpesaService {
   }
   exportPayments(f: PaymentFilter): Promise<Blob> { return this.api.download(`/mpesa/payments/export?${MpesaService.query(f)}`); }
   deletePayment(id: number, reason: string): Promise<void> { return this.api.request<void>(`/mpesa/payments/${id}/delete`, { reason }); }
+  candidates(id: number): Promise<MpesaMatchCandidate[]> { return this.api.request<MpesaMatchCandidate[]>(`/mpesa/payments/${id}/candidates`); }
+  match(id: number, input: MpesaMatchInput): Promise<RegularPayment> { return this.api.request<RegularPayment>(`/mpesa/payments/${id}/match`, input); }
   messages(day: string, search: string, skip: number, take: number): Promise<MpesaMessagePage> {
     const q = new URLSearchParams({ skip: String(skip), take: String(take) });
     if (day) q.set('day', day);

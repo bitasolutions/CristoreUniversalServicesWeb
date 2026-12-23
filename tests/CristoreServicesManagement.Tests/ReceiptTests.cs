@@ -14,9 +14,9 @@ public sealed class ReceiptTests(IsolatedTenantDatabases databases)
         await M12.Read<InvoiceView>(await client.PostAsJsonAsync("/api/invoices",
             new InvoiceInput(customerId, M12.Today.AddDays(-daysAgo), null, null, [new InvoiceLineInput(null, "Collection", 1, amount)])), HttpStatusCode.Created);
 
-    private static ReceiptInput Pay(int customerId, decimal amount, string mode = "M-Pesa", string? reference = "QK1", int? accountId = null,
+    private static ReceiptInput Pay(int customerId, decimal amount, string mode = "M-Pesa", string? reference = "__unique__", int? accountId = null,
         IReadOnlyList<ReceiptAllocationInput>? allocations = null) =>
-        new(customerId, M12.Today, amount, mode, accountId, reference, null, allocations);
+        new(customerId, M12.Today, amount, mode, accountId, reference == "__unique__" ? "T" + Guid.NewGuid().ToString("N")[..12].ToUpperInvariant() : reference, null, allocations);
 
     private static async Task<MoneyAccountView> Account(HttpClient client, string kind) =>
         (await client.GetFromJsonAsync<List<MoneyAccountView>>("/api/money-accounts"))!.First(a => a.Kind == kind);

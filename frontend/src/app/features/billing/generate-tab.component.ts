@@ -2,6 +2,7 @@ import { DecimalPipe } from '@angular/common';
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { ApiError, Estate } from '../../api';
 import { AuthService } from '../../core/auth.service';
+import { businessDate, businessYear } from '../../core/business-time';
 import { DialogService } from '../../shared/dialog.service';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
 import { BILLING_FLAGS, BillingPreview, BillingPreviewLine, BillingService, defaultBillingYear, MONTHS } from './billing.service';
@@ -42,6 +43,7 @@ const FLAG_CLASS: Record<string, string> = {
           {{ busy() ? 'Generating…' : 'Generate ' + year() }}</button>
       }
     </div>
+    <p class="shrink-0 px-4 pb-2 text-xs text-slate-600">Rollover uses active customers on the {{ year() - 1 }} list. New customer registration continues normally in the current year. Previous years are read-only.</p>
     <section class="mx-4 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-slate-300 bg-white" aria-label="Billing preview">
       @if (preview(); as p) {
         <div class="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-slate-200 bg-slate-50 px-3 py-2 text-sm">
@@ -61,7 +63,7 @@ const FLAG_CLASS: Record<string, string> = {
         } @else if (loading() && items().length === 0) {
           <p class="p-8 text-center text-sm text-slate-500" role="status">Working out {{ year() }}…</p>
         } @else if (items().length === 0) {
-          <p class="p-10 text-center text-sm text-slate-500">Nothing to generate for {{ year() }}: every regular customer has a row and all bills.</p>
+          <p class="p-10 text-center text-sm text-slate-500">Nothing to generate for {{ year() }} among eligible previous-year members and existing rows with missing bills.</p>
         } @else {
           <table class="w-full min-w-[1080px] border-collapse text-sm">
             <thead class="sticky top-0 z-[1] bg-slate-100 text-left text-xs font-semibold text-slate-600">
@@ -102,10 +104,11 @@ export class GenerateTabComponent implements OnInit {
   readonly flags = BILLING_FLAGS;
   readonly flagClass = FLAG_CLASS;
   readonly months = MONTHS;
-  private readonly thisYear = new Date().getFullYear();
-  readonly years = [this.thisYear - 1, this.thisYear, this.thisYear + 1];
-  readonly canGenerate = computed(() => this.auth.can('billing.generate'));
-  readonly year = signal(defaultBillingYear());
+  private readonly today = new Date(businessDate() + 'T12:00:00');
+  private readonly thisYear = this.today.getFullYear();
+  readonly years = [this.thisYear, this.thisYear + 1];
+  readonly canGenerate = computed(() => this.auth.can('billing.generate') && this.year() >= businessYear());
+  readonly year = signal(defaultBillingYear(this.today));
   readonly estateId = signal<number | null>(null);
   readonly flag = signal('');
   readonly estates = signal<Estate[]>([]);
@@ -132,6 +135,7 @@ export class GenerateTabComponent implements OnInit {
 
   async generate(): Promise<void> {
     const p = this.preview(); if (!p || this.busy()) return;
+    if (p.year < businessYear()) { this.error.set('Previous billing years are read-only.'); return; }
     const scope = this.estateId() !== null || this.flag() ? ' The filters only change the list: every customer the year needs is generated.' : '';
     const ok = await this.dialogs.confirm(`Generate ${p.year}?`,
       `This adds the ${p.year} rows and bills the preview lists for all estates. Nothing is changed or removed; running it again only fills gaps.${scope}`,

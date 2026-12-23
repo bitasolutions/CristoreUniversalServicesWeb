@@ -1,10 +1,10 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiError } from '../../api';
 import { DialogComponent } from '../../shared/dialog.component';
 import { DialogService } from '../../shared/dialog.service';
-import { isoDate } from '../accounts/accounts.service';
+import { businessDate } from '../../core/business-time';
 import { paymentFields } from '../money/money.service';
 import { PaymentModeFieldsComponent } from '../money/payment-mode-fields.component';
 import { BillingService, MONTH_NAMES, RegularCustomer, RegularOpenMonths, RegularPayment } from './billing.service';
@@ -34,13 +34,9 @@ import { RegularCustomerPickerComponent } from './regular-customer-picker.compon
           @if (loadingMonths()) { <p class="text-sm text-slate-500 sm:col-span-2" role="status">Loading open months…</p> }
           @else if (openYears().length === 0) {
             <p class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 sm:col-span-2" role="note">
-              No open month: every billed month of this customer has a payment, or no year is generated yet. Generate the next year, or ask someone who may edit months to change one.</p>
+              No open month in {{ currentYear() }}. Generate this year's billing if missing, or review its existing payments. Payments are restricted to the current year.</p>
           } @else {
-            <label>Year<span class="text-red-600" aria-hidden="true"> *</span>
-              <select class="mt-1" formControlName="year">
-                @for (y of openYears(); track y.year) { <option [ngValue]="y.year">{{ y.year }} ({{ y.open.length }} open)</option> }
-              </select>
-            </label>
+            <div><span class="text-sm">Billing year</span><p class="mt-1 font-semibold">{{ currentYear() }} <span class="text-xs font-normal text-slate-500">Current year only</span></p></div>
             <label>Month paid for<span class="text-red-600" aria-hidden="true"> *</span>
               <select class="mt-1" formControlName="month" [attr.aria-invalid]="submitted() && form.controls.month.invalid">
                 <option [ngValue]="null">Choose the month</option>
@@ -54,7 +50,7 @@ import { RegularCustomerPickerComponent } from './regular-customer-picker.compon
           <input class="mt-1" type="number" inputmode="numeric" step="1" min="1" formControlName="amount" [attr.aria-invalid]="invalid('amount')" />
         </label>
         <label>Date received<span class="text-red-600" aria-hidden="true"> *</span>
-          <input class="mt-1" type="date" formControlName="date" [max]="today" [attr.aria-invalid]="invalid('date')" />
+          <input class="mt-1" type="date" formControlName="date" [min]="currentYear() + '-01-01'" [max]="today()" [attr.aria-invalid]="invalid('date')" />
         </label>
         <app-payment-mode-fields [form]="form.controls.payment" [amount]="form.controls.amount.value" direction="in" [showErrors]="submitted()" [active]="open()" />
         <label class="sm:col-span-2">Notes<span class="font-normal text-slate-500"> (optional)</span>
@@ -75,7 +71,8 @@ export class ReceiveRegularPaymentDialogComponent {
   readonly open = input(false);
   readonly saved = output<RegularPayment>();
   readonly closed = output<void>();
-  readonly today = isoDate();
+  readonly today = signal(businessDate());
+  readonly currentYear = computed(() => Number(this.today().slice(0, 4)));
   readonly busy = signal(false);
   readonly error = signal('');
   readonly submitted = signal(false);
@@ -89,7 +86,7 @@ export class ReceiveRegularPaymentDialogComponent {
     year: new FormControl<number | null>(null, Validators.required),
     month: new FormControl<number | null>(null, Validators.required),
     amount: new FormControl<number | null>(null, [Validators.required, Validators.min(1)]),
-    date: new FormControl(isoDate(), { nonNullable: true, validators: [Validators.required] }),
+    date: new FormControl(businessDate(), { nonNullable: true, validators: [Validators.required] }),
     notes: new FormControl('', { nonNullable: true }),
     payment: paymentFields()
   });
@@ -103,7 +100,8 @@ export class ReceiveRegularPaymentDialogComponent {
   }
 
   private reset(): void {
-    this.form.reset({ year: null, month: null, amount: null, date: isoDate(), notes: '', payment: { paymentMode: 'M-Pesa', accountId: null, reference: '' } });
+    this.today.set(businessDate());
+    this.form.reset({ year: null, month: null, amount: null, date: this.today(), notes: '', payment: { paymentMode: 'M-Pesa', accountId: null, reference: '' } });
     this.customer.set(null); this.submitted.set(false); this.error.set(''); this.openYears.set([]); this.openInYear.set([]);
   }
 
@@ -113,16 +111,15 @@ export class ReceiveRegularPaymentDialogComponent {
     if (c) void this.loadMonths(c.account);
   }
 
-  /** The customer's generated years with open months; the latest year that has one is chosen, the month is left to the user. */
+  /** Only the current business year's open months; never fall back to another year. */
   private async loadMonths(account: string): Promise<void> {
     const ticket = ++this.monthsTicket;
     this.loadingMonths.set(true);
     try {
-      const years = (await this.billing.openMonths(account)).filter(y => y.open.length > 0);
+      const years = (await this.billing.openMonths(account)).filter(y => y.year === this.currentYear() && y.open.length > 0);
       if (ticket !== this.monthsTicket) return;
       this.openYears.set(years);
-      const now = new Date().getFullYear();
-      const pick = years.find(y => y.year === now) ?? years[years.length - 1] ?? null;
+      const pick = years[0] ?? null;
       this.form.controls.year.setValue(pick?.year ?? null);
     } catch (error) {
       if (ticket === this.monthsTicket) this.error.set(error instanceof ApiError ? error.message : 'The open months could not be loaded.');
@@ -138,6 +135,7 @@ export class ReceiveRegularPaymentDialogComponent {
     if (c.amount.invalid) return 'Enter the amount received.';
     if (!Number.isInteger(c.amount.value)) return 'Enter the amount in whole shillings.';
     if (c.date.invalid) return 'Enter the date received.';
+    if (c.year.value !== this.currentYear() || Number(c.date.value.slice(0, 4)) !== this.currentYear()) return `Payments are allowed only for the current year (${this.currentYear()}).`;
     if (c.payment.controls.accountId.invalid) return 'Choose the bank account the money went into.';
     if (c.payment.controls.reference.invalid) return c.payment.controls.paymentMode.value === 'M-Pesa' ? 'Enter the M-Pesa code.' : 'Enter the bank reference.';
     return '';

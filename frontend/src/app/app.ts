@@ -9,7 +9,7 @@ import { PasswordDialogComponent } from './features/login/password-dialog.compon
 import { IconComponent, IconName } from './shared/icon.component';
 
 /** A screen (route and the permission that shows it) or a group of screens (a submenu). */
-interface NavItem { label: string; icon?: IconName; route?: string; grant?: string; items?: NavItem[] }
+interface NavItem { label: string; icon?: IconName; route?: string; grant?: string; allGrants?: string[]; items?: NavItem[] }
 /** A Syncfusion menu item with the icon the item template draws. */
 type TopMenuItem = MenuItemModel & { icon?: IconName; items?: TopMenuItem[] };
 
@@ -25,14 +25,20 @@ const NAVIGATION: NavItem[] = [
     { label: 'Billing', items: [
       { label: 'Month by month', route: '/customers/billing', grant: 'billing.read' },
       { label: 'Payments', route: '/customers/billing/payments', grant: 'billing.read' },
+      { label: 'Who owes', route: '/customers/billing/who-owes', grant: 'billing.read' },
+      { label: 'Estate statements', route: '/customers/billing/estate-statements', grant: 'billing.read' },
       { label: 'Generate a year', route: '/customers/billing/generate', grant: 'billing.read' },
       { label: 'Runs', route: '/customers/billing/runs', grant: 'billing.read' }] },
     { label: 'Invoices', route: '/customers/invoices', grant: 'invoices.read' },
     { label: 'Payments received', route: '/customers/payments', grant: 'invoices.read' },
     { label: 'Receivables', route: '/customers/receivables', grant: 'invoices.read' }] },
   { label: 'Opening balances', icon: 'balance', route: '/opening-balances', grant: 'opening-balances.read' },
-  { label: 'Messages', icon: 'messages', route: '/message-templates', grant: 'messages.read' },
-  { label: 'M-Pesa', icon: 'mpesa', route: '/mpesa', grant: 'mpesa.read' },
+  { label: 'Messages', icon: 'messages', items: [
+    { label: 'Message templates', route: '/message-templates', grant: 'messages.read' },
+    { label: 'SMS debt reminders', route: '/sms-reminders', allGrants: ['billing.read', 'messages.read'] }] },
+  { label: 'M-Pesa', icon: 'mpesa', items: [
+    { label: 'Payments', route: '/mpesa/payments', grant: 'mpesa.read' },
+    { label: 'Raw messages', route: '/mpesa/messages', grant: 'mpesa.read' }] },
   { label: 'Accounts', icon: 'charges', items: [
     { label: 'Expenses', route: '/accounts/expenses', grant: 'expenses.read' },
     { label: 'Expense types', route: '/accounts/expense-types', grant: 'expenses.read' },
@@ -83,7 +89,7 @@ export class App {
 
   /** The item as the user may see it: screens they lack the permission for are dropped, and a top heading left with one screen becomes that screen. */
   private allowed(n: NavItem, top = true): TopMenuItem | null {
-    if (n.route) return !n.grant || this.auth.can(n.grant) ? { id: n.route, text: n.label, icon: n.icon } : null;
+    if (n.route) return (!n.grant || this.auth.can(n.grant)) && (!n.allGrants || n.allGrants.every(p => this.auth.can(p))) ? { id: n.route, text: n.label, icon: n.icon } : null;
     const items = (n.items ?? []).map(i => this.allowed(i, false)).filter((i): i is TopMenuItem => i !== null);
     if (items.length === 0) return null;
     if (top && items.length === 1 && !items[0].items) return { ...items[0], icon: n.icon };

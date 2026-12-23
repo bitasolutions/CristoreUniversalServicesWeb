@@ -60,6 +60,12 @@ public sealed partial class SqlInvoiceStore
 
         await using var c = await Open(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
+        if (mode == "M-Pesa")
+        {
+            // Share the source-code reservation with regular billing/matching before taking invoice locks.
+            await BillingLock.Take(c, tx, ct);
+            await MpesaReferenceGuard.EnsureAvailable(c, tx, reference, ct);
+        }
         var customerName = await c.ExecuteScalarAsync<string?>(new CommandDefinition(
             "SELECT name FROM dbo.customer WHERE idcustomer=@CustomerId", new { input.CustomerId }, tx, cancellationToken: ct))
             ?? throw new ArgumentException("Choose a customer.");

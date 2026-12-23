@@ -3,7 +3,7 @@ import { Api, Estate } from '../../api';
 import { PdfHeader } from '../../shared/pdf/pdf-renderer.service';
 
 /** M13 regular-customer billing: preview and generate a year, run log, payments with what they updated, reversal. The server validates and audits. */
-export const BILLING_FLAGS = ['Credit carried', 'Paid nothing', 'New customer', 'Missing bills'] as const;
+export const BILLING_FLAGS = ['Credit carried', 'Paid nothing', 'Missing bills'] as const;
 export type BillingFlag = typeof BILLING_FLAGS[number];
 export interface BillingPreviewLine {
   account: string; name: string; estateName: string | null; houseNo: string; charges: number; startingMonth: number;
@@ -22,11 +22,11 @@ export interface BillingRunPage { run: BillingRun; items: BillingRunLine[]; tota
 export interface RegularCustomer {
   account: string; name: string; contact: string | null; estateName: string | null; houseNo: string; status: string; charges: number; year: number | null; balance: number | null;
 }
-/** year and month: the month being paid for (a billed month with nothing paid). The amount is a lump sum in that month, never split. */
+/** year/date: current EAT business year only. The whole amount goes to the chosen open month, never split. */
 export interface RegularPaymentInput {
   account: string; date: string; amount: number; mode: string; accountId: number | null; reference: string | null; notes: string | null; year: number; month: number;
 }
-/** A generated year of a customer: open lists the billed months (1-12) with nothing paid yet. months[0] is January. */
+/** Current EAT year only: open lists billed months (1-12) with nothing paid yet. months[0] is January. */
 export interface RegularOpenMonths { year: number; startingMonth: number; charges: number; months: number[]; open: number[] }
 export interface PaymentEffect { reversal: boolean; table: string; rowId: number; column: string; before: number | null; after: number | null }
 export interface RegularPayment {

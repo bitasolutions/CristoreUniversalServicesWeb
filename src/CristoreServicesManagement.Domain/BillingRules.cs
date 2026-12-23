@@ -8,6 +8,18 @@ namespace CristoreServicesManagement.Domain;
 /// </summary>
 public static class BillingRules
 {
+    public static void RequireWritableYear(int year, DateTime today)
+    {
+        if (year < today.Year) throw new ArgumentException($"Previous billing years are read-only. {year} cannot be changed.");
+    }
+
+    /// <summary>Owner: regular payment entry, matching and direct month changes belong to the current EAT business year.</summary>
+    public static void RequireCurrentPaymentYear(int year, DateTime date, DateTime today)
+    {
+        if (year != today.Year || date.Year != today.Year)
+            throw new ArgumentException($"Monthly payments and matching are allowed only for the current year ({today.Year}).");
+    }
+
     public const string CreditCarried = "Credit carried", PaidNothing = "Paid nothing", NewCustomer = "New customer", MissingBills = "Missing bills";
     public static readonly string[] AllFlags = [CreditCarried, PaidNothing, NewCustomer, MissingBills];
 

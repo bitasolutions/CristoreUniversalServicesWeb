@@ -1,10 +1,12 @@
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { ColumnDirective, ColumnsDirective, GridComponent, GroupService, GroupSettingsModel, RecordDoubleClickEventArgs, ReorderService, ResizeService, RowDataBoundEventArgs, SortEventArgs, SortService } from '@syncfusion/ej2-angular-grids';
 import { ApiError, Customer, Estate } from '../../api';
 import { AuthService } from '../../core/auth.service';
 import { IconComponent } from '../../shared/icon.component';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
 import { CustomerDialogComponent, PERIODS } from './customer-dialog.component';
+import { CustomerStatementDialogComponent } from '../billing/customer-statement-dialog.component';
 import { CustomersService } from './customers.service';
 import { EstatePickerComponent } from '../../shared/estate-picker.component';
 
@@ -16,7 +18,7 @@ const PAGE = 15;
  * account column hidden, account date shown; icon row actions.
  */
 @Component({
-  selector: 'app-customers', imports: [DatePipe, DecimalPipe, IconComponent, RecordsPagerComponent, CustomerDialogComponent, EstatePickerComponent], host: { class: 'workspace-screen' },
+  selector: 'app-customers', imports: [DatePipe, IconComponent, RecordsPagerComponent, CustomerDialogComponent, EstatePickerComponent, CustomerStatementDialogComponent, GridComponent, ColumnsDirective, ColumnDirective], providers: [SortService, ReorderService, ResizeService, GroupService], host: { class: 'workspace-screen' },
   template: `
     <header class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 pb-3">
       <h1 class="flex min-w-0 items-center gap-2 text-lg font-semibold"><app-icon name="customers" class="h-6 w-6 text-blue-700" />Customers</h1>
@@ -34,62 +36,43 @@ const PAGE = 15;
             <option value="Active">Active</option><option value="InActive">InActive</option><option value="">All statuses</option>
           </select>
         </label>
+        <label class="flex items-center gap-2 whitespace-nowrap text-sm"><input type="checkbox" [checked]="grouped()" (change)="groupEstate($any($event.target).checked)" />Group by estate</label>
         <button type="button" class="secondary" [disabled]="loading()" (click)="reload()">Refresh</button>
         @if (canWrite()) { <button type="button" class="primary" (click)="openNew()">New customer</button> }
       </div>
     </header>
     <section class="mx-4 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-slate-300 bg-white" aria-label="Customers list">
       <app-records-pager [loaded]="items().length" [total]="total()" [hasMore]="items().length < (total() ?? 0)" [busy]="loading()" (more)="more()" />
-      <div class="min-h-0 flex-1 overflow-auto overscroll-contain" tabindex="0" aria-label="Customers table">
-        @if (error()) {
-          <div class="flex flex-col items-center gap-3 p-8 text-center" role="alert">
-            <p class="text-sm text-red-800">{{ error() }}</p><button type="button" class="secondary" (click)="reload()">Try again</button>
-          </div>
-        } @else if (loading() && items().length === 0) {
-          <p class="p-8 text-center text-sm text-slate-500" role="status">Loading customers…</p>
-        } @else if (items().length === 0) {
-          <div class="flex flex-col items-center gap-2 p-10 text-center text-sm text-slate-500">
-            <app-icon name="customers" class="h-10 w-10 text-slate-400" />
-            @if (filtered()) { <p>No customers match the current search, estate, house no. or status. Clear or change them.</p> }
-            @else { <p>No customers yet.@if (canWrite()) { Use <strong>New customer</strong> to add one.}</p> }
-          </div>
-        } @else {
-          <table class="w-full min-w-[900px] border-collapse text-sm">
-            <thead class="sticky top-0 z-[1] bg-slate-100 text-left text-xs font-semibold text-slate-600">
-              <tr>
-                <th scope="col" class="px-3 py-2">Name</th><th scope="col" class="px-3 py-2">Tel</th>
-                <th scope="col" class="px-3 py-2">Estate</th><th scope="col" class="px-3 py-2">House no.</th><th scope="col" class="px-3 py-2">House code</th>
-                <th scope="col" class="px-3 py-2">Account date</th><th scope="col" class="px-3 py-2">Period</th><th scope="col" class="px-3 py-2">Status</th>
-                <th scope="col" class="px-3 py-2 text-right">Charges</th><th scope="col" class="px-3 py-2 text-right">Opening bal.</th>
-                <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (c of items(); track c.id) {
-                <!-- Owner rule: customers with no charges (0) are highlighted. -->
-                <tr class="border-t border-slate-100" [class]="c.charges === 0 ? 'bg-amber-50 hover:bg-amber-100' : 'hover:bg-blue-50/60'"
-                  [attr.title]="c.charges === 0 ? 'No charges set' : null" (dblclick)="openCustomer(c)">
-                  <td class="max-w-56 truncate px-3 py-2 font-semibold" [title]="c.name">{{ c.name }}</td>
-                  <td class="whitespace-nowrap px-3 py-2 tabular-nums">{{ c.contact1 || '-' }}</td>
-                  <td class="max-w-40 truncate px-3 py-2" [title]="c.estateName ?? ''">{{ c.estateName || '-' }}</td>
-                  <td class="whitespace-nowrap px-3 py-2">{{ c.houseNo || '-' }}</td>
-                  <td class="whitespace-nowrap px-3 py-2">{{ c.houseCode || '-' }}</td>
-                  <td class="whitespace-nowrap px-3 py-2 tabular-nums">{{ c.accountDate | date: 'dd MMM yyyy' }}</td>
-                  <td class="whitespace-nowrap px-3 py-2">{{ period(c.paymentPeriod) }}</td>
-                  <td class="px-3 py-2"><span class="rounded-full px-2 py-0.5 text-xs" [class]="c.status === 'Active' ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-600'">{{ c.status }}</span></td>
-                  <td class="px-3 py-2 text-right tabular-nums" [class.font-semibold]="c.charges === 0" [class.text-amber-700]="c.charges === 0">{{ c.charges | number: '1.2-2' }}</td>
-                  <td class="px-3 py-2 text-right tabular-nums">{{ c.currentBalance | number: '1.2-2' }}</td>
-                  <td class="px-3 py-1 text-right">
-                    <button type="button" class="row-action" (click)="openCustomer(c)" [attr.title]="canWrite() ? 'Edit' : 'View'"
-                      [attr.aria-label]="(canWrite() ? 'Edit customer ' : 'View customer ') + c.name"><app-icon [name]="canWrite() ? 'edit' : 'view'" class="h-4 w-4" /></button>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        }
+      @if (error()) {
+        <div class="flex shrink-0 items-center gap-3 px-3 py-2 text-sm text-red-800" role="alert">{{ error() }}<button type="button" class="secondary" (click)="reload()">Try again</button></div>
+      }
+      <p class="shrink-0 px-3 py-1 text-xs text-slate-500">Drag headers to reorder columns; click to sort. Estate groups show loaded records; use More to load the rest.</p>
+      <div class="min-h-0 flex-1 overflow-hidden" aria-label="Customers table" [attr.aria-busy]="loading()">
+        <ejs-grid class="customers-grid" height="100%" [dataSource]="items()" [allowSorting]="true" [allowMultiSorting]="false"
+          [allowReordering]="true" [allowResizing]="true" [allowGrouping]="true" [groupSettings]="groupSettings()"
+          [enableStickyHeader]="true" [enableHover]="true" gridLines="Both" rowHeight="32"
+          (actionComplete)="sorted($event)" (recordDoubleClick)="doubleClick($event)" (rowDataBound)="rowBound($event)">
+          <e-columns>
+            <e-column field="id" [isPrimaryKey]="true" [visible]="false" [allowGrouping]="false" [allowSorting]="false"></e-column>
+            <e-column field="name" headerText="Name" width="210" clipMode="EllipsisWithTooltip" [allowGrouping]="false"></e-column>
+            <e-column field="contact1" headerText="Tel" width="115" [allowGrouping]="false"><ng-template #template let-c>{{ c.contact1 || '-' }}</ng-template></e-column>
+            <e-column field="estateName" headerText="Estate" width="160" clipMode="EllipsisWithTooltip"><ng-template #template let-c>{{ c.estateName || '-' }}</ng-template></e-column>
+            <e-column field="houseNo" headerText="House no." width="100" [allowGrouping]="false"><ng-template #template let-c>{{ c.houseNo || '-' }}</ng-template></e-column>
+            <e-column field="houseCode" headerText="House code" width="110" [allowGrouping]="false"><ng-template #template let-c>{{ c.houseCode || '-' }}</ng-template></e-column>
+            <e-column field="accountDate" headerText="Account date" width="135" [allowGrouping]="false"><ng-template #template let-c>{{ c.accountDate | date: 'dd MMM yyyy' }}</ng-template></e-column>
+            <e-column field="paymentPeriod" headerText="Period" width="100" [allowGrouping]="false"><ng-template #template let-c>{{ period(c.paymentPeriod) }}</ng-template></e-column>
+            <e-column field="status" headerText="Status" width="100" [allowGrouping]="false"><ng-template #template let-c><span class="rounded-full px-2 py-0.5 text-xs" [class]="c.status === 'Active' ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-600'">{{ c.status }}</span></ng-template></e-column>
+            <e-column field="charges" headerText="Charges" width="110" textAlign="Right" format="N2" [allowGrouping]="false"></e-column>
+            <e-column field="currentBalance" headerText="Opening bal." width="125" textAlign="Right" format="N2" [allowGrouping]="false"></e-column>
+            <e-column headerText="Actions" width="115" [allowGrouping]="false" [allowSorting]="false">
+              <ng-template #template let-c>@if (canStatement()) { <button type="button" class="row-action" (click)="statementAccount.set(c.account)" title="Customer statement" [attr.aria-label]="'Customer statement for ' + c.name"><app-icon name="balance" class="h-4 w-4" /></button> }<button type="button" class="row-action" (click)="openCustomer(c)" [attr.title]="canWrite() ? 'Edit' : 'View'" [attr.aria-label]="(canWrite() ? 'Edit customer ' : 'View customer ') + c.name"><app-icon [name]="canWrite() ? 'edit' : 'view'" class="h-4 w-4" /></button></ng-template>
+            </e-column>
+          </e-columns>
+          <ng-template #emptyRecordTemplate><span role="status">{{ loading() ? 'Loading customers…' : error() ? 'Customers could not be loaded. Try again.' : filtered() ? 'No customers match the current filters.' : 'No customers yet.' }}</span></ng-template>
+        </ejs-grid>
       </div>
     </section>
+    <app-customer-statement-dialog [open]="statementAccount() !== null" [account]="statementAccount()" (closed)="statementAccount.set(null)" />
     <app-customer-dialog [open]="dialogOpen()" [customer]="selected()" [canWrite]="canWrite()" (saved)="onSaved($event)" (closed)="dialogOpen.set(false)" />
   `
 })
@@ -97,6 +80,12 @@ export class CustomersComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly customers = inject(CustomersService);
   readonly canWrite = computed(() => this.auth.can('customers.write'));
+  readonly canStatement = computed(() => this.auth.can('billing.read'));
+  readonly statementAccount = signal<string | null>(null);
+  readonly grouped = signal(false);
+  readonly groupSettings = computed<GroupSettingsModel>(() => ({ columns: this.grouped() ? ['estateName'] : [], showDropArea: false, showGroupedColumn: true }));
+  private sortField = '';
+  private descending = false;
   readonly items = signal<Customer[]>([]);
   readonly total = signal<number | null>(null);
   readonly loading = signal(false);
@@ -142,7 +131,7 @@ export class CustomersComponent implements OnInit, OnDestroy {
     this.loading.set(true); this.error.set('');
     if (skip === 0) { this.items.set([]); this.total.set(null); }
     try {
-      const page = await this.customers.list(this.search(), this.status(), this.estateId(), this.houseNo(), skip, PAGE);
+      const page = await this.customers.list(this.search(), this.status(), this.estateId(), this.houseNo(), skip, PAGE, this.sortField, this.descending, this.grouped());
       if (ticket !== this.request) return;
       this.items.set(skip === 0 ? page.items : [...this.items(), ...page.items.filter(i => !this.items().some(x => x.id === i.id))]);
       this.total.set(page.total);
@@ -151,12 +140,30 @@ export class CustomersComponent implements OnInit, OnDestroy {
     } finally { if (ticket === this.request) this.loading.set(false); }
   }
 
+  sorted(args: SortEventArgs): void {
+    if (args.requestType !== 'sorting') return;
+    const field = args.columnName ?? '';
+    const descending = args.direction === 'Descending';
+    if (field === this.sortField && descending === this.descending) return;
+    this.sortField = field; this.descending = descending;
+    void this.reload();
+  }
+  groupEstate(value: boolean): void { this.grouped.set(value); void this.reload(); }
+  doubleClick(args: RecordDoubleClickEventArgs): void {
+    const row = args.rowData as Customer | undefined;
+    if (row?.id) this.openCustomer(row);
+  }
+  rowBound(args: RowDataBoundEventArgs): void {
+    const row = args.row as HTMLElement | undefined;
+    const noCharges = (args.data as Customer)?.charges === 0;
+    row?.classList.toggle('customer-no-charges', noCharges);
+    if (row) row.title = noCharges ? 'No charges set' : '';
+  }
+
   openNew(): void { this.selected.set(null); this.dialogOpen.set(true); }
   openCustomer(customer: Customer): void { this.selected.set(customer); this.dialogOpen.set(true); }
-  onSaved(customer: Customer): void {
-    // Show the server-confirmed row at once; a refresh would reset the user's place in the paged list.
-    const exists = this.items().some(c => c.id === customer.id);
-    this.items.set(exists ? this.items().map(c => c.id === customer.id ? customer : c) : [customer, ...this.items()]);
-    if (!exists) this.total.set((this.total() ?? 0) + 1);
+  onSaved(_customer: Customer): void {
+    // An edit can move a customer between filters, estate groups or sorted pages.
+    void this.reload();
   }
 }

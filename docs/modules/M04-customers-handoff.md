@@ -1,5 +1,7 @@
 # M04 — Customers handoff
 
+Customers follow-up (21 December 2026): Syncfusion grid with column reordering, single-column sorting across server-paged data and Estate-only grouping implemented; shared 15-row More, filters, highlighting and dialogs retained. Focused customer backend checks **12/12 passed**, including sorting/paging/grouping and invalid sort rejection. Solution build **0 warnings/errors**; strict frontend TypeScript check and development build passed (five existing font @import warnings). No migration or deployed writes/restart. Await owner retest using modules/M04-customers-syncfusion-handoff.md; no next module started.
+
 Status: **Ready for owner manual UI testing.** Backend internally verified. No owner result recorded yet. Source trace, defects, live-data checks and owner decisions are in M04-customers-plan.md.
 
 ## What changed

@@ -60,14 +60,14 @@ public sealed class BillingTests(IsolatedTenantDatabases databases)
         var (host, client) = await M12.SignIn(databases, "billing.read"); await using var _h = host; using var _c = client;
 
         var preview = await M12.Read<BillingPreview>(await client.GetAsync($"/api/billing/preview?year={Year}&estateId={estate}&take=50"));
-        Assert.Equal(4, preview.Total);
-        Assert.Equal(4, preview.Customers);
+        Assert.Equal(3, preview.Total);
+        Assert.Equal(3, preview.Customers);
         var lines = preview.Items.ToDictionary(l => l.Account);
         Assert.Equal((1200m, 12), (lines[a].NewBf, lines[a].BillLines)); Assert.Empty(lines[a].Flags);
         Assert.Equal(-1000m, lines[b].NewBf); Assert.Equal(["Credit carried"], lines[b].Flags);
         Assert.Equal(6000m, lines[c].NewBf); Assert.Equal(["Paid nothing"], lines[c].Flags);
-        Assert.Equal((0m, 3, 10), (lines[d].NewBf, lines[d].StartingMonth, lines[d].BillLines)); Assert.Equal(["New customer"], lines[d].Flags);
-        Assert.Equal(12 * 3 + 10, preview.BillLines);
+        Assert.DoesNotContain(d, lines.Keys); // Rollover uses the previous year's list; new registrations have their own current-year path.
+        Assert.Equal(12 * 3, preview.BillLines);
         Assert.Equal(1200m - 1000m + 6000m, preview.TotalBf);
         Assert.Equal(1, preview.FlagCounts["Credit carried"]);
 
@@ -111,11 +111,13 @@ public sealed class BillingTests(IsolatedTenantDatabases databases)
     {
         var estate = await M13.Estate(databases.TenantA);
         var a = await M13.Customer(databases.TenantA, estate, 300);
+        await M13.Row(databases.TenantA, a, 2026, 300, bf: 0, received: 0);
         var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
         await M12.Read<BillingRunView>(await client.PostAsJsonAsync("/api/billing/runs", new BillingRunInput(Year)), HttpStatusCode.Created);
         await using var db = new SqlConnection(databases.TenantA);
         await db.ExecuteAsync("DELETE dbo.customer_statement WHERE cust_acc=@a AND invoice_no IN ('Mar/2027','Jul/2027')", new { a });
         var b = await M13.Customer(databases.TenantA, estate, 300);
+        await M13.Row(databases.TenantA, b, 2026, 300, bf: 0, received: 0);
 
         var second = await M12.Read<BillingRunView>(await client.PostAsJsonAsync("/api/billing/runs", new BillingRunInput(Year)), HttpStatusCode.Created);
         var lines = (await M12.Read<BillingRunPage>(await client.GetAsync($"/api/billing/runs/{second.Id}?take=100"))).Items.ToDictionary(l => l.Account);
@@ -133,7 +135,12 @@ public sealed class BillingTests(IsolatedTenantDatabases databases)
     {
         var estate = await M13.Estate(databases.TenantA);
         var accounts = new List<string>();
-        for (var i = 0; i < 5; i++) accounts.Add(await M13.Customer(databases.TenantA, estate, 100));
+        for (var i = 0; i < 5; i++)
+        {
+            var account = await M13.Customer(databases.TenantA, estate, 100);
+            await M13.Row(databases.TenantA, account, 2026, 100, bf: 0, received: 0);
+            accounts.Add(account);
+        }
         var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
         var results = await Task.WhenAll(client.PostAsJsonAsync("/api/billing/runs", new BillingRunInput(Year)), client.PostAsJsonAsync("/api/billing/runs", new BillingRunInput(Year)));
         Assert.Single(results, r => r.StatusCode == HttpStatusCode.Created);

@@ -48,6 +48,7 @@ public sealed partial class SqlBillingStore
             SELECT account, [year], ISNULL([{column}],0) FROM dbo.balance WITH (UPDLOCK, HOLDLOCK) WHERE idbalance=@rowId
             """, new { rowId }, tx, cancellationToken: ct));
         if (row is not { } r) return null;
+        BillingRules.RequireCurrentPaymentYear(r.Year, date, today);
         var label = $"{BillingRules.MonthName(month)} {r.Year}";
         if (r.Current != input.Expected)
             throw new ConcurrencyConflictException($"{label} changed since you opened it (it is now {r.Current:N0}). Close and try again.");
@@ -110,8 +111,8 @@ public sealed partial class SqlBillingStore
             SELECT [year], CASE WHEN StartingMonth BETWEEN 1 AND 12 THEN StartingMonth ELSE 1 END, ISNULL(charges,0),
                    ISNULL(january,0), ISNULL(february,0), ISNULL(march,0), ISNULL(april,0), ISNULL(may,0), ISNULL(june,0),
                    ISNULL(july,0), ISNULL(august,0), ISNULL(september,0), ISNULL(october,0), ISNULL(november,0), ISNULL(december,0)
-            FROM dbo.balance WHERE account=@account ORDER BY [year], idbalance
-            """, new { account = Ansi(accountNo, 45) }, cancellationToken: ct));
+            FROM dbo.balance WHERE account=@account AND [year]=@year ORDER BY idbalance
+            """, new { account = Ansi(accountNo, 45), year = Today.Year }, cancellationToken: ct));
         // A payment goes to the first row of its year (as in ReceivePayment), so only that row counts.
         return rows.GroupBy(r => r.Year).Select(g =>
         {

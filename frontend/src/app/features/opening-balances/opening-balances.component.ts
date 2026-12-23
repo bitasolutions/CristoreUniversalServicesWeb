@@ -2,6 +2,7 @@ import { DecimalPipe } from '@angular/common';
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { ApiError, BalanceRow, Estate } from '../../api';
 import { AuthService } from '../../core/auth.service';
+import { businessYear } from '../../core/business-time';
 import { IconComponent } from '../../shared/icon.component';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
 import { BalanceMode, OpeningBalanceDialogComponent } from './opening-balance-dialog.component';
@@ -91,7 +92,7 @@ const PAGE = 15;
 export class OpeningBalancesComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly balances = inject(OpeningBalancesService);
-  readonly canWrite = computed(() => this.auth.can('opening-balances.write'));
+  readonly canWrite = computed(() => this.auth.can('opening-balances.write') && (this.year() ?? 0) >= businessYear());
   readonly years = signal<number[]>([]);
   readonly year = signal<number | null>(null);
   readonly estates = signal<Estate[]>([]);
@@ -151,6 +152,6 @@ export class OpeningBalancesComponent implements OnInit, OnDestroy {
     } finally { if (ticket === this.request) this.loading.set(false); }
   }
 
-  edit(row: BalanceRow, mode: BalanceMode): void { this.mode.set(mode); this.selectedId.set(row.id); this.dialogOpen.set(true); }
+  edit(row: BalanceRow, mode: BalanceMode): void { if (row.year < businessYear()) return; this.mode.set(mode); this.selectedId.set(row.id); this.dialogOpen.set(true); }
   onSaved(row: BalanceRow): void { this.items.set(this.items().map(b => b.id === row.id ? row : b)); }
 }

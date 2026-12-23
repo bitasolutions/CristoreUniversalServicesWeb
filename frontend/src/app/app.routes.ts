@@ -6,6 +6,7 @@ import { permissionGuard, sessionGuard } from './core/session.guard';
 const invoices = () => import('./features/invoices/invoices-page.component').then(m => m.InvoicesPageComponent);
 const billing = () => import('./features/billing/billing-page.component').then(m => m.BillingPageComponent);
 const accounts = () => import('./features/accounts/accounts.component').then(m => m.AccountsComponent);
+const mpesa = () => import('./features/mpesa/mpesa.component').then(m => m.MpesaComponent);
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', canActivate: [sessionGuard], loadComponent: () => import('./features/home/home.component').then(m => m.HomeComponent), title: 'Home · Cristore Services Management' },
@@ -13,6 +14,8 @@ export const routes: Routes = [
   { path: 'customers', pathMatch: 'full', canActivate: [sessionGuard, permissionGuard('customers.read')], loadComponent: () => import('./features/customers/customers.component').then(m => m.CustomersComponent), title: 'Customers · Cristore Services Management' },
   // Billing sections are separate screens under the top menu's Customers › Billing submenu (no tabs).
   { path: 'customers/billing', pathMatch: 'full', canActivate: [sessionGuard, permissionGuard('billing.read')], data: { section: 'monthly' }, loadComponent: billing, title: 'Billing · Month by month · Cristore Services Management' },
+  { path: 'customers/billing/who-owes', canActivate: [sessionGuard, permissionGuard('billing.read')], loadComponent: () => import('./features/billing/who-owes.component').then(m => m.WhoOwesComponent), title: 'Billing · Who owes · Cristore Services Management' },
+  { path: 'customers/billing/estate-statements', canActivate: [sessionGuard, permissionGuard('billing.read')], loadComponent: () => import('./features/billing/estate-statements.component').then(m => m.EstateStatementsComponent), title: 'Billing · Estate statements · Cristore Services Management' },
   { path: 'customers/billing/payments', canActivate: [sessionGuard, permissionGuard('billing.read')], loadComponent: () => import('./features/billing/payment-entries-page.component').then(m => m.PaymentEntriesPageComponent), title: 'Billing · Payments · Cristore Services Management' },
   { path: 'customers/billing/generate', canActivate: [sessionGuard, permissionGuard('billing.read')], data: { section: 'generate' }, loadComponent: billing, title: 'Billing · Generate · Cristore Services Management' },
   { path: 'customers/billing/runs', canActivate: [sessionGuard, permissionGuard('billing.read')], data: { section: 'runs' }, loadComponent: billing, title: 'Billing · Runs · Cristore Services Management' },
@@ -21,8 +24,11 @@ export const routes: Routes = [
   { path: 'customers/payments', canActivate: [sessionGuard, permissionGuard('invoices.read')], data: { view: 'payments' }, loadComponent: invoices, title: 'Payments received · Cristore Services Management' },
   { path: 'customers/receivables', canActivate: [sessionGuard, permissionGuard('invoices.read')], data: { view: 'receivables' }, loadComponent: invoices, title: 'Receivables · Cristore Services Management' },
   { path: 'opening-balances', canActivate: [sessionGuard, permissionGuard('opening-balances.read')], loadComponent: () => import('./features/opening-balances/opening-balances.component').then(m => m.OpeningBalancesComponent), title: 'Opening balances · Cristore Services Management' },
+  { path: 'sms-reminders', canActivate: [sessionGuard, permissionGuard('billing.read'), permissionGuard('messages.read')], loadComponent: () => import('./features/messages/sms-reminders.component').then(m => m.SmsRemindersComponent), title: 'SMS reminders · Cristore Services Management' },
   { path: 'message-templates', canActivate: [sessionGuard, permissionGuard('messages.read')], loadComponent: () => import('./features/messages/message-templates.component').then(m => m.MessageTemplatesComponent), title: 'Message templates · Cristore Services Management' },
-  { path: 'mpesa', canActivate: [sessionGuard, permissionGuard('mpesa.read')], loadComponent: () => import('./features/mpesa/mpesa.component').then(m => m.MpesaComponent), title: 'M-Pesa · Cristore Services Management' },
+  { path: 'mpesa', pathMatch: 'full', redirectTo: '/mpesa/payments' },
+  { path: 'mpesa/payments', canActivate: [sessionGuard, permissionGuard('mpesa.read')], data: { section: 'payments' }, loadComponent: mpesa, title: 'M-Pesa · Payments · Cristore Services Management' },
+  { path: 'mpesa/messages', canActivate: [sessionGuard, permissionGuard('mpesa.read')], data: { section: 'messages' }, loadComponent: mpesa, title: 'M-Pesa · Raw messages · Cristore Services Management' },
   // The shell restores the session before routing, so the first allowed Accounts page can be chosen here.
   { path: 'accounts', pathMatch: 'full', redirectTo: () => { const auth = inject(AuthService); return auth.can('expenses.read') ? '/accounts/expenses' : auth.can('services.read') ? '/accounts/services' : '/accounts/money'; } },
   { path: 'accounts/expenses', canActivate: [sessionGuard, permissionGuard('expenses.read')], data: { view: 'expenses' }, loadComponent: accounts, title: 'Expenses · Cristore Services Management' },

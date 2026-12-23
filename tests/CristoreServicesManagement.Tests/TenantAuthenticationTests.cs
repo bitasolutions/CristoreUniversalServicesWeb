@@ -115,9 +115,13 @@ internal sealed class TenantApiHost(IsolatedTenantDatabases databases) : WebAppl
 {
     /// <summary>Stands in for the tenant's SMS API in test sends (no live external call from tests).</summary>
     public HttpMessageHandler? SmsGateway { get; init; }
+    public TimeProvider? Clock { get; init; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Testing")
-        .ConfigureTestServices(services => { if (SmsGateway is { } gateway) services.AddHttpClient<ISmsTestSender, SmsTestSender>().ConfigurePrimaryHttpMessageHandler(() => gateway); })
+        .ConfigureTestServices(services => {
+            if (SmsGateway is { } gateway) services.AddHttpClient<ISmsApiSender, SmsApiSender>().ConfigurePrimaryHttpMessageHandler(() => gateway);
+            if (Clock is { } clock) services.AddSingleton<TimeProvider>(clock);
+        })
         .UseSetting("ConnectionStrings:Master", databases.Master)
         .UseSetting("ConnectionStrings:TenantOne", databases.TenantA)
         .UseSetting("ConnectionStrings:TenantTwo", databases.TenantB)

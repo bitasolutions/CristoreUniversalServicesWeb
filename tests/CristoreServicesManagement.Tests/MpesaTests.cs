@@ -11,6 +11,7 @@ namespace CristoreServicesManagement.Tests;
 [Collection("Internal tenant SQL")]
 public sealed class MpesaTests(IsolatedTenantDatabases databases)
 {
+    private static int paymentDaySequence;
     private async Task<(TenantApiHost Host, HttpClient Client, InternalUser User)> Login(string role)
     {
         var host = new TenantApiHost(databases);
@@ -22,7 +23,8 @@ public sealed class MpesaTests(IsolatedTenantDatabases databases)
     /// <summary>Synthetic payments on a far-future day of their own, so tests do not see each other's rows.</summary>
     private static async Task<(DateTime Day, string Prefix)> SeedPayments(SqlConnection db)
     {
-        var day = new DateTime(2031, 1, 1).AddDays(Random.Shared.Next(0, 3000));
+        // Each call owns two days. Random days occasionally overlapped another test's next-day receipt (+99).
+        var day = new DateTime(2031, 1, 1).AddDays(Interlocked.Increment(ref paymentDaySequence) * 3);
         var prefix = "T" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         await db.ExecuteAsync("""
             INSERT dbo.mpesa_details(transaction_number,customer_name,entry_date,amount,transaction_date,transaction_time,full_message,status,tel)
@@ -100,18 +102,48 @@ public sealed class MpesaTests(IsolatedTenantDatabases databases)
         await using var db = new SqlConnection(databases.TenantA);
         var day = new DateTime(2032, 1, 1).AddDays(Random.Shared.Next(0, 3000));
         var tag = Guid.NewGuid().ToString("N")[..10];
-        await db.ExecuteAsync("INSERT dbo.mpesa_message([date],message,used) VALUES(@a,@m1,1),(@b,@m2,0),(@c,@m3,0)",
+        await db.ExecuteAsync("INSERT dbo.mpesa_message([date],message,used) VALUES(@a,@m1,1),(@b,@m2,0),(@c,@m3,4294967296)",
             new { a = day.AddHours(8), b = day.AddHours(23).AddMinutes(59), c = day.AddDays(1), m1 = $"{tag} Confirmed Ksh1,500", m2 = $"{tag} second", m3 = $"{tag} next day" });
         var page = (await client.GetFromJsonAsync<MpesaMessagePage>($"/api/mpesa/messages?day={day:yyyy-MM-dd}"))!;
         Assert.Equal(2, page.Total); Assert.Equal($"{tag} second", page.Items[0].Message);
         page = (await client.GetFromJsonAsync<MpesaMessagePage>($"/api/mpesa/messages?search={tag}"))!;
         Assert.Equal(3, page.Total);
+        Assert.Equal(4294967296L, page.Items.Single(m => m.Message == $"{tag} next day").Used);
         page = (await client.GetFromJsonAsync<MpesaMessagePage>($"/api/mpesa/messages?search={tag}%20confirmed&day={day:yyyy-MM-dd}"))!;
         Assert.Equal(1L, page.Items.Single().Used);
     }
 
     [InternalSqlFact]
-    public async Task ReadersCannotDeleteAndRuntimeCannotUpdatePayments()
+    public async Task RawMessagesSupportLegacyIntFlagsAndUnicodeTextWithoutSchemaUpgrades()
+    {
+        // Reproduce KijaniWaste's observed column types in a fresh disposable fixture, never in the deployed database.
+        await using var variant = new IsolatedTenantDatabases();
+        await variant.InitializeAsync();
+        await using var db = new SqlConnection(variant.TenantA);
+        await db.ExecuteAsync("""
+            ALTER TABLE dbo.mpesa_message ALTER COLUMN [date] datetime NULL;
+            ALTER TABLE dbo.mpesa_message ALTER COLUMN message nvarchar(max) NULL;
+            ALTER TABLE dbo.mpesa_message ALTER COLUMN used int NULL;
+            INSERT dbo.mpesa_message([date],message,used) VALUES
+              ('20260829 08:00:00',N'SYNTHETIC Ж message',1),
+              ('20260829 09:00:00',N'SYNTHETIC null flag',NULL),
+              ('20260830 10:00:00',N'SYNTHETIC next day',2147483647);
+            """);
+        var (host, client) = await M12.SignIn(variant, "mpesa.read"); await using var _h = host; using var _c = client;
+        var page = await M12.Read<MpesaMessagePage>(await client.GetAsync("/api/mpesa/messages?day=2026-08-29&take=1"));
+        Assert.Equal((2, 1), (page.Total, page.Items.Count));
+        Assert.Null(page.Items.Single().Used);
+        page = await M12.Read<MpesaMessagePage>(await client.GetAsync("/api/mpesa/messages?day=2026-08-29&skip=1&take=1"));
+        Assert.Equal(("SYNTHETIC Ж message", 1L), (page.Items.Single().Message, page.Items.Single().Used));
+        page = await M12.Read<MpesaMessagePage>(await client.GetAsync("/api/mpesa/messages?search=" + Uri.EscapeDataString("Ж")));
+        Assert.Equal("SYNTHETIC Ж message", page.Items.Single().Message);
+        page = await M12.Read<MpesaMessagePage>(await client.GetAsync("/api/mpesa/messages?day=2026-08-30"));
+        Assert.Equal(2147483647L, page.Items.Single().Used);
+        Assert.Equal("int", await db.ExecuteScalarAsync<string>("SELECT TYPE_NAME(system_type_id) FROM sys.columns WHERE object_id=OBJECT_ID('dbo.mpesa_message') AND name='used'"));
+    }
+
+    [InternalSqlFact]
+    public async Task ReadersCannotDeleteAndRuntimeCannotChangeReceiptAmounts()
     {
         var (host, client, user) = await Login(IsolatedTenantDatabases.NoPermissionRole); await using var _h = host; using var _c = client;
         await using var db = new SqlConnection(databases.TenantA);
@@ -125,7 +157,9 @@ public sealed class MpesaTests(IsolatedTenantDatabases databases)
         await db.ExecuteAsync("EXECUTE AS USER=N'CristoreMpesaProbe'");
         try
         {
-            foreach (var sql in new[] { "UPDATE dbo.mpesa_details SET status=status WHERE 1=0", "DELETE dbo.mpesa_details_deleted WHERE 1=0", "DELETE dbo.mpesa_message WHERE 1=0" })
+            await db.ExecuteAsync("UPDATE dbo.mpesa_details SET status=status WHERE 1=0");
+            Assert.Equal(230, (await Assert.ThrowsAsync<SqlException>(() => db.ExecuteAsync("UPDATE dbo.mpesa_details SET amount=amount WHERE 1=0"))).Number);
+            foreach (var sql in new[] { "DELETE dbo.mpesa_details_deleted WHERE 1=0", "DELETE dbo.mpesa_message WHERE 1=0", "UPDATE dbo.mpesa_billing_payment SET mpesaid=mpesaid WHERE 1=0", "DELETE dbo.mpesa_billing_payment WHERE 1=0" })
                 Assert.Equal(229, (await Assert.ThrowsAsync<SqlException>(() => db.ExecuteAsync(sql))).Number);
         }
         finally { await db.ExecuteAsync("REVERT"); }

@@ -33,6 +33,10 @@
   .e-menu-wrapper.top-menu ul.e-ul .e-menu-item, .e-menu-popup ul.e-ul .e-menu-item { height: 36px; line-height: 36px; font-size: 13px; color: #17324c; }
   .e-menu-wrapper.top-menu ul.e-ul .e-menu-item.nav-active, .e-menu-popup ul.e-ul .e-menu-item.nav-active { background: #e0edff; color: #1d4ed8; font-weight: 600; }
 
+  .customers-grid .e-rowcell { font-variant-numeric: tabular-nums; }
+  .customers-grid .customer-no-charges .e-rowcell { background: #fffbeb; }
+  .customers-grid .customer-no-charges:hover .e-rowcell { background: #fef3c7; }
+
   /* M13 billing grids: month cells by state (see MonthState), balances, and payment entries. */
   .billing-grid .e-rowcell { font-variant-numeric: tabular-nums; }
   .billing-grid .e-rowcell.bm-skipped { background: #fee2e2; color: #991b1b; font-weight: 600; }

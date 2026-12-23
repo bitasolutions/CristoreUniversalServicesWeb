@@ -36,8 +36,19 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
     private static DbString Ansi(string? value, int length) => new() { Value = value, IsAnsi = true, Length = length };
     private async Task<SqlConnection> Open(CancellationToken ct) => (SqlConnection)await connections.OpenAsync(ct);
 
-    public async Task<CustomerPage> Customers(string? search, string? status, int? estateId, string? houseNo, int skip, int take, CancellationToken ct)
+    public async Task<CustomerPage> Customers(string? search, string? status, int? estateId, string? houseNo, int skip, int take, CancellationToken ct, string? sort = null, bool descending = false, bool groupByEstate = false)
     {
+        // Only server-owned SQL expressions may participate in ordering; never interpolate a browser field.
+        var column = sort switch
+        {
+            null or "" => null, "name" => "c.name", "contact1" => "c.contact1", "estateName" => "e.estate",
+            "houseNo" => "c.gate_house_no", "houseCode" => "c.estate_no", "accountDate" => "c.account_date",
+            "paymentPeriod" => "c.paymentperiod", "status" => "c.status", "charges" => "c.charges", "currentBalance" => "c.currentbalance",
+            _ => throw new ArgumentException("Unknown customer sort field.")
+        };
+        var direction = descending ? "DESC" : "ASC";
+        var order = column is null ? Order : $"{column} {direction}, c.idcustomer";
+        if (groupByEstate && column is not null && sort != "estateName") order = "CASE WHEN e.estate IS NULL THEN 1 ELSE 0 END, e.estate, " + order;
         skip = Math.Max(0, skip); take = Math.Clamp(take, 1, 100);
         var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         if (term is { Length: > 100 }) throw new ArgumentException("Search must be at most 100 characters.");
@@ -57,7 +68,7 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
         await using var c = await Open(ct);
         var total = await c.QuerySingleAsync<int>(new CommandDefinition($"SELECT COUNT(*) {From} {where}", args, cancellationToken: ct));
         var items = (await c.QueryAsync<CustomerView>(new CommandDefinition(
-            $"SELECT {Columns} {From} {where} ORDER BY {Order} OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY", args, cancellationToken: ct))).AsList();
+            $"SELECT {Columns} {From} {where} ORDER BY {order} OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY", args, cancellationToken: ct))).AsList();
         return new(items, total);
     }
 

@@ -68,6 +68,7 @@ public sealed class SqlOpeningBalanceStore(ITenantConnectionFactory connections,
         await using var tx = await c.BeginTransactionAsync(ct);
         var before = await LoadForChange(c, tx, id, change.Original, ct);
         if (before is null) { await tx.RollbackAsync(ct); return null; }
+        BillingRules.RequireWritableYear(before.Year, Now().Date);
 
         // Desktop: UPDATE balance SET cbalance=annual, bf, charges, openingbalance=annual+bf (all years; here the selected year only).
         await c.ExecuteAsync(new CommandDefinition(
@@ -117,6 +118,7 @@ public sealed class SqlOpeningBalanceStore(ITenantConnectionFactory connections,
         await using var tx = await c.BeginTransactionAsync(ct);
         var before = await LoadForChange(c, tx, id, change.Original, ct);
         if (before is null) { await tx.RollbackAsync(ct); return null; }
+        BillingRules.RequireWritableYear(before.Year, Now().Date);
 
         // Desktop: paid = months − bf; cbalance = charges × 12 − paid (all years; here the selected year only).
         var cbalance = OpeningBalanceRules.ChargesBalance(charges, before.Paid, before.Bf);

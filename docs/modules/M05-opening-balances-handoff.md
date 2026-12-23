@@ -1,5 +1,20 @@
 # M05 — Opening balances handoff
 
+## Latest owner clarification — current year and historical protection (21 December 2026)
+
+Normal new-customer registration and payments continue in the current EAT year. Registration code is unchanged. There is no current-year membership freeze, snapshot table or migration 019. Annual rollover creates new rows only for active regular customers present in the immediately preceding annual list: 2027 uses 2026, without falling back to 2025 or creating a zero B/F for a missing member. Existing registration rows can still have missing bills completed; reruns remain idempotent.
+
+Regular payments, M-Pesa matching, direct month edits and payment reversals are limited to the current business year. Entered posting/payment dates must also be current-year dates and cannot be future dates. Open-month selectors offer only this year, without older-year fallback. An older unmatched receipt can settle current-year carried debt; its original receipt date is preserved and shown separately from the posting date. Annual B/F already includes older debt recursively through the preceding year's closing balance.
+
+Previous-year generation, opening-balance/charge corrections and reversals are refused by the API, including for Admin; UI actions are hidden or blocked. Historical lists/details/prints remain readable, and historical monthly views retain stored members even if the customer is now inactive. Current/next-year generation and current/future opening corrections retain their existing scope.
+
+A read-only check found three KijaniWaste accounts with 2025 closing balances totalling 4,100 and no 2026 row. They are excluded from direct 2027 rollover; no automatic repair or live financial change was made. Earlier preview counts that included these accounts are historical.
+
+Changes include BillingRules; SqlBillingStore generation/monthly/payment/edit/matching partials; SqlOpeningBalanceStore; current-year payment/month/edit/generation/opening dialogs; shared frontend business-time helper; AnnualCohortTests and CurrentYearPaymentTests. Test-only clocks verify Nairobi year rollover, recursive B/F and older receipt posting, rejection without financial effects, historical membership and normal existing registration coverage.
+
+No new migration for this rule. Migration 018 belongs to the earlier matching implementation; its deployed state was not re-inspected. No deployed write, service restart, commit or push. Owner Development configuration remains preserved. Internal results are recorded in PROGRESS.md; owner UI retesting remains pending.
+
+
 Status: **Ready for owner manual UI testing.** Backend internally verified. No owner result recorded yet. The source trace, live-data checks, owner decisions and the implementation interpretation are in M05-opening-balances-plan.md.
 
 ## What changed

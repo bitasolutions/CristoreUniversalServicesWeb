@@ -46,7 +46,9 @@ builder.Services.AddScoped<IAccessStore>(sp => new SqlAccessStore(
 builder.Services.AddSingleton<IDesktopSecretProtector>(new DesktopSecretProtector(
     builder.Configuration["DesktopCompatibility:SmsCipherKey"], builder.Configuration["DesktopCompatibility:SmsCipherIv"]));
 // Desktop SmsSettings test send: a live call to the tenant's SMS API.
-builder.Services.AddHttpClient<ISmsTestSender, SmsTestSender>(client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddHttpClient<ISmsApiSender, SmsApiSender>(client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddScoped<ISmsTestSender, SmsTestSender>();
+builder.Services.AddScoped<ISmsReminderStore, SqlSmsReminderStore>();
 builder.Services.AddScoped<ISettingsStore>(sp => new SqlSettingsStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IDesktopSecretProtector>()));
 builder.Services.AddSingleton<IPasswordHasher<UserRecord>, PasswordHasher<UserRecord>>();
@@ -70,6 +72,7 @@ builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("sms-reminders", ctx => RateLimitPartition.GetFixedWindowLimiter($"{ctx.User.FindFirstValue(TenantSession.TenantCodeClaim)}:{ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)}", _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("sms-test", ctx => RateLimitPartition.GetFixedWindowLimiter($"{ctx.User.FindFirstValue(TenantSession.TenantCodeClaim)}:{ctx.User.Identity?.Name ?? ctx.Connection.RemoteIpAddress?.ToString()}", _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 var app = builder.Build();
@@ -187,7 +190,7 @@ app.MapGet("/api/estates", async (IApplicationStore store, CancellationToken ct)
 app.MapGet("/api/estates/{id:int}", async (int id, IApplicationStore store, CancellationToken ct) => await store.Estate(id, ct) is { } estate ? Results.Ok(estate) : Results.NotFound()).RequireAuthorization("estates.read");
 app.MapPost("/api/estates", async (EstateInput input, IApplicationStore store, HttpContext ctx, CancellationToken ct) => { var estate = await store.CreateEstate(input, GetActor(ctx), ct); return Results.Created($"/api/estates/{estate.Id}", estate); }).RequireAuthorization("estates.write");
 app.MapPut("/api/estates/{id:int}", async (int id, EstateUpdate update, IApplicationStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateEstate(id, update, GetActor(ctx), ct) is { } estate ? Results.Ok(estate) : Results.NotFound()).RequireAuthorization("estates.write");
-app.MapGet("/api/customers", async (string? search, string? status, int? estateId, string? houseNo, int? skip, int? take, ICustomerStore store, CancellationToken ct) => Results.Ok(await store.Customers(search, status, estateId, houseNo, skip ?? 0, take ?? 15, ct))).RequireAuthorization("customers.read");
+app.MapGet("/api/customers", async (string? search, string? status, int? estateId, string? houseNo, int? skip, int? take, string? sort, bool? descending, bool? groupByEstate, ICustomerStore store, CancellationToken ct) => Results.Ok(await store.Customers(search, status, estateId, houseNo, skip ?? 0, take ?? 15, ct, sort, descending ?? false, groupByEstate ?? false))).RequireAuthorization("customers.read");
 app.MapGet("/api/customers/defaults", async (ICustomerStore store, CancellationToken ct) => Results.Ok(await store.Defaults(ct))).RequireAuthorization("customers.write");
 // Estate choices for the customer form, so customer editors need no separate estates.read grant (estate list is non-sensitive reference data).
 // Read access too: the list filters by estate.
@@ -210,11 +213,27 @@ app.MapGet("/api/settings/company/logo", async (ISettingsStore store, Cancellati
 app.MapPut("/api/settings/company", async (CompanySettingsUpdate update, ISettingsStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.SaveCompany(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
 app.MapGet("/api/settings/sms", async (ISettingsStore store, CancellationToken ct) => await store.Sms(ct) is { } s ? Results.Ok(s) : Results.NoContent()).RequireAuthorization("settings.read");
 app.MapPut("/api/settings/sms", async (SmsSettingsUpdate update, ISettingsStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.SaveSms(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
+// M19 current-year reminders: every operation reads billing and saved message templates.
+var reminders = app.MapGroup("/api/sms-reminders").RequireAuthorization("billing.read", "messages.read");
+reminders.MapGet("/customers", async (int? estateId, string? road, string? search, int? period, string? status, ISmsReminderStore store, CancellationToken ct) => Results.Ok(await store.Customers(estateId, road, search, period, status, ct)));
+reminders.MapPost("/preview", async (SmsReminderInput input, ISmsReminderStore store, CancellationToken ct) => Results.Ok(await store.Preview(input, ct)));
+reminders.MapPost("/batches", async (SmsReminderCreate input, ISmsReminderStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.Create(input, GetActor(ctx), ct))).RequireAuthorization("messages.send");
+reminders.MapGet("/batches", async (int? skip, int? take, ISmsReminderStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.History(skip ?? 0, take ?? 15, GetActor(ctx), ct)));
+reminders.MapGet("/batches/{id:guid}", async (Guid id, ISmsReminderStore store, HttpContext ctx, CancellationToken ct) =>
+    await store.Batch(id, GetActor(ctx), ct) is { } batch ? Results.Ok(batch) : Results.NotFound());
+reminders.MapPost("/batches/{id:guid}/send-next", async (Guid id, bool? compact, ISmsReminderStore store, HttpContext ctx, CancellationToken ct) =>
+    await store.SendNext(id, GetActor(ctx), ct, compact ?? false) is { } batch ? Results.Ok(batch) : Results.NotFound()).RequireAuthorization("messages.send").RequireRateLimiting("sms-reminders");
 app.MapPost("/api/settings/sms/test", async (SmsTestRequest request, ISmsTestSender sender, HttpContext ctx, CancellationToken ct) => Results.Ok(await sender.SendTest(request, GetActor(ctx), ct))).RequireAuthorization("messages.send").RequireRateLimiting("sms-test");
 // M10 M-Pesa API settings (desktop MpesaApiSettings); secrets are write-only.
 app.MapGet("/api/settings/mpesa-api", async (ISettingsStore store, CancellationToken ct) => await store.MpesaApi(ct) is { } s ? Results.Ok(s) : Results.NoContent()).RequireAuthorization("settings.read");
 app.MapPut("/api/settings/mpesa-api", async (MpesaApiSettingsUpdate update, ISettingsStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.SaveMpesaApi(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
 // M09 M-Pesa payments (desktop ProcessedMpesa) and raw messages (MpesaFullMessages). Delete: unmatched only, with a reason.
+app.MapGet("/api/mpesa/payments/{id:int}/candidates", async (int id, IBillingStore store, CancellationToken ct) =>
+    await store.MpesaCandidates(id, ct) is { } items ? Results.Ok(items) : Results.NotFound())
+    .RequireAuthorization("mpesa.read", "billing.read", "billing.payments");
+app.MapPost("/api/mpesa/payments/{id:int}/match", async (int id, MpesaMatchInput input, IBillingStore store, HttpContext ctx, CancellationToken ct) =>
+    await store.MatchMpesa(id, input, GetActor(ctx), ct) is { } payment ? Results.Created($"/api/billing/payments/{payment.Id}", payment) : Results.NotFound())
+    .RequireAuthorization("mpesa.read", "billing.read", "billing.payments");
 app.MapGet("/api/mpesa/payments", async (DateTime? from, DateTime? to, string? search, bool? unmatched, int? skip, int? take, IMpesaStore store, CancellationToken ct) =>
     Results.Ok(await store.Payments(new MpesaPaymentQuery(from, to, search, unmatched ?? false), skip ?? 0, take ?? 15, ct))).RequireAuthorization("mpesa.read");
 app.MapGet("/api/mpesa/payments/export", async (DateTime? from, DateTime? to, string? search, bool? unmatched, IMpesaStore store, CancellationToken ct) =>
@@ -295,6 +314,15 @@ app.MapGet("/api/billing/entries", async (string? search, string? account, DateT
     Results.Ok(await store.Entries(search, from, to, mode, kind, skip ?? 0, take ?? 15, ct, account))).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/print-header", async (IBillingStore store, CancellationToken ct) => Results.Ok(await store.PrintHeader(ct))).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/customers/{account}/months", async (string account, IBillingStore store, CancellationToken ct) => Results.Ok(await store.OpenMonths(account, ct))).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/who-owes", async (int year, int? estateId, string? search, string? balance, int? period, int? skip, int? take,
+    bool? all, string? sort, bool? descending, bool? groupByEstate, IBillingStore store, CancellationToken ct) =>
+    Results.Ok(await store.WhoOwes(new(year, estateId, search, balance, period, skip ?? 0, take ?? 15, all ?? false, sort, descending ?? false, groupByEstate ?? false), ct))).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/estate-statements", async (int estateId, int year, int? skip, int? take, bool? all, IBillingStore store, CancellationToken ct) =>
+    await store.EstateStatements(estateId, year, skip ?? 0, take ?? 15, all ?? false, ct) is { } statements ? Results.Ok(statements) : Results.NotFound()).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/statements/{account}/years", async (string account, IBillingStore store, CancellationToken ct) =>
+    await store.StatementYears(account, ct) is { } years ? Results.Ok(years) : Results.NotFound()).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/statements/{account}", async (string account, int year, int? skip, int? take, bool? all, IBillingStore store, CancellationToken ct) =>
+    await store.Statement(account, year, skip ?? 0, take ?? 15, all ?? false, ct) is { } statement ? Results.Ok(statement) : Results.NotFound()).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/customers", async (string? search, IBillingStore store, CancellationToken ct) => Results.Ok(await store.Customers(search, ct))).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/payments", async (string? search, DateTime? from, DateTime? to, int? skip, int? take, IBillingStore store, CancellationToken ct) =>
     Results.Ok(await store.Payments(search, from, to, skip ?? 0, take ?? 15, ct))).RequireAuthorization("billing.read");

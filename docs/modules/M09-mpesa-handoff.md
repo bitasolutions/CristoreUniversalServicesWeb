@@ -4,6 +4,8 @@ Status: **implemented, internal tests passing; awaiting the owner's UI check** (
 
 ## Source
 
+Latest owner follow-up (21 December 2026): Payments and Raw messages are submenu screens, not tabs; Payments defaults to Unmatched only. Raw-message int/bigint flag compatibility and Unicode searching are fixed without DDL. Focused checks 15/15 and build/type-checks passed, with 0 internal databases remaining. See M14-mpesa-matching-handoff.md, Owner follow-up, for source evidence, files and owner retest steps. Earlier results below are historical.
+
 Desktop sources (UniversalServices; identical in -lic):
 - `Frm/mpesa/ProcessedMpesa`;
 - `Frm/mpesa/MpesaFullMessages`;
@@ -29,11 +31,11 @@ A matched payment is posted by CustomerService to the statement and `paidtoday`.
 - **M-Pesa** in the top menu and an **M-Pesa** card on Home require `mpesa.read`.
 - Delete requires `mpesa.delete`.
 
-**Payments tab** (ProcessedMpesa):
+**Payments screen** (ProcessedMpesa):
 - **Filters:**
-  - entry-date From/To, both today by default as in the desktop;
+  - entry-date From/To, one month ago through today by default;
   - search on customer name (desktop), plus transaction number and tel;
-  - "Unmatched only".
+  - "Unmatched only", checked by default; clear it to include matched receipts.
 - **Columns:** trx number, customer, entry date, trx date, trx time, tel, amount, and a Matched/Unmatched badge.
 - **Paging:** server-side, 15 at a time with More, newest first. The total amount for the filter is shown.
 - **Excel:**
@@ -49,7 +51,7 @@ A matched payment is posted by CustomerService to the statement and `paidtoday`.
   - A transaction already recorded as deleted gets a 409 and nothing moves.
 - **Not ported:** Print (the desktop report). Excel covers the export.
 
-**Raw messages tab** (MpesaFullMessages):
+**Raw messages screen** (MpesaFullMessages):
 - filter by day (today by default) and/or text; clear the day to search all days;
 - columns: received date/time, message, used;
 - server-side paging.

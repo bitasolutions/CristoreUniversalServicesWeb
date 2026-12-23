@@ -62,11 +62,15 @@ public sealed record MpesaApiSettingsUpdate(string? Version, MpesaApiSettingsInp
 /// <summary>M08 desktop SmsTemplate (dbo.TblSms). Placeholders: the tokens the message uses, derived from the text on save.</summary>
 /// <summary>M09 desktop ProcessedMpesa (dbo.mpesa_details). Matched = status 1 (posted to the customer's statement).</summary>
 public sealed record MpesaPaymentView(int Id, string TransactionNumber, string? CustomerName, DateTime? EntryDate, string? TransactionDate,
-    string? TransactionTime, string? Tel, decimal? Amount, bool Matched);
+    string? TransactionTime, string? Tel, decimal? Amount, bool Matched, int MatchRevision = 0);
 public sealed record MpesaPaymentPage(IReadOnlyList<MpesaPaymentView> Items, int Total, decimal TotalAmount);
 public sealed record MpesaPaymentQuery(DateTime? From, DateTime? To, string? Search, bool UnmatchedOnly);
 /// <summary>Owner decision (19 Dec 2026): only unmatched payments can be deleted; a reason is required and audited.</summary>
 public sealed record MpesaDeleteRequest(string? Reason);
+/// <summary>M14 source code/amount are stale checks only; posting uses the locked receipt's authoritative values.</summary>
+public sealed record MpesaMatchInput(string Account, int Year, int Month, DateTime Date, string ExpectedTransactionNumber, decimal ExpectedAmount, int ExpectedMatchRevision);
+public sealed record MpesaMatchCandidate(string Account, string Name, string? Contact, string? EstateName, string HouseNo, string Status,
+    decimal Charges, int? Year, decimal? Balance, string MatchReason);
 /// <summary>M09 desktop MpesaFullMessages (dbo.mpesa_message): the raw M-Pesa SMS received.</summary>
 public sealed record MpesaMessageView(int Id, DateTime? Date, string? Message, long? Used);
 public sealed record MpesaMessagePage(IReadOnlyList<MpesaMessageView> Items, int Total);
@@ -192,7 +196,7 @@ public sealed record RegularCustomerView(string Account, string Name, string? Co
     int? Year, decimal? Balance);
 /// <summary>A generated year of a customer: Open lists the billed months (StartingMonth to December) with nothing paid yet.</summary>
 public sealed record RegularOpenMonths(int Year, int StartingMonth, decimal Charges, IReadOnlyList<decimal> Months, IReadOnlyList<int> Open);
-/// <summary>Year and Month: the month being paid for (a billed month with nothing paid). The amount is a lump sum in that month.</summary>
+/// <summary>Year must be the current EAT business year; Date must be in that year. Month is a billed month with nothing paid; the amount is one lump sum.</summary>
 public sealed record RegularPaymentInput(string? Account, DateTime Date, decimal Amount, string? Mode, int? AccountId, string? Reference, string? Notes,
     int? Year = null, int? Month = null);
 /// <summary>One value a payment or its reversal changed. Column "(new row)" means a row was added; After is then its amount.</summary>
@@ -219,3 +223,19 @@ public sealed record PaymentEntryPage(IReadOnlyList<PaymentEntryView> Items, int
 public sealed record IncomeLineView(int Id, DateTime Date, string AccountName, string Source, int SourceId, string Description, decimal Amount, string Username);
 public sealed record IncomeAccountTotal(string AccountName, decimal Amount);
 public sealed record IncomePage(IReadOnlyList<IncomeLineView> Items, int Total, decimal TotalAmount, IReadOnlyList<IncomeAccountTotal> ByAccount);
+
+// M15: saved canonical statement entries only; totals do not synthesize annual B/F.
+public sealed record CustomerStatementLine(int Id, string Number, DateTime Date, DateTime? EntryDate, decimal Amount, decimal Paid,
+    string? Memo, string? Comment, bool Opening, string? ReceiptDate, int ReceiptMatches);
+public sealed record CustomerStatementPage(string Account, string Name, string? EstateName, string? HouseNo, int Year,
+    IReadOnlyList<CustomerStatementLine> Items, int Total, decimal TotalAmount, decimal TotalPaid);
+public sealed record EstateStatementPage(int EstateId, string EstateName, int Year, IReadOnlyList<CustomerStatementPage> Items,
+    int Total, int TotalEntries, decimal TotalAmount, decimal TotalPaid, bool Complete);
+
+public sealed record BillingDebtQuery(int Year, int? EstateId, string? Search, string? Balance, int? Period,
+    int Skip, int Take, bool All = false, string? Sort = null, bool Descending = false, bool GroupByEstate = false);
+public sealed record BillingDebtRow(int RowId, string Account, string Name, string? Contact, string? HouseNo, string? EstateName,
+    int PaymentPeriod, int StartingMonth, decimal Charges, decimal Bf, decimal Paid, decimal Balance);
+public sealed record BillingDebtPage(int Year, int UpToMonth, DateTime AsOf, int? EstateId, string? EstateName, string Search, string BalanceFilter,
+    int? PaymentPeriod, IReadOnlyList<BillingDebtRow> Items, int Total, decimal TotalBf, decimal TotalPaid, decimal TotalBalance,
+    decimal TotalOwing, decimal TotalCredit, bool Complete);

@@ -144,7 +144,7 @@ export interface SmsTestResult { sent: boolean; mobile: string; description: str
 /** M09: desktop ProcessedMpesa (dbo.mpesa_details). matched = posted to the customer's statement (desktop status 1). */
 export interface MpesaPayment {
   id: number; transactionNumber: string; customerName: string | null; entryDate: string | null; transactionDate: string | null;
-  transactionTime: string | null; tel: string | null; amount: number | null; matched: boolean;
+  transactionTime: string | null; tel: string | null; amount: number | null; matched: boolean; matchRevision: number;
 }
 export interface MpesaPaymentPage { items: MpesaPayment[]; total: number; totalAmount: number }
 /** M09: desktop MpesaFullMessages (dbo.mpesa_message). */

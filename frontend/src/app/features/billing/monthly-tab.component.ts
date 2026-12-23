@@ -17,8 +17,10 @@ import { monthlyReport } from './billing-pdf';
 import {
   BillingMonthlyPage, BillingMonthlyQuery, BillingMonthlyRow, BillingService, MONTH_NAMES, PAYMENT_PERIODS, RegularPayment
 } from './billing.service';
+import { CustomerStatementDialogComponent } from './customer-statement-dialog.component';
 import { CustomerPaymentsDialogComponent } from './customer-payments-dialog.component';
 import { MonthEditDialogComponent, MonthEditTarget } from './month-edit-dialog.component';
+import { businessYear } from '../../core/business-time';
 import { ReceiveRegularPaymentDialogComponent } from './receive-regular-payment-dialog.component';
 import { RegularPaymentDialogComponent } from './regular-payment-dialog.component';
 
@@ -42,7 +44,7 @@ const STATE_TEXT: Record<string, string> = {
   selector: 'app-billing-monthly-tab',
   imports: [DecimalPipe, RecordsPagerComponent, EstatePickerComponent, GridComponent, ColumnsDirective, ColumnDirective, AggregatesDirective, AggregateDirective,
     AggregateColumnsDirective, AggregateColumnDirective, MonthEditDialogComponent, ReceiveRegularPaymentDialogComponent, RegularPaymentDialogComponent,
-    OpeningBalanceDialogComponent, PdfPreviewDialogComponent, CustomerPaymentsDialogComponent, DropDownButtonComponent],
+    OpeningBalanceDialogComponent, PdfPreviewDialogComponent, CustomerPaymentsDialogComponent, CustomerStatementDialogComponent, DropDownButtonComponent],
   providers: [ExcelExportService, FreezeService, AggregateService, ResizeService, SortService, ReorderService, GroupService],
   host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
@@ -165,6 +167,7 @@ const STATE_TEXT: Record<string, string> = {
     </section>
     <app-month-edit-dialog [open]="editTarget() !== null" [target]="editTarget()" (saved)="reload()" (stale)="reload()" (closed)="editTarget.set(null)" />
     <app-receive-regular-payment-dialog [open]="receiving()" (saved)="paid($event)" (closed)="receiving.set(false)" />
+    <app-customer-statement-dialog [open]="statementAccount() !== null" [account]="statementAccount()" [initialYear]="page()?.year ?? year()" (closed)="statementAccount.set(null)" />
     <app-customer-payments-dialog [open]="history() !== null" [customer]="history()" (changed)="reload()" (closed)="history.set(null)" />
     <app-regular-payment-dialog [open]="shownPayment() !== null" [paymentId]="shownPayment()" [justSaved]="true" (changed)="reload()" (closed)="shownPayment.set(null)" />
     <app-opening-balance-dialog [open]="balanceMode() !== null" [mode]="balanceMode() ?? 'opening'" [rowId]="selected()?.rowId ?? null"
@@ -179,7 +182,7 @@ export class MonthlyTabComponent implements OnInit, OnDestroy {
   private readonly grid = viewChild<GridComponent>('grid');
   readonly periods = PAYMENT_PERIODS;
   /** Opens on the current calendar year, also in December (Generate is where next year is prepared). */
-  private readonly thisYear = new Date().getFullYear();
+  private readonly thisYear = businessYear();
   readonly years = [this.thisYear - 3, this.thisYear - 2, this.thisYear - 1, this.thisYear, this.thisYear + 1];
   readonly year = signal(this.thisYear);
   readonly estateId = signal<number | null>(null);
@@ -207,17 +210,18 @@ export class MonthlyTabComponent implements OnInit, OnDestroy {
   readonly shownPayment = signal<number | null>(null);
   /** The customer whose earlier payments are listed (view and print). */
   readonly history = signal<BillingMonthlyRow | null>(null);
+  readonly statementAccount = signal<string | null>(null);
   readonly balanceMode = signal<BalanceMode | null>(null);
   readonly working = signal<'' | 'print' | 'months' | 'excel'>('');
   readonly pdf = signal<RenderedPdf | null>(null);
-  readonly canEdit = computed(() => this.auth.can('billing.edit'));
-  readonly canPay = computed(() => this.auth.can('billing.payments'));
-  readonly canBalances = computed(() => this.auth.can('opening-balances.write'));
+  readonly canEdit = computed(() => this.auth.can('billing.edit') && (this.page()?.year ?? this.year()) === businessYear());
+  readonly canPay = computed(() => this.auth.can('billing.payments') && (this.page()?.year ?? this.year()) === businessYear());
+  readonly canBalances = computed(() => this.auth.can('opening-balances.write') && (this.page()?.year ?? this.year()) >= businessYear());
   /** The Actions menu: customer actions need a selected row; listing actions take every matching row. */
   readonly actions = computed<ItemModel[]>(() => {
     const none = !this.selected(), busy = !!this.working(), items: ItemModel[] = [];
     if (this.canPay()) items.push({ id: 'receive', text: 'Receive payment' });
-    items.push({ id: 'history', text: 'Payment history (view and print)', disabled: none });
+    items.push({ id: 'history', text: 'Payment history (view and print)', disabled: none }, { id: 'statement', text: 'Customer statement (view and print)', disabled: none });
     if (this.canBalances()) items.push({ id: 'charges', text: 'Change charges', disabled: none }, { id: 'opening', text: 'Opening balance', disabled: none });
     items.push({ separator: true }, { id: 'print', text: 'Print', disabled: busy }, { id: 'months', text: 'Print with months', disabled: busy },
       { id: 'excel', text: 'Export to Excel', disabled: busy }, { separator: true }, { id: 'refresh', text: 'Refresh', disabled: this.loading() });
@@ -273,7 +277,8 @@ export class MonthlyTabComponent implements OnInit, OnDestroy {
     const field = args.column?.field ?? '', row = args.rowData as GridRow | undefined;
     const original = row ? this.items().find(r => r.rowId === row.rowId) : undefined; if (!original) return;
     if (!/^m\d+$/.test(field)) { this.history.set(original); return; }
-    if (this.canEdit()) this.editTarget.set({ row: original, year: this.page()?.year ?? this.year(), month: +field.slice(1) });
+    const year = this.page()?.year ?? this.year();
+    if (this.canEdit() && year === businessYear()) this.editTarget.set({ row: original, year, month: +field.slice(1) });
   }
 
   rowSelected(args: RowSelectEventArgs): void {
@@ -286,6 +291,7 @@ export class MonthlyTabComponent implements OnInit, OnDestroy {
     switch (args.item.id) {
       case 'receive': this.receiving.set(true); break;
       case 'history': if (selected) this.history.set(selected); break;
+      case 'statement': if (selected) this.statementAccount.set(selected.account); break;
       case 'charges': case 'opening': if (selected) this.balanceMode.set(args.item.id as BalanceMode); break;
       case 'print': void this.print(false); break;
       case 'months': void this.print(true); break;

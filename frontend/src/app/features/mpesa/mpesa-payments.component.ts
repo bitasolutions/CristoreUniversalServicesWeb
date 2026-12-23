@@ -6,7 +6,10 @@ import { DialogService } from '../../shared/dialog.service';
 import { IconComponent } from '../../shared/icon.component';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
 import { monthAgo } from '../accounts/accounts.service';
+import { RegularPayment } from '../billing/billing.service';
+import { RegularPaymentDialogComponent } from '../billing/regular-payment-dialog.component';
 import { MpesaDeleteDialogComponent } from './mpesa-delete-dialog.component';
+import { MpesaMatchDialogComponent } from './mpesa-match-dialog.component';
 import { MpesaService, PaymentFilter } from './mpesa.service';
 
 const PAGE = 15;
@@ -17,7 +20,7 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMo
  * Excel export, delete. Server-side paging with the filter's total amount. Delete: unmatched payments only, with a reason (owner).
  */
 @Component({
-  selector: 'app-mpesa-payments', imports: [DatePipe, DecimalPipe, IconComponent, RecordsPagerComponent, MpesaDeleteDialogComponent],
+  selector: 'app-mpesa-payments', imports: [DatePipe, DecimalPipe, IconComponent, RecordsPagerComponent, MpesaDeleteDialogComponent, MpesaMatchDialogComponent, RegularPaymentDialogComponent],
   host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
     <div class="flex shrink-0 flex-wrap items-end gap-2 px-4 pb-3">
@@ -73,6 +76,9 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMo
                   <td class="px-3 py-2 text-right tabular-nums">{{ p.amount === null ? '-' : (p.amount | number: '1.2-2') }}</td>
                   <td class="px-3 py-2"><span class="rounded-full px-2 py-0.5 text-xs" [class]="p.matched ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-800'">{{ p.matched ? 'Matched' : 'Unmatched' }}</span></td>
                   <td class="px-3 py-1 text-right">
+                    @if (canMatch() && !p.matched) {
+                      <button type="button" class="row-action text-blue-700" title="Match and post billing payment" [attr.aria-label]="'Match receipt ' + p.transactionNumber" (click)="askMatch(p)"><app-icon name="customers" class="h-4 w-4" /></button>
+                    }
                     @if (canDelete() && !p.matched) {
                       <button type="button" class="row-action text-red-700" title="Delete" [attr.aria-label]="'Delete payment ' + p.transactionNumber" (click)="askDelete(p)"><app-icon name="delete" class="h-4 w-4" /></button>
                     }
@@ -85,6 +91,8 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMo
       </div>
     </section>
     <app-mpesa-delete-dialog [open]="deleteOpen()" [payment]="selected()" (deleted)="onDeleted($event)" (closed)="deleteOpen.set(false)" />
+    <app-mpesa-match-dialog [open]="matchOpen()" [payment]="selected()" (saved)="onMatched($event)" (closed)="matchOpen.set(false)" />
+    <app-regular-payment-dialog [open]="paymentOpen()" [paymentId]="paymentId()" [justSaved]="true" (changed)="reload()" (closed)="paymentOpen.set(false)" />
   `
 })
 export class MpesaPaymentsComponent implements OnInit, OnDestroy {
@@ -92,11 +100,12 @@ export class MpesaPaymentsComponent implements OnInit, OnDestroy {
   private readonly mpesa = inject(MpesaService);
   private readonly dialogs = inject(DialogService);
   readonly canDelete = computed(() => this.auth.can('mpesa.delete'));
+  readonly canMatch = computed(() => this.auth.can('mpesa.read') && this.auth.can('billing.read') && this.auth.can('billing.payments'));
   readonly from = signal(monthAgo());
   readonly today = localDay();
   readonly to = signal(localDay());
   readonly search = signal('');
-  readonly unmatched = signal(false);
+  readonly unmatched = signal(true);
   readonly items = signal<MpesaPayment[]>([]);
   readonly total = signal<number | null>(null);
   readonly totalAmount = signal(0);
@@ -105,6 +114,9 @@ export class MpesaPaymentsComponent implements OnInit, OnDestroy {
   readonly exporting = signal(false);
   readonly exportError = signal('');
   readonly deleteOpen = signal(false);
+  readonly matchOpen = signal(false);
+  readonly paymentOpen = signal(false);
+  readonly paymentId = signal<number | null>(null);
   readonly selected = signal<MpesaPayment | null>(null);
   private request = 0;
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -152,6 +164,10 @@ export class MpesaPaymentsComponent implements OnInit, OnDestroy {
   }
 
   askDelete(p: MpesaPayment): void { this.selected.set(p); this.deleteOpen.set(true); }
+  askMatch(p: MpesaPayment): void { this.selected.set(p); this.matchOpen.set(true); }
+  onMatched(p: RegularPayment): void {
+    this.matchOpen.set(false); this.paymentId.set(p.id); this.paymentOpen.set(true); void this.reload();
+  }
   onDeleted(p: MpesaPayment): void {
     this.items.set(this.items().filter(x => x.id !== p.id));
     this.total.set(Math.max(0, (this.total() ?? 1) - 1));

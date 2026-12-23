@@ -6,6 +6,7 @@ import { ApiError, BalanceRow, BalanceSnapshot } from '../../api';
 import { DialogComponent } from '../../shared/dialog.component';
 import { DialogService } from '../../shared/dialog.service';
 import { OpeningBalancesService } from './opening-balances.service';
+import { businessYear } from '../../core/business-time';
 
 export type BalanceMode = 'opening' | 'charges';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -154,6 +155,7 @@ export class OpeningBalanceDialogComponent {
   async save(): Promise<void> {
     const r = this.row();
     if (this.busy() || this.conflict() || !r) return;
+    if (r.year < businessYear()) { this.error.set('Previous billing years are read-only.'); return; }
     this.submitted.set(true); this.error.set('');
     this.form.markAllAsTouched();
     if (this.form.invalid) return;

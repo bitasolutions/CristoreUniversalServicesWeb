@@ -208,6 +208,32 @@ public sealed class CustomerTests(IsolatedTenantDatabases databases)
     }
 
     [InternalSqlFact]
+    public async Task GridSortingPagesTheWholeListAndEstateGroupingKeepsEstatesTogether()
+    {
+        var (host, client) = await Admin(); await using var _h = host; using var _c = client;
+        var first = await Estate(); var second = await Estate();
+        var marker = "sort" + Code();
+        async Task<CustomerView> Add(int estateId, decimal charges, string suffix) =>
+            (await (await client.PostAsJsonAsync("/api/customers", Input(estateId, Phone(), name: marker + suffix) with { Charges = charges })).Content.ReadFromJsonAsync<CustomerView>())!;
+        var a = await Add(first.Id, 300, " C");
+        var b = await Add(second.Id, 100, " A");
+        var c = await Add(first.Id, 200, " B");
+        var url = $"/api/customers?search={marker}&sort=charges&take=2";
+        var page = (await client.GetFromJsonAsync<CustomerPage>(url))!;
+        Assert.Equal(3, page.Total);
+        Assert.Equal(new[] { b.Id, c.Id }, page.Items.Select(x => x.Id));
+        Assert.Equal(new[] { a.Id }, (await client.GetFromJsonAsync<CustomerPage>(url + "&skip=2"))!.Items.Select(x => x.Id));
+        Assert.Equal(new[] { a.Id, c.Id }, (await client.GetFromJsonAsync<CustomerPage>(url + "&descending=true"))!.Items.Select(x => x.Id));
+        var grouped = (await client.GetFromJsonAsync<CustomerPage>($"/api/customers?search={marker}&sort=charges&descending=true&groupByEstate=true&take=10"))!;
+        Assert.Equal(3, (await client.GetFromJsonAsync<CustomerPage>($"/api/customers?search={marker}&groupByEstate=true"))!.Total);
+        var expected = new[] { a, b, c }.OrderBy(x => x.EstateName, StringComparer.OrdinalIgnoreCase).ThenByDescending(x => x.Charges).Select(x => x.Id);
+        Assert.Equal(expected, grouped.Items.Select(x => x.Id));
+        Assert.Equal(new[] { b.Id, c.Id, a.Id }, (await client.GetFromJsonAsync<CustomerPage>($"/api/customers?search={marker}&sort=name&take=10"))!.Items.Select(x => x.Id));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"/api/customers?sort={Uri.EscapeDataString("name; SELECT 1")}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/customers?sort=unknown")).StatusCode);
+    }
+
+    [InternalSqlFact]
     public async Task NewAccountDateMustBeInCurrentYearAndNotInFuture()
     {
         var (host, client) = await Admin(); await using var _h = host; using var _c = client;

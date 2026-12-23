@@ -81,21 +81,39 @@ export function formatDate(value: string | null | undefined): string {
 @Injectable({ providedIn: 'root' })
 export class PdfRendererService {
   async renderTableReport(report: PdfTableReport): Promise<RenderedPdf> {
-    const { doc, autoTable } = await this.createDocument(report.orientation);
-    let y = this.drawHeader(doc, report.header);
-    y = this.drawTitle(doc, report.title, report.subtitle, y);
-    if (report.meta?.length) y = this.drawMeta(doc, y, report.meta);
-    autoTable(doc, {
-      startY: y + 2,
-      margin: { left: MARGIN, right: MARGIN, bottom: 22 },
-      head: [report.head], body: report.body,
-      foot: report.foot ? [report.foot] : undefined, showFoot: 'lastPage',
-      ...this.tableStyles(report.numericColumns ?? [])
-    });
-    this.drawFooter(doc, report.header);
-    return this.finish(doc, report.fileName);
+    return this.renderTableReports([report], report.fileName);
   }
 
+  /** A single tenant's report batch: each customer starts on a new page; shared footer numbering covers the complete PDF. */
+  async renderTableReports(reports: PdfTableReport[], fileName: string): Promise<RenderedPdf> {
+    const first = reports[0];
+    if (!first) throw new Error('No statements to print.');
+    const orientation = first.orientation ?? 'portrait';
+    if (reports.some(report => (report.orientation ?? 'portrait') !== orientation)) throw new Error('Reports must use the same page orientation.');
+    const { doc, autoTable } = await this.createDocument(orientation);
+    for (let index = 0; index < reports.length; index++) {
+      const report = reports[index];
+      if (index > 0) doc.addPage();
+      let y = this.drawHeader(doc, report.header);
+      y = this.drawTitle(doc, report.title, report.subtitle, y);
+      if (report.meta?.length) y = this.drawMeta(doc, y, report.meta);
+      autoTable(doc, {
+        startY: y + 2,
+        margin: { left: MARGIN, right: MARGIN, top: MARGIN + 10, bottom: 22 },
+        head: [report.head], body: report.body,
+        foot: report.foot ? [report.foot] : undefined, showFoot: 'lastPage',
+        ...this.tableStyles(report.numericColumns ?? []),
+        didDrawPage: (data: { pageNumber: number }) => {
+          if (data.pageNumber <= 1) return;
+          // Keep customer identity visible when a statement spans multiple pages.
+          doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(INK.r, INK.g, INK.b);
+          doc.text(this.truncate(doc, this.text([report.title, report.subtitle].filter(Boolean).join(' · ')), doc.internal.pageSize.getWidth() - MARGIN * 2), MARGIN, MARGIN + 3);
+        }
+      });
+    }
+    this.drawFooter(doc, first.header);
+    return this.finish(doc, fileName);
+  }
   async renderDocument(spec: PdfDocumentSpec): Promise<RenderedPdf> {
     const { doc, autoTable } = await this.createDocument();
     let y = this.drawHeader(doc, spec.header);

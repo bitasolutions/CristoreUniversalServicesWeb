@@ -10,7 +10,7 @@ namespace CristoreServicesManagement.Infrastructure.SqlServer;
 
 /// <summary>
 /// M13 regular-customer payments (port of the desktop payment entry: one paidtoday row and one statement line per payment). Owner,
-/// 21 December 2026: a payment is FOR a chosen billed month with nothing paid yet, of any generated year; the whole amount goes into that
+/// Current owner rule: a payment is FOR a chosen open month in the current EAT year; its payment date must be in that year. The amount goes into that
 /// month (a lump sum is never split: the balance shows what it covers). All writes go through RegularPaymentPoster under BillingLock;
 /// numbers share the RCT- receipt series (M12).
 /// </summary>
@@ -82,6 +82,16 @@ public sealed partial class SqlBillingStore
 
     public async Task<RegularPaymentView> ReceivePayment(RegularPaymentInput input, Actor actor, CancellationToken ct)
     {
+        await using var c = await Open(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        await BillingLock.Take(c, tx, ct);
+        var view = await ReceivePaymentInTransaction(c, tx, input, actor, ct);
+        await tx.CommitAsync(ct);
+        return view;
+    }
+
+    private async Task<RegularPaymentView> ReceivePaymentInTransaction(SqlConnection c, DbTransaction tx, RegularPaymentInput input, Actor actor, CancellationToken ct)
+    {
         if (input is null) throw new ArgumentException("Payment details are required.");
         var today = Today;
         var date = ExpenseRules.Date(input.Date, today, "Payment date");
@@ -94,12 +104,10 @@ public sealed partial class SqlBillingStore
         if (input.Month is not (>= 1 and <= 12)) throw new ArgumentException("Choose the month being paid for.");
         var month = input.Month.Value;
         var year = input.Year ?? date.Year;
+        BillingRules.RequireCurrentPaymentYear(year, date, today);
         if (year is < 2000 or > 2100) throw new ArgumentException("Choose the month being paid for.");
         var column = BillingRules.MonthColumn(month);
 
-        await using var c = await Open(ct);
-        await using var tx = await c.BeginTransactionAsync(ct);
-        await BillingLock.Take(c, tx, ct);
         var customer = await c.QuerySingleOrDefaultAsync<(string Account, string Name)?>(new CommandDefinition(
             "SELECT account, name FROM dbo.customer WHERE account=@accountNo", new { accountNo = Ansi(accountNo, 45) }, tx, cancellationToken: ct))
             ?? throw new ArgumentException("Choose a customer.");
@@ -112,12 +120,8 @@ public sealed partial class SqlBillingStore
             throw new ArgumentException($"{BillingRules.MonthName(month)} {year} is before this customer's first billed month ({BillingRules.MonthName(row.StartingMonth)}).");
         if (row.Paid > 0)
             throw new ArgumentException($"{BillingRules.MonthName(month)} {year} already has a payment. Choose a month with nothing paid, or ask someone who may edit months to change it.");
-        // An M-Pesa code is recorded once: by the desktop (paidtoday) or by a web payment that has not been reversed.
-        if (mode == "M-Pesa" && await c.ExecuteScalarAsync<int>(new CommandDefinition("""
-                SELECT COUNT(*) FROM dbo.paidtoday p WHERE p.transactionno=@reference
-                  AND NOT EXISTS (SELECT 1 FROM dbo.regular_payment r JOIN dbo.regular_payment_reversal v ON v.paymentid=r.id WHERE r.number=p.payment_id)
-                """, new { reference = Ansi(reference, 100) }, tx, cancellationToken: ct)) > 0)
-            throw new ArgumentException("This transaction number is already recorded.");
+        // M14: one code across regular/desktop payments and unreversed invoice receipts.
+        if (mode == "M-Pesa") await MpesaReferenceGuard.EnsureAvailable(c, tx, reference, ct);
 
         var moneyAccount = await MoneyLedger.AccountFor(c, tx, mode, input.AccountId, ct);
         var number = InvoiceRules.Number("RCT", await NextNumber(c, tx, "Receipt", ct));
@@ -126,7 +130,6 @@ public sealed partial class SqlBillingStore
             new(number, customer.Account, customer.Name, date, year, month, amount, mode, moneyAccount.Id, reference, notes, username), today, NowUtc, ct);
         await Audit(c, tx, clock, actor, "RegularPaymentReceived", "RegularPayment", id, new { number, customer.Account, date, year, month, amount, mode, moneyAccount = moneyAccount.Name, reference }, ct);
         var view = (await FullPayment(c, tx, id, ct))!;
-        await tx.CommitAsync(ct);
         return view;
     }
 
@@ -138,6 +141,7 @@ public sealed partial class SqlBillingStore
         await BillingLock.Take(c, tx, ct);
         if (await FullPayment(c, tx, id, ct) is not { } before) return null;
         if (before.Reversed) throw new ArgumentException("This payment is already reversed.");
+        BillingRules.RequireCurrentPaymentYear(before.Year, Today, Today);
         // Reversing takes the amount back off the month; after a direct edit set that month, that would undo part of the edit.
         if (await c.ExecuteScalarAsync<int>(new CommandDefinition("""
                 SELECT COUNT(*) FROM dbo.regular_month_edit WHERE account=@Account AND [year]=@Year AND [month]=@Month AND recordedutc >= @RecordedUtc
@@ -145,6 +149,14 @@ public sealed partial class SqlBillingStore
             throw new ArgumentException($"{BillingRules.MonthName(before.Month)} {before.Year} was edited after this payment. Edit the month instead of reversing the payment.");
         var username = await Username(c, tx, actor, ct);
         await RegularPaymentPoster.Reverse(c, tx, id, reason, username, Today, NowUtc, ct);
+        // M14: release only the source receipt linked to this payment, retaining all match/reversal history.
+        var mpesaId = await c.ExecuteScalarAsync<int?>(new CommandDefinition(
+            "SELECT mpesaid FROM dbo.mpesa_billing_payment WHERE paymentid=@id", new { id }, tx, cancellationToken: ct));
+        if (mpesaId is { } sourceId)
+        {
+            await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.mpesa_details SET status=0 WHERE idvouchermpesa=@sourceId", new { sourceId }, tx, cancellationToken: ct));
+            await Audit(c, tx, clock, actor, "MpesaPaymentUnmatched", "MpesaPayment", sourceId, new { paymentId = id, before.Number, reason }, ct);
+        }
         await Audit(c, tx, clock, actor, "RegularPaymentReversed", "RegularPayment", id, new { before.Number, before.Account, before.Amount, reason }, ct);
         var after = (await FullPayment(c, tx, id, ct))!;
         await tx.CommitAsync(ct);

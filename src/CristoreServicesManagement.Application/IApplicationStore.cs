@@ -30,7 +30,7 @@ public interface IApplicationStore
 public interface ICustomerStore
 {
     /// <summary>Sorted by estate, house no., house code. houseNo is a prefix filter on gate_house_no.</summary>
-    Task<CustomerPage> Customers(string? search, string? status, int? estateId, string? houseNo, int skip, int take, CancellationToken ct);
+    Task<CustomerPage> Customers(string? search, string? status, int? estateId, string? houseNo, int skip, int take, CancellationToken ct, string? sort = null, bool descending = false, bool groupByEstate = false);
     Task<PhoneCheck> PhoneInUse(string? number, int? exceptId, CancellationToken ct);
     Task<CustomerView?> Customer(int id, CancellationToken ct);
     Task<CustomerDefaults> Defaults(CancellationToken ct);
@@ -179,6 +179,12 @@ public interface IExpenseStore
 /// <summary>M13 regular-customer billing on the desktop balance/customer_statement/paidtoday tables. Nothing is edited or deleted: runs only fill gaps.</summary>
 public interface IBillingStore
 {
+    Task<BillingDebtPage> WhoOwes(BillingDebtQuery query, CancellationToken ct);
+    Task<EstateStatementPage?> EstateStatements(int estateId, int year, int skip, int take, bool all, CancellationToken ct);
+    Task<IReadOnlyList<int>?> StatementYears(string account, CancellationToken ct);
+    Task<CustomerStatementPage?> Statement(string account, int year, int skip, int take, bool all, CancellationToken ct);
+    Task<IReadOnlyList<MpesaMatchCandidate>?> MpesaCandidates(int id, CancellationToken ct);
+    Task<RegularPaymentView?> MatchMpesa(int id, MpesaMatchInput input, Actor actor, CancellationToken ct);
     /// <summary>flag: one of BillingRules.AllFlags or null.</summary>
     Task<BillingPreview> Preview(int year, int? estateId, string? flag, int skip, int take, CancellationToken ct);
     Task<BillingRunView> Generate(BillingRunInput input, Actor actor, CancellationToken ct);
@@ -190,7 +196,7 @@ public interface IBillingStore
     /// <summary>Sets one month of a balance row (billing.edit); null when the row does not exist.</summary>
     Task<RegularMonthEditView?> EditMonth(int rowId, int month, RegularMonthEditInput input, Actor actor, CancellationToken ct);
     Task<RegularMonthEditView?> MonthEdit(int id, CancellationToken ct);
-    /// <summary>Every generated year of the customer with its months still open for payment, oldest first.</summary>
+    /// <summary>The current EAT business year of the customer with its open months; empty when that year is not generated.</summary>
     Task<IReadOnlyList<RegularOpenMonths>> OpenMonths(string account, CancellationToken ct);
     /// <summary>The company name, address and footers printed on billing lists.</summary>
     Task<PrintHeader> PrintHeader(CancellationToken ct);

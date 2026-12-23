@@ -13,7 +13,7 @@ namespace CristoreServicesManagement.Infrastructure.SqlServer;
 /// M13 yearly billing of regular customers (port of desktop GeneralList "All Estate Create" → InvoicingService.MonthlyBilling, approach A
 /// chosen by the owner 19 December 2026). Writes the same dbo.balance rows and "Invoice/Bill" statement lines as the desktop, but checks
 /// every customer row and every bill label before adding it (the desktop only checked "any row for the year", which tripled 2025 bills),
-/// carries credits, bills new customers from their starting month and logs each run with one line per customer. Never edits or deletes.
+/// Carries credits for previous-year members; new current-year customers keep the normal registration path. Previous years are read-only.
 /// </summary>
 public sealed partial class SqlBillingStore(ITenantConnectionFactory connections, TimeProvider clock) : IBillingStore
 {
@@ -49,7 +49,8 @@ public sealed partial class SqlBillingStore(ITenantConnectionFactory connections
     {
         var year = input?.Year ?? 0;
         var today = Today;
-        if (year < today.Year - 1 || year > today.Year + 1) throw new ArgumentException($"Generate {today.Year - 1}, {today.Year} or {today.Year + 1} only.");
+        BillingRules.RequireWritableYear(year, today);
+        if (year > today.Year + 1) throw new ArgumentException($"Generate {today.Year} or {today.Year + 1} only.");
         await using var c = await Open(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         await BillingLock.Take(c, tx, ct);
@@ -158,6 +159,7 @@ public sealed partial class SqlBillingStore(ITenantConnectionFactory connections
             OUTER APPLY (SELECT TOP (1) b.idbalance, b.StartingMonth, b.charges, b.bf, {Received} AS Received
                          FROM dbo.balance b WHERE b.account=c.account AND b.[year]=@prev ORDER BY b.idbalance) p
             WHERE c.status='Active' AND c.category='Cash' AND ISNULL(c.paymentperiod,1)=1 AND c.account_date <= DATEFROMPARTS(@year,12,31)
+              AND p.idbalance IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM dbo.balance b WHERE b.account=c.account AND b.[year]=@year)
             """, new { year, prev = year - 1 }, tx, cancellationToken: ct, commandTimeout: 120));
         var existing = await c.QueryAsync<ExistingRow>(new CommandDefinition("""
