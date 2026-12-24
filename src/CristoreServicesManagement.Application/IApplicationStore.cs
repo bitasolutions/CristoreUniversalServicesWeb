@@ -176,6 +176,12 @@ public interface IExpenseStore
     Task<PayablesView> Payables(CancellationToken ct);
 }
 
+/// <summary>M23 admin dashboard (read-only). Year and month default to today (EAT).</summary>
+public interface IDashboardStore
+{
+    Task<DashboardView> Dashboard(int? year, int? month, int? estateId, CancellationToken ct);
+}
+
 /// <summary>M13 regular-customer billing on the desktop balance/customer_statement/paidtoday tables. Nothing is edited or deleted: runs only fill gaps.</summary>
 public interface IBillingStore
 {

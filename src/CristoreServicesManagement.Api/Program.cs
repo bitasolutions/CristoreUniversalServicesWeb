@@ -37,6 +37,8 @@ builder.Services.AddScoped<IInvoiceStore>(sp => new SqlInvoiceStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IBillingStore>(sp => new SqlBillingStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<IDashboardStore>(sp => new SqlBillingStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IExpenseStore>(sp => new SqlExpenseStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IMessageTemplateStore>(sp => new SqlMessageTemplateStore(
@@ -390,6 +392,17 @@ app.MapGet("/api/billing/entries", async (string? search, string? account, DateT
     Results.Ok(await store.Entries(search, from, to, mode, kind, skip ?? 0, take ?? 15, ct, account))).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/print-header", async (IBillingStore store, CancellationToken ct) => Results.Ok(await store.PrintHeader(ct))).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/customers/{account}/months", async (string account, IBillingStore store, CancellationToken ct) => Results.Ok(await store.OpenMonths(account, ct))).RequireAuthorization("billing.read");
+// M23 admin dashboard (owner: admins only). Read-only; figures match Who owes and Collections by date.
+app.MapGet("/api/dashboard", async (int? year, int? month, int? estateId, IDashboardStore store, CancellationToken ct) =>
+    Results.Ok(await store.Dashboard(year, month, estateId, ct))).RequireAuthorization("admin");
+app.MapGet("/api/dashboard/estates/export", async (int? year, int? month, int? estateId, IDashboardStore store, CancellationToken ct) =>
+{
+    var view = await store.Dashboard(year, month, estateId, ct);
+    static object? Rate(DashboardEstateRow r) => r.Billed > 0 ? Math.Round(r.Collected * 100 / r.Billed, 0) : null;
+    var bytes = XlsxWriter.Write($"Collections by estate {view.Year}-{view.Month:00}", ["Estate", "Customers", "Billed", "Collected", "Collection rate %", "Outstanding"],
+        view.Estates.Append(view.Total).Select(r => (IReadOnlyList<object?>)[r.Name, r.Customers, r.Billed, r.Collected, Rate(r), r.Outstanding]));
+    return Results.File(bytes, XlsxWriter.ContentType, $"Dashboard-{view.Year}{view.Month:00}.xlsx");
+}).RequireAuthorization("admin");
 app.MapGet("/api/billing/who-owes", async (int year, int? estateId, string? search, string? balance, int? period, int? skip, int? take,
     bool? all, string? sort, bool? descending, bool? groupByEstate, IBillingStore store, CancellationToken ct) =>
     Results.Ok(await store.WhoOwes(new(year, estateId, search, balance, period, skip ?? 0, take ?? 15, all ?? false, sort, descending ?? false, groupByEstate ?? false), ct))).RequireAuthorization("billing.read");
