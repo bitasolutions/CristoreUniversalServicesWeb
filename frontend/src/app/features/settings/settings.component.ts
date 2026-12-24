@@ -1,5 +1,5 @@
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
-import { API_BASE_URL, ApiError, CompanySettings, MpesaApiSettings, SmsSettings } from '../../api';
+import { API_BASE_URL, ApiError, AutomationSettings, CompanySettings, MpesaApiSettings, SmsSettings } from '../../api';
 import { AuthService } from '../../core/auth.service';
 import { IconComponent } from '../../shared/icon.component';
 import { CompanyDialogComponent, CompanySection } from './company-dialog.component';
@@ -7,10 +7,12 @@ import { SmsDialogComponent } from './sms-dialog.component';
 import { MpesaApiDialogComponent } from './mpesa-api-dialog.component';
 import { SmsTestDialogComponent } from './sms-test-dialog.component';
 import { SettingsService } from './settings.service';
+import { AutomationDialogComponent } from './automation-dialog.component';
+import { AutomationService } from '../automation/automation.service';
 
 /** M06/M10 tenant settings: company header + logo, WhatsApp & payments, SMS, M-Pesa API. Read-only cards; each edit opens a modal. */
 @Component({
-  selector: 'app-settings', imports: [IconComponent, CompanyDialogComponent, SmsDialogComponent, MpesaApiDialogComponent, SmsTestDialogComponent], host: { class: 'workspace-screen' },
+  selector: 'app-settings', imports: [IconComponent, CompanyDialogComponent, SmsDialogComponent, MpesaApiDialogComponent, SmsTestDialogComponent, AutomationDialogComponent], host: { class: 'workspace-screen' },
   template: `
     <header class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 pb-3">
       <h1 class="flex min-w-0 items-center gap-2 text-lg font-semibold"><app-icon name="settings" class="h-6 w-6 text-blue-700" />Company settings</h1>
@@ -104,6 +106,20 @@ import { SettingsService } from './settings.service';
               </dl>
             } @else { <p class="text-sm text-slate-500">No M-Pesa API settings yet.</p> }
           </section>
+          <section class="rounded-md border border-slate-300 bg-white p-4" aria-labelledby="automation-title">
+            <div class="mb-3 flex items-center gap-2">
+              <h2 id="automation-title" class="text-base font-semibold">Customer numbers</h2>
+              <button type="button" class="secondary ml-auto" (click)="automationOpen.set(true)">{{ canWrite() ? 'Edit' : 'View' }}</button>
+            </div>
+            @if (automation(); as a) {
+              <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                <dt class="text-slate-500">Company letter</dt><dd>{{ a.accountPrefix || 'Not set' }}@if (a.prefixLocked) { · locked}</dd>
+                <dt class="text-slate-500">Next number</dt><dd>{{ a.accountPrefix ? a.accountPrefix + a.nextNumber : '-' }}</dd>
+                <dt class="text-slate-500">Without a number</dt><dd>{{ a.customersWithoutNumber }}</dd>
+                <dt class="text-slate-500">ID number</dt><dd>{{ a.requireIdNo ? 'Required' : 'Optional' }}</dd>
+              </dl>
+            } @else { <p class="text-sm text-slate-500">{{ automationError() || 'Not loaded.' }}</p> }
+          </section>
         </div>
       }
     </div>
@@ -111,6 +127,7 @@ import { SettingsService } from './settings.service';
     <app-sms-dialog [open]="smsOpen()" [sms]="sms()" (saved)="sms.set($event)" (closed)="smsOpen.set(false)" />
     <app-mpesa-api-dialog [open]="mpesaApiOpen()" [mpesaApi]="mpesaApi()" (saved)="mpesaApi.set($event)" (closed)="mpesaApiOpen.set(false)" />
     <app-sms-test-dialog [open]="smsTestOpen()" (closed)="smsTestOpen.set(false)" />
+    <app-automation-dialog [open]="automationOpen()" [canWrite]="canWrite()" (changed)="automation.set($event)" (closed)="automationOpen.set(false)" />
   `
 })
 export class SettingsComponent implements OnInit {
@@ -128,6 +145,10 @@ export class SettingsComponent implements OnInit {
   readonly smsOpen = signal(false);
   readonly mpesaApiOpen = signal(false);
   readonly smsTestOpen = signal(false);
+  readonly automationOpen = signal(false);
+  readonly automation = signal<AutomationSettings | null>(null);
+  readonly automationError = signal('');
+  private readonly automationApi = inject(AutomationService);
   readonly canSend = computed(() => this.auth.can('messages.send'));
   readonly section = signal<CompanySection>('header');
   /** The version busts the browser cache after a logo change. */
@@ -140,6 +161,10 @@ export class SettingsComponent implements OnInit {
     try {
       const [company, sms, mpesaApi] = await Promise.all([this.settings.company(), this.settings.sms(), this.settings.mpesaApi()]);
       this.company.set(company); this.sms.set(sms); this.mpesaApi.set(mpesaApi); this.loaded.set(true);
+      // M21: its own request, so a database not yet upgraded still shows the other settings.
+      this.automationError.set('');
+      try { this.automation.set(await this.automationApi.settings()); }
+      catch (e) { this.automation.set(null); this.automationError.set(e instanceof ApiError ? e.message : 'Customer number settings could not be loaded.'); }
     } catch (error) {
       this.error.set(error instanceof ApiError ? error.message : 'Settings could not be loaded.');
     } finally { this.loading.set(false); }

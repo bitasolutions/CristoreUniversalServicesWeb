@@ -38,6 +38,7 @@ const GROUPS: ModuleGroup[] = [
   ] },
   { title: 'Administration', dot: 'bg-slate-600', modules: [
     { name: 'Company settings', icon: 'settings', description: 'Company header and logo, WhatsApp, M-Pesa and SMS settings.', grants: ['settings.read', 'settings.write'], route: '/settings' },
+    { name: 'Automation log', icon: 'settings', description: 'Everything done automatically: numbers given, account SMS sent or skipped.', grants: ['settings.read'], route: '/automation-log' },
     { name: 'Users & roles', icon: 'users', description: 'Add users, give roles and permissions, reset passwords.', grants: ['users.manage'], route: '/users' }
   ] }
 ];

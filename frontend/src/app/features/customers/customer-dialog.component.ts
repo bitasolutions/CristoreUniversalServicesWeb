@@ -6,6 +6,7 @@ import { DialogComponent } from '../../shared/dialog.component';
 import { DialogService } from '../../shared/dialog.service';
 import { CustomersService } from './customers.service';
 import { EstatePickerComponent } from '../../shared/estate-picker.component';
+import { AutomationService } from '../automation/automation.service';
 
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const PERIODS = [{ value: 1, label: 'Monthly' }, { value: 3, label: 'Quarterly' }, { value: 6, label: 'Half yearly' }, { value: 12, label: 'Yearly' }];
@@ -57,6 +58,18 @@ const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
           <span id="customer-date-note" class="field-error" [class.hidden]="!form.controls.accountDate.hasError('earlyDate') && !form.controls.accountDate.hasError('futureDate')">
             {{ form.controls.accountDate.hasError('futureDate') ? 'Cannot be in the future.' : 'Must be in ' + (dateBounds()?.min ?? '').slice(0, 4) + '.' }}</span>
         </label>
+        <label>ID number<input class="mt-1 uppercase" formControlName="idNo" maxlength="30" autocomplete="off" [attr.aria-invalid]="invalid('idNo')" aria-describedby="customer-id-note" />
+          <span id="customer-id-note" class="field-error" [class.hidden]="!invalid('idNo')">Up to 30 letters, digits, / or -.</span>
+        </label>
+        <div><span class="block text-sm font-medium">System account no.</span>
+          <span class="mt-1 flex gap-2">
+            <input [value]="systemAccountNo() || (customerId() ? 'Not assigned' : 'Assigned on save')" readonly aria-label="System account number" />
+            @if (customerId() && systemAccountNo() && canSend()) {
+              <button type="button" class="secondary shrink-0 !px-2 !py-1 text-xs" [disabled]="busy()" (click)="sendAccountNumber()"
+                title="SMS this customer their system account number (ACCOUNT NUMBER template)">Send by SMS</button>
+            }
+          </span>
+        </div>
         <div><span class="block text-sm font-medium">Estate<span class="text-red-600" aria-hidden="true"> *</span></span>
           <app-estate-picker class="mt-1" [estates]="estates()" [value]="selectedEstate()" [loading]="estatesLoading()" placeholder="Select an estate"
             [invalid]="invalid('estateId')" [disabled]="form.controls.estateId.disabled" (picked)="pickEstate($event)" />
@@ -116,6 +129,10 @@ export class CustomerDialogComponent {
   readonly open = input(false);
   readonly customer = input<Customer | null>(null);
   readonly canWrite = input(false);
+  /** M21: messages.send — shows "Send by SMS" for a customer who has a system account number. */
+  readonly canSend = input(false);
+  readonly systemAccountNo = signal<string | null>(null);
+  private readonly automation = inject(AutomationService);
   readonly saved = output<Customer>();
   readonly closed = output<void>();
   readonly months = MONTHS;
@@ -163,7 +180,8 @@ export class CustomerDialogComponent {
     openingBalance: new FormControl<number | null>(0, [Validators.required, twoDecimals]),
     smsAllowed: new FormControl(true, { nonNullable: true }),
     whatsAppAllowed: new FormControl(false, { nonNullable: true }),
-    firstPaymentMonth: new FormControl('', { nonNullable: true, validators: [Validators.required] })
+    firstPaymentMonth: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+    idNo: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(30), Validators.pattern(/^[A-Za-z0-9/\- ]*$/)] })
   });
 
   // Keep an unchanged legacy value (e.g. category "Invoice") selectable on edit.
@@ -223,6 +241,7 @@ export class CustomerDialogComponent {
     this.error.set(''); this.conflict.set(false); this.submitted.set(false);
     this.loaded.set(customer); this.customerId.set(customer?.id ?? null);
     this.account.set(customer?.account ?? ''); this.currentBalance.set(customer?.currentBalance ?? 0);
+    this.systemAccountNo.set(customer?.systemAccountNo ?? null);
     this.original = customer ? this.toInput(customer) : null;
     this.originalPhones = customer ? [customer.contact1, customer.contact2].map(p => (p ?? '').trim()).filter(p => p) : [];
     this.phoneNote.set({ contact1: '', contact2: '' });
@@ -230,9 +249,9 @@ export class CustomerDialogComponent {
       name: customer.name, mpesaName: customer.mpesaName ?? '', contact1: customer.contact1, contact2: customer.contact2, status: customer.status,
       accountDate: day(customer.accountDate), category: customer.category, estateId: customer.estateId, houseNo: customer.houseNo, road: customer.road ?? '',
       paymentPeriod: customer.paymentPeriod, charges: customer.charges, previousPayDate: day(customer.previousPayDate), openingBalance: customer.currentBalance,
-      smsAllowed: customer.smsAllowed, whatsAppAllowed: customer.whatsAppAllowed, firstPaymentMonth: customer.firstPaymentMonth
+      smsAllowed: customer.smsAllowed, whatsAppAllowed: customer.whatsAppAllowed, firstPaymentMonth: customer.firstPaymentMonth, idNo: customer.idNo ?? ''
     });
-    else this.form.reset({ accountDate: localDay(), previousPayDate: localDay(), status: 'Active', category: 'Cash', estateId: null, paymentPeriod: 1, charges: null, openingBalance: 0, smsAllowed: true, whatsAppAllowed: false });
+    else this.form.reset({ accountDate: localDay(), previousPayDate: localDay(), status: 'Active', category: 'Cash', estateId: null, paymentPeriod: 1, charges: null, openingBalance: 0, smsAllowed: true, whatsAppAllowed: false, idNo: '' });
     this.selectedEstate.set(customer?.estateId ?? null);
     if (this.canWrite()) this.form.enable(); else this.form.disable();
     if (!this.canWrite()) {
@@ -262,7 +281,7 @@ export class CustomerDialogComponent {
       name: c.name, mpesaName: c.mpesaName ?? '', contact1: c.contact1, contact2: c.contact2, status: c.status, accountDate: day(c.accountDate),
       category: c.category, estateId: c.estateId, houseNo: c.houseNo, road: c.road ?? '', paymentPeriod: c.paymentPeriod ?? 0, charges: c.charges,
       previousPayDate: day(c.previousPayDate) || null, openingBalance: c.currentBalance, smsAllowed: c.smsAllowed, whatsAppAllowed: c.whatsAppAllowed,
-      firstPaymentMonth: c.firstPaymentMonth
+      firstPaymentMonth: c.firstPaymentMonth, idNo: c.idNo ?? ''
     };
   }
 
@@ -276,7 +295,7 @@ export class CustomerDialogComponent {
       name: v.name.trim(), mpesaName: v.mpesaName.trim(), contact1: v.contact1.trim(), contact2: v.contact2.trim(), status: v.status, accountDate: v.accountDate,
       category: v.category, estateId: v.estateId, houseNo: v.houseNo.trim(), road: v.road.trim(), paymentPeriod: v.paymentPeriod!, charges: v.charges!,
       previousPayDate: v.previousPayDate || null, openingBalance: v.openingBalance ?? 0, smsAllowed: v.smsAllowed, whatsAppAllowed: v.whatsAppAllowed,
-      firstPaymentMonth: v.firstPaymentMonth
+      firstPaymentMonth: v.firstPaymentMonth, idNo: v.idNo.trim()
     };
     const id = this.customerId();
     this.busy.set(true);
@@ -291,6 +310,21 @@ export class CustomerDialogComponent {
       const failure = error instanceof ApiError ? error : null;
       this.conflict.set(failure?.status === 409 && id !== null && /changed since/i.test(failure.detail));
       this.error.set(failure?.detail || failure?.message || 'The customer could not be saved. Please try again.');
+    } finally { this.busy.set(false); }
+  }
+
+  /** M21: a real SMS through the SMS API, using the ACCOUNT NUMBER template. The server logs every outcome. */
+  async sendAccountNumber(): Promise<void> {
+    const id = this.customerId(); const number = this.systemAccountNo();
+    if (id === null || !number || this.busy()) return;
+    if (!await this.dialogs.confirm('Send account number', `SMS ${number} to ${this.loaded()?.name ?? 'this customer'} now? It is a real SMS and may be charged.`, 'Send', 'Cancel')) return;
+    this.busy.set(true);
+    try {
+      const r = await this.automation.sendAccountNumber(id);
+      this.dialogs.showMessage(r.sent ? 'Account number sent' : 'Not sent', r.sent ? `Sent to ${r.mobile}: "${r.message}"` : r.description);
+    } catch (error) {
+      const failure = error instanceof ApiError ? error : null;
+      this.dialogs.showMessage('Not sent', failure?.status === 429 ? 'Too many messages. Wait a minute, then try again.' : failure?.detail || failure?.message || 'The SMS could not be sent.');
     } finally { this.busy.set(false); }
   }
 

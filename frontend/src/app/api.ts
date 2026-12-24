@@ -13,12 +13,16 @@ export interface Customer {
   id: number; account: string; name: string; mpesaName: string | null; contact1: string; contact2: string; status: string; accountDate: string;
   category: string; estateId: number | null; estateName: string | null; houseCode: string; houseNo: string; road: string | null; paymentPeriod: number | null;
   charges: number; previousPayDate: string | null; currentBalance: number; smsAllowed: boolean; whatsAppAllowed: boolean; firstPaymentMonth: string;
+  /** M21: ID number (unique when set) and system account number (company letter + running number, e.g. K12; never edited). */
+  idNo?: string | null; systemAccountNo?: string | null;
 }
 /** openingBalance is used on create only. Dates are yyyy-MM-dd. */
 export interface CustomerInput {
   name: string; mpesaName: string; contact1: string; contact2: string; status: string; accountDate: string; category: string; estateId: number | null;
   houseNo: string; road: string; paymentPeriod: number; charges: number; previousPayDate: string | null; openingBalance: number;
   smsAllowed: boolean; whatsAppAllowed: boolean; firstPaymentMonth: string;
+  /** M21: omitted by older copies (server keeps the stored value); "" clears it. */
+  idNo?: string | null;
 }
 export interface CustomerPage { items: Customer[]; total: number }
 export interface CustomerDefaults { nextAccount: string; today: string; firstPaymentMonth: string }
@@ -140,6 +144,18 @@ export interface MessageTemplateInput { title: string; template: string }
 
 /** Desktop SmsSettings test send result (the gateway's answer). */
 export interface SmsTestResult { sent: boolean; mobile: string; description: string }
+
+/** M21 automation: company letter for system account numbers, Require ID number, and the automation log (times are UTC). */
+export interface AutomationSettings { accountPrefix: string | null; prefixLocked: boolean; requireIdNo: boolean; nextNumber: number; customersWithoutNumber: number; version: string }
+export interface AutomationSettingsInput { accountPrefix: string | null; requireIdNo: boolean }
+export interface AssignNumbersResult { assigned: number; first: string | null; last: string | null; settings: AutomationSettings }
+export interface AccountNumberSmsResult { sent: boolean; mobile: string | null; message: string; description: string }
+export type AutomationStatus = 'done' | 'skipped' | 'failed';
+export interface AutomationLogEntry {
+  id: number; recordedUtc: string; kind: string; status: AutomationStatus; customerId: number | null; account: string | null;
+  customerName: string | null; phone: string | null; reference: string | null; message: string;
+}
+export interface AutomationLogPage { items: AutomationLogEntry[]; total: number }
 
 /** M09: desktop ProcessedMpesa (dbo.mpesa_details). matched = posted to the customer's statement (desktop status 1). */
 export interface MpesaPayment {

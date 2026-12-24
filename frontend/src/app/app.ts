@@ -50,7 +50,9 @@ const NAVIGATION: NavItem[] = [
     { label: 'Suppliers', route: '/suppliers', grant: 'expenses.read' },
     { label: 'Payables', route: '/suppliers/payables', grant: 'expenses.read' }] },
   { label: 'Users', icon: 'users', route: '/users', grant: 'users.manage' },
-  { label: 'Settings', icon: 'settings', route: '/settings', grant: 'settings.read' }
+  { label: 'Settings', icon: 'settings', items: [
+    { label: 'Company settings', route: '/settings', grant: 'settings.read' },
+    { label: 'Automation log', route: '/automation-log', grant: 'settings.read' }] }
 ];
 
 @Component({

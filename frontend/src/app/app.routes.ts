@@ -41,5 +41,6 @@ export const routes: Routes = [
   { path: 'suppliers/payables', canActivate: [sessionGuard, permissionGuard('expenses.read')], data: { view: 'payables' }, loadComponent: accounts, title: 'Payables · Cristore Services Management' },
   { path: 'users', canActivate: [sessionGuard, permissionGuard('users.manage')], loadComponent: () => import('./features/access/access.component').then(m => m.AccessComponent), title: 'Users and roles · Cristore Services Management' },
   { path: 'settings', canActivate: [sessionGuard, permissionGuard('settings.read')], loadComponent: () => import('./features/settings/settings.component').then(m => m.SettingsComponent), title: 'Company settings · Cristore Services Management' },
+  { path: 'automation-log', canActivate: [sessionGuard, permissionGuard('settings.read')], loadComponent: () => import('./features/automation/automation-log.component').then(m => m.AutomationLogComponent), title: 'Automation log · Cristore Services Management' },
   { path: '**', redirectTo: '' }
 ];

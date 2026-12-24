@@ -55,6 +55,7 @@ const PAGE = 15;
           <e-columns>
             <e-column field="id" [isPrimaryKey]="true" [visible]="false" [allowGrouping]="false" [allowSorting]="false"></e-column>
             <e-column field="name" headerText="Name" width="210" clipMode="EllipsisWithTooltip" [allowGrouping]="false"></e-column>
+            <e-column field="systemAccountNo" headerText="System acc." width="110" [allowGrouping]="false"><ng-template #template let-c>{{ c.systemAccountNo || '-' }}</ng-template></e-column>
             <e-column field="contact1" headerText="Tel" width="115" [allowGrouping]="false"><ng-template #template let-c>{{ c.contact1 || '-' }}</ng-template></e-column>
             <e-column field="estateName" headerText="Estate" width="160" clipMode="EllipsisWithTooltip"><ng-template #template let-c>{{ c.estateName || '-' }}</ng-template></e-column>
             <e-column field="houseNo" headerText="House no." width="100" [allowGrouping]="false"><ng-template #template let-c>{{ c.houseNo || '-' }}</ng-template></e-column>
@@ -73,13 +74,14 @@ const PAGE = 15;
       </div>
     </section>
     <app-customer-statement-dialog [open]="statementAccount() !== null" [account]="statementAccount()" (closed)="statementAccount.set(null)" />
-    <app-customer-dialog [open]="dialogOpen()" [customer]="selected()" [canWrite]="canWrite()" (saved)="onSaved($event)" (closed)="dialogOpen.set(false)" />
+    <app-customer-dialog [open]="dialogOpen()" [customer]="selected()" [canWrite]="canWrite()" [canSend]="canSend()" (saved)="onSaved($event)" (closed)="dialogOpen.set(false)" />
   `
 })
 export class CustomersComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly customers = inject(CustomersService);
   readonly canWrite = computed(() => this.auth.can('customers.write'));
+  readonly canSend = computed(() => this.auth.can('messages.send'));
   readonly canStatement = computed(() => this.auth.can('billing.read'));
   readonly statementAccount = signal<string | null>(null);
   readonly grouped = signal(false);
