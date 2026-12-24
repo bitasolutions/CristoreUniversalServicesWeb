@@ -11,7 +11,7 @@ Plan: `docs/superpowers/plans/2026-12-24-mpesa-automation-part1.md`. New in the 
   - Both fields can be searched in the customer list. The list has a sortable **System acc.** column, where K2 sorts before K10.
 - **Settings › Company settings › Customer numbers** (card and dialog):
   - **Company letter**: 1 to 5 letters A–Z. It locks once any number has been issued.
-  - **Require an ID number for every customer**: when on, a new customer cannot be saved without an ID number. An existing customer without one can only be saved after an ID number is entered.
+  - **Require an ID number for every customer**: when on, a new customer cannot be saved without an ID number. An existing customer without one can only be saved after an ID number is entered. (Owner confirmed this on 24 December 2026.)
   - **Assign system account numbers**: numbers every customer who has none, oldest customer first (by customer id). Run it again later and it numbers only customers added since.
   - A new customer gets the next number automatically once a letter is set.
 - **Send account number**: in the customer dialog, **Send by SMS** next to the system account number.
