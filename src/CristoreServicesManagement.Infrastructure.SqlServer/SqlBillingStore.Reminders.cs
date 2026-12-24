@@ -5,10 +5,10 @@ using Microsoft.Data.SqlClient;
 namespace CristoreServicesManagement.Infrastructure.SqlServer;
 
 internal sealed record ReminderSource(int RowId, string Account, string Name, string? Contact, string? Status,
-    bool? SmsAllowed, int Year, int Copies, decimal Balance, decimal Paid, bool? WhatsAppAllowed);
+    bool? SmsAllowed, int Year, int Copies, decimal Balance, decimal Paid, bool? WhatsAppAllowed, string? SystemAccountNo = null);
 internal sealed record ReminderCustomerSource(int CustomerId, string Account, string Name, string? Contact, string Status,
     int? EstateId, string? EstateName, string? HouseNo, string? Road, int PaymentPeriod, bool SmsAllowed, bool WhatsAppAllowed,
-    int? RowId, int Copies, decimal? Balance, decimal? Paid);
+    int? RowId, int Copies, decimal? Balance, decimal? Paid, string? SystemAccountNo = null);
 
 public sealed partial class SqlBillingStore
 {
@@ -24,7 +24,7 @@ public sealed partial class SqlBillingStore
             SELECT b.idbalance AS RowId,b.account AS Account,ISNULL(c.name,'') AS Name,c.contact1 AS Contact,c.status AS Status,
                 c.smsallowed AS SmsAllowed,b.[year] AS Year,
                 (SELECT COUNT(*) FROM dbo.balance d WHERE d.account=b.account AND d.[year]=b.[year]) AS Copies,
-                ISNULL(x.Balance,0) AS Balance,ISNULL(x.Paid,0) AS Paid,c.whatsappallowed AS WhatsAppAllowed
+                ISNULL(x.Balance,0) AS Balance,ISNULL(x.Paid,0) AS Paid,c.whatsappallowed AS WhatsAppAllowed,c.SystemAccountNo AS SystemAccountNo
             FROM dbo.balance b LEFT JOIN dbo.customer c ON c.account=b.account LEFT JOIN x ON x.RowId=b.idbalance
             WHERE b.idbalance IN (SELECT id FROM @selected)
             """, new { idsXml = IdsXml(ids), year = today.Year, currentYear = today.Year, upTo = today.Month,
@@ -43,7 +43,7 @@ public sealed partial class SqlBillingStore
                 c.estateid AS EstateId,e.estate AS EstateName,c.gate_house_no AS HouseNo,c.CustomerRd AS Road,
                 ISNULL(c.paymentperiod,1) AS PaymentPeriod,ISNULL(c.smsallowed,0) AS SmsAllowed,ISNULL(c.whatsappallowed,0) AS WhatsAppAllowed,
                 CASE WHEN n.Copies=1 THEN r.RowId END AS RowId,n.Copies,
-                CASE WHEN n.Copies=1 THEN r.Balance END AS Balance,CASE WHEN n.Copies=1 THEN r.Paid END AS Paid
+                CASE WHEN n.Copies=1 THEN r.Balance END AS Balance,CASE WHEN n.Copies=1 THEN r.Paid END AS Paid,c.SystemAccountNo AS SystemAccountNo
             FROM dbo.customer c LEFT JOIN dbo.estate e ON e.id=c.estateid
             CROSS APPLY(SELECT COUNT(*) AS Copies FROM dbo.balance b WHERE b.account=c.account AND b.[year]=@year) n
             OUTER APPLY(SELECT TOP (1) x.RowId,x.Balance,x.Paid FROM x WHERE x.Account=c.account ORDER BY x.RowId) r

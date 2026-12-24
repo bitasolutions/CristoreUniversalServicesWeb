@@ -17,4 +17,6 @@ public interface IAutomationStore
     Task<AutomationSettingsView> SaveSettings(AutomationSettingsUpdate update, Actor actor, CancellationToken ct);
     /// <summary>Numbers every customer without a system account number, oldest customer first.</summary>
     Task<AssignNumbersResult> AssignNumbers(Actor actor, CancellationToken ct);
+    /// <summary>SMS one customer their system account number using the ACCOUNT NUMBER template; null when the customer does not exist.</summary>
+    Task<AccountNumberSmsResult?> SendAccountNumber(int customerId, Actor actor, CancellationToken ct);
 }

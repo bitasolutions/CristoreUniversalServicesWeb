@@ -26,7 +26,7 @@ internal static class AutomationLogSql
         }, tx, cancellationToken: ct));
 }
 
-public sealed partial class SqlAutomationStore(ITenantConnectionFactory connections, TimeProvider clock) : IAutomationStore, IAutomationLog
+public sealed partial class SqlAutomationStore(ITenantConnectionFactory connections, TimeProvider clock, ISmsApiSender sender) : IAutomationStore, IAutomationLog
 {
     private static readonly string[] Kinds = [AutomationKinds.Numbers, AutomationKinds.AccountSms];
     private async Task<SqlConnection> Open(CancellationToken ct) => (SqlConnection)await connections.OpenAsync(ct);

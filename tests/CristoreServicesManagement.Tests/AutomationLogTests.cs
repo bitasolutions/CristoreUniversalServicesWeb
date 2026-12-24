@@ -30,7 +30,7 @@ public sealed class AutomationLogTests(IsolatedTenantDatabases databases)
     public async Task EntriesAreListedNewestFirstFilteredByEatDateKindAndSearch()
     {
         var tag = Tag(); var clock = new Clock();
-        IAutomationLog log = new SqlAutomationStore(new FixedTenant(databases.TenantA), clock);
+        IAutomationLog log = new SqlAutomationStore(new FixedTenant(databases.TenantA), clock, new NoSms());
         clock.Instant = DateTimeOffset.UtcNow.AddDays(-1);
         await log.Write(new(AutomationKinds.AccountSms, "done", null, tag + "-OLD", "0700000001", "ACCOUNT NUMBER", "yesterday " + tag, null), CancellationToken.None);
         clock.Instant = DateTimeOffset.UtcNow.AddMinutes(-2);

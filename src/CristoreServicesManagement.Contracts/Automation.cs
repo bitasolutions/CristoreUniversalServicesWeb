@@ -18,3 +18,6 @@ public sealed record AutomationSettingsView(string? AccountPrefix, bool PrefixLo
 public sealed record AutomationSettingsInput(string? AccountPrefix, bool RequireIdNo);
 public sealed record AutomationSettingsUpdate(string? Version, AutomationSettingsInput Changes);
 public sealed record AssignNumbersResult(int Assigned, string? First, string? Last, AutomationSettingsView Settings);
+
+/// <summary>Sent = accepted by the SMS API (delivery is not confirmed).</summary>
+public sealed record AccountNumberSmsResult(bool Sent, string? Mobile, string Message, string Description);

@@ -14,8 +14,13 @@ public static class MessageTemplateRules
     /// <summary>The desktop payment-receipt flow looks this template up by title (CustomerService: messagetitle='payment receipt').</summary>
     public const string PaymentReceiptTitle = "PAYMENT RECEIPT";
 
+    /// <summary>M21: the template the "Send account number" button uses.</summary>
+    public const string AccountNumberTitle = "ACCOUNT NUMBER";
+
     public const string CustomerName = "<Customer Name>", Balance = "<Bal>", CompanyName = "<Name>", CompanyTel = "<Tel>", Paid = "<Paid>", Month = "<Month>";
-    public static readonly string[] Tokens = [CustomerName, Balance, CompanyName, CompanyTel, Paid, Month];
+    /// <summary>M21 web-only tokens (no TblSms identifier columns): the customer's system account number and the company paybill/till.</summary>
+    public const string SystemAccount = "<SysAcc>", Paybill = "<Paybill>";
+    public static readonly string[] Tokens = [CustomerName, Balance, CompanyName, CompanyTel, Paid, Month, SystemAccount, Paybill];
 
     public sealed record Values(string Title, string Template, string Member, string Balance, string Name, string Tel, string Paid, string Month);
 

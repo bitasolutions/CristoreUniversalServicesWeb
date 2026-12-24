@@ -36,6 +36,13 @@ internal static class StoreSql
             "UPDATE dbo.document_counter WITH (UPDLOCK, HOLDLOCK) SET nextnumber = nextnumber + 1 OUTPUT deleted.nextnumber WHERE kind=@kind",
             new { kind = Ansi(kind, 12) }, tx, cancellationToken: ct));
 
+    /// <summary>M21 &lt;Paybill&gt; value: the M-Pesa settings Shortcode, else HoCode; null when neither is set.</summary>
+    public static Task<string?> Paybill(SqlConnection c, DbTransaction? tx, CancellationToken ct) =>
+        c.ExecuteScalarAsync<string?>(new CommandDefinition("""
+            IF OBJECT_ID(N'dbo.tblMpesaApiAuth', N'U') IS NOT NULL
+                SELECT TOP (1) COALESCE(NULLIF(LTRIM(RTRIM(Shortcode)),''),NULLIF(LTRIM(RTRIM(HoCode)),'')) FROM dbo.tblMpesaApiAuth ORDER BY Id
+            """, transaction: tx, cancellationToken: ct));
+
     public static Task Audit(SqlConnection c, DbTransaction tx, TimeProvider clock, Actor actor, string action, string entity, int id, object details, CancellationToken ct) =>
         c.ExecuteAsync(new CommandDefinition("INSERT app.AuditEvents(ActorId,Action,EntityType,EntityId,Details,RecordedUtc,CorrelationId) VALUES(@Id,@action,@entity,@entityId,@details,@now,@CorrelationId)",
             new { actor.Id, action, entity, entityId = id, details = JsonSerializer.Serialize(details), now = clock.GetUtcNow().UtcDateTime, actor.CorrelationId }, tx, cancellationToken: ct));

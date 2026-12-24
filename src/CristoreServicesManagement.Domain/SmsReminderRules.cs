@@ -11,12 +11,16 @@ public static partial class SmsReminderRules
     [GeneratedRegex("<[^<>]*>")]
     private static partial Regex Tokens();
 
-    public static string Render(string template, string customer, decimal? balance, string company, string tel, decimal? paid, DateTime date)
+    /// <summary>A value that is missing (no system account number, no paybill) leaves its token, so Measure refuses the message.</summary>
+    public static string Render(string template, string customer, decimal? balance, string company, string tel, decimal? paid, DateTime date,
+        string? systemAccount = null, string? paybill = null)
     {
         var values = new Dictionary<string, string> {
             ["<Customer Name>"] = customer.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? customer,
             ["<Bal>"] = balance?.ToString("N2", CultureInfo.InvariantCulture) ?? "<Bal>", ["<Name>"] = company, ["<Tel>"] = tel,
-            ["<Paid>"] = paid?.ToString("N2", CultureInfo.InvariantCulture) ?? "<Paid>", ["<Month>"] = date.ToString("MMMM", CultureInfo.InvariantCulture)
+            ["<Paid>"] = paid?.ToString("N2", CultureInfo.InvariantCulture) ?? "<Paid>", ["<Month>"] = date.ToString("MMMM", CultureInfo.InvariantCulture),
+            ["<SysAcc>"] = string.IsNullOrWhiteSpace(systemAccount) ? "<SysAcc>" : systemAccount,
+            ["<Paybill>"] = string.IsNullOrWhiteSpace(paybill) ? "<Paybill>" : paybill
         };
         return Tokens().Replace(template, match => values.GetValueOrDefault(match.Value, match.Value));
     }

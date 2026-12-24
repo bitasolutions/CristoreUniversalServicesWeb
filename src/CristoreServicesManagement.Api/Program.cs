@@ -251,6 +251,10 @@ app.MapPut("/api/settings/automation", async (AutomationSettingsUpdate update, I
     Results.Ok(await store.SaveSettings(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
 app.MapPost("/api/settings/automation/assign-numbers", async (IAutomationStore store, HttpContext ctx, CancellationToken ct) =>
     Results.Ok(await store.AssignNumbers(GetActor(ctx), ct))).RequireAuthorization("settings.write");
+// M21 "Send account number": SMS one customer their system account number (ACCOUNT NUMBER template). Bulk sends use SMS reminders.
+app.MapPost("/api/customers/{id:int}/send-account-number", async (int id, IAutomationStore store, HttpContext ctx, CancellationToken ct) =>
+    await store.SendAccountNumber(id, GetActor(ctx), ct) is { } result ? Results.Ok(result) : Results.NotFound())
+    .RequireAuthorization("messages.send").RequireRateLimiting("sms-test");
 // M10 M-Pesa API settings (desktop MpesaApiSettings); secrets are write-only.
 app.MapGet("/api/settings/mpesa-api", async (ISettingsStore store, CancellationToken ct) => await store.MpesaApi(ct) is { } s ? Results.Ok(s) : Results.NoContent()).RequireAuthorization("settings.read");
 app.MapPut("/api/settings/mpesa-api", async (MpesaApiSettingsUpdate update, ISettingsStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.SaveMpesaApi(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");

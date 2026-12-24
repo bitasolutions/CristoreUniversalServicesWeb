@@ -17,7 +17,7 @@ public sealed class SqlSmsReminderStore(ITenantConnectionFactory connections, IS
     private sealed record Saved(Guid Id, long ActorId, int Year, DateTime BusinessDate, int TemplateId, string TemplateTitle,
         string PreviewVersion, string ConfigVersion, string SenderId, DateTime CreatedUtc, DateTime ExpiresUtc, string? CustomMessage, bool CustomerSelection);
     private sealed record Pending(int Id, int? RowId, string? Mobile, string Message, string SourceVersion, int? CustomerId);
-    private sealed record Source(int? CustomerId, int? RowId, string Account, string Name, string? Contact, string Status, bool SmsAllowed, bool WhatsAppAllowed, int Year, int Copies, decimal? Balance, decimal? Paid);
+    private sealed record Source(int? CustomerId, int? RowId, string Account, string Name, string? Contact, string Status, bool SmsAllowed, bool WhatsAppAllowed, int Year, int Copies, decimal? Balance, decimal? Paid, string? SystemAccountNo = null);
     private DateTime Today => BusinessTime.Today(clock.GetUtcNow());
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
     private async Task<SqlConnection> Open(CancellationToken ct) => (SqlConnection)await connections.OpenAsync(ct);
@@ -77,14 +77,15 @@ public sealed class SqlSmsReminderStore(ITenantConnectionFactory connections, IS
         IReadOnlyList<Source> sources;
         if (input.CustomerIds is not null)
             sources = (await SqlBillingStore.ReminderCustomers(c, tx, today, ids, null, null, null, null, null, ct))
-                .Select(x => new Source(x.CustomerId,x.RowId,x.Account,x.Name,x.Contact,x.Status,x.SmsAllowed,x.WhatsAppAllowed,today.Year,x.Copies,x.Balance,x.Paid)).ToList();
+                .Select(x => new Source(x.CustomerId,x.RowId,x.Account,x.Name,x.Contact,x.Status,x.SmsAllowed,x.WhatsAppAllowed,today.Year,x.Copies,x.Balance,x.Paid,x.SystemAccountNo)).ToList();
         else
             sources = (await SqlBillingStore.ReminderSources(c, tx, ids, today, ct))
-                .Select(x => new Source(null,x.RowId,x.Account,x.Name,x.Contact,x.Status ?? "",x.SmsAllowed == true,x.WhatsAppAllowed == true,x.Year,x.Copies,x.Balance,x.Paid)).ToList();
+                .Select(x => new Source(null,x.RowId,x.Account,x.Name,x.Contact,x.Status ?? "",x.SmsAllowed == true,x.WhatsAppAllowed == true,x.Year,x.Copies,x.Balance,x.Paid,x.SystemAccountNo)).ToList();
         var custom = input.CustomMessage is not null;
         var needsBalance = !custom && template.Text.Contains("<Bal>", StringComparison.Ordinal);
         var needsFinancial = needsBalance || (!custom && template.Text.Contains("<Paid>", StringComparison.Ordinal));
-        var context = Version(new { today, template, company, config, custom });
+        var paybill = await Paybill(c, tx, ct);
+        var context = Version(new { today, template, company, config, custom, paybill });
         var entries = new List<SmsReminderRecipient>();
         foreach (var id in ids)
         {
@@ -101,7 +102,7 @@ public sealed class SqlSmsReminderStore(ITenantConnectionFactory connections, IS
             if (source is not null)
                 try { mobile = SettingsRules.KenyanMobile(source.Contact); }
                 catch (ArgumentException) { reason ??= "The primary contact is not a valid Kenyan mobile."; }
-            var message = custom ? template.Text : source is null ? "" : SmsReminderRules.Render(template.Text, source.Name, source.Balance, company.Name, company.Tel, source.Paid, today);
+            var message = custom ? template.Text : source is null ? "" : SmsReminderRules.Render(template.Text, source.Name, source.Balance, company.Name, company.Tel, source.Paid, today, source.SystemAccountNo, paybill);
             var length = SmsReminderRules.Measure(message, !custom);
             reason ??= length.Error;
             entries.Add(new(source?.RowId ?? (input.CustomerIds is null ? id : null), source?.Account ?? "", source?.Name ?? "", source?.Balance, mobile, message,
