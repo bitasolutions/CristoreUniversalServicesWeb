@@ -1,6 +1,6 @@
 -- Tenant M22: payment intake (24 December 2026). M-Pesa C2B/pull, Family Bank and Equity Bank payments arrive through a
 -- secret link per company, wait in dbo.payment_inbox, and are written once into dbo.mpesa_details.
--- SQL Server 2014. Additive and replay-safe.
+-- SQL Server 2014. Additive and replay-safe. Desktop tables that are absent (a new tenant) are skipped, as in 022.
 -- 1. dbo.mpesa_details: Ho, FromApi, ProcessingDate (already present in some desktop databases) and BillRefNumber.
 -- 2. dbo.tblMpesaApiAuth: IsPaybill (Paybill / Buy Goods), TillNumber, PullEnabled.
 -- 3. dbo.company_details.PaymentLinkHash: SHA-256 of the company's link secret (the secret itself is never stored).
@@ -9,31 +9,28 @@
 SET XACT_ABORT ON;
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
-IF OBJECT_ID(N'dbo.mpesa_details', N'U') IS NULL OR OBJECT_ID(N'dbo.tblMpesaApiAuth', N'U') IS NULL OR OBJECT_ID(N'dbo.company_details', N'U') IS NULL
-    THROW 50000, 'mpesa_details, tblMpesaApiAuth and company_details are required.', 1;
-GO
-IF COL_LENGTH(N'dbo.mpesa_details', N'Ho') IS NULL
+IF OBJECT_ID(N'dbo.mpesa_details', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.mpesa_details', N'Ho') IS NULL
     ALTER TABLE dbo.mpesa_details ADD Ho varchar(50) NULL;
 GO
-IF COL_LENGTH(N'dbo.mpesa_details', N'FromApi') IS NULL
+IF OBJECT_ID(N'dbo.mpesa_details', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.mpesa_details', N'FromApi') IS NULL
     ALTER TABLE dbo.mpesa_details ADD FromApi bit NOT NULL CONSTRAINT DF_mpesa_details_FromApi DEFAULT 0;
 GO
-IF COL_LENGTH(N'dbo.mpesa_details', N'ProcessingDate') IS NULL
+IF OBJECT_ID(N'dbo.mpesa_details', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.mpesa_details', N'ProcessingDate') IS NULL
     ALTER TABLE dbo.mpesa_details ADD ProcessingDate date NULL;
 GO
-IF COL_LENGTH(N'dbo.mpesa_details', N'BillRefNumber') IS NULL
+IF OBJECT_ID(N'dbo.mpesa_details', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.mpesa_details', N'BillRefNumber') IS NULL
     ALTER TABLE dbo.mpesa_details ADD BillRefNumber nvarchar(50) NULL;
 GO
-IF COL_LENGTH(N'dbo.tblMpesaApiAuth', N'IsPaybill') IS NULL
+IF OBJECT_ID(N'dbo.tblMpesaApiAuth', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.tblMpesaApiAuth', N'IsPaybill') IS NULL
     ALTER TABLE dbo.tblMpesaApiAuth ADD IsPaybill bit NOT NULL CONSTRAINT DF_tblMpesaApiAuth_IsPaybill DEFAULT 1;
 GO
-IF COL_LENGTH(N'dbo.tblMpesaApiAuth', N'TillNumber') IS NULL
+IF OBJECT_ID(N'dbo.tblMpesaApiAuth', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.tblMpesaApiAuth', N'TillNumber') IS NULL
     ALTER TABLE dbo.tblMpesaApiAuth ADD TillNumber varchar(20) NULL;
 GO
-IF COL_LENGTH(N'dbo.tblMpesaApiAuth', N'PullEnabled') IS NULL
+IF OBJECT_ID(N'dbo.tblMpesaApiAuth', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.tblMpesaApiAuth', N'PullEnabled') IS NULL
     ALTER TABLE dbo.tblMpesaApiAuth ADD PullEnabled bit NOT NULL CONSTRAINT DF_tblMpesaApiAuth_PullEnabled DEFAULT 0;
 GO
-IF COL_LENGTH(N'dbo.company_details', N'PaymentLinkHash') IS NULL
+IF OBJECT_ID(N'dbo.company_details', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.company_details', N'PaymentLinkHash') IS NULL
     ALTER TABLE dbo.company_details ADD PaymentLinkHash varbinary(32) NULL;
 GO
 IF OBJECT_ID(N'dbo.equity_api_auth', N'U') IS NULL
@@ -67,6 +64,7 @@ IF DATABASE_PRINCIPAL_ID(N'app_runtime') IS NOT NULL
 BEGIN
     GRANT SELECT, INSERT, UPDATE ON dbo.payment_inbox TO app_runtime;
     GRANT SELECT, INSERT, UPDATE ON dbo.equity_api_auth TO app_runtime;
-    GRANT INSERT ON dbo.mpesa_details TO app_runtime;
+    IF OBJECT_ID(N'dbo.mpesa_details', N'U') IS NOT NULL
+        GRANT INSERT ON dbo.mpesa_details TO app_runtime;
 END
 GO
