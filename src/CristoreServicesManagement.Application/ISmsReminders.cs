@@ -27,3 +27,9 @@ public interface ISmsApiSender
     Task<SmsApiConfiguration> Configuration(CancellationToken ct);
     Task<SmsApiResult> Send(string mobile, string message, string? expectedVersion, CancellationToken ct);
 }
+
+/// <summary>M24: sends queued payment receipts and thank-yous (dbo.payment_receipt_queue) through the SMS API, each attempted once. Returns rows handled.</summary>
+public interface IReceiptStore
+{
+    Task<int> SendPending(int max, CancellationToken ct);
+}

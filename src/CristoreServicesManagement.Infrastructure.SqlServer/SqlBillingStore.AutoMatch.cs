@@ -54,6 +54,9 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
         if (row is null) return false;
 
         var (state, entry) = await Decide(c, tx, row, ct);
+        // Left unmatched (and not matched by hand meanwhile): a Buy Goods payer may still be thanked.
+        if (state == "skipped" && row.MpesaId is { } mpesaId && row.Status != 1)
+            await ReceiptSql.EnqueueThanks(c, tx, clock, mpesaId, false, ct);
         await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.payment_inbox SET matchstate = @state, matchedutc = @now WHERE id = @inboxId",
             new { state, now = NowUtc, inboxId }, tx, cancellationToken: ct));
         await AutomationLogSql.Write(c, tx, entry, clock, ct);
@@ -140,6 +143,7 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
         return new(all[0], byName.Any(x => x.Id == all[0].Id) ? "M-Pesa name" : "phone", 1);
     }
 
-    /// <summary>M24 receipts: queued in the matching transaction (filled in by the receipts task).</summary>
-    internal static Task EnqueueReceipt(SqlConnection c, DbTransaction tx, int mpesaId, RegularPaymentView payment, CancellationToken ct) => Task.CompletedTask;
+    /// <summary>M24: the receipt is queued in the matching transaction, so a match that rolls back queues nothing.</summary>
+    private Task EnqueueReceipt(SqlConnection c, DbTransaction tx, int mpesaId, RegularPaymentView payment, CancellationToken ct) =>
+        ReceiptSql.EnqueueReceipt(c, tx, clock, mpesaId, payment, ct);
 }

@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using CristoreServicesManagement.Api.Messaging;
 using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Application.Tenancy;
 
@@ -8,7 +9,7 @@ namespace CristoreServicesManagement.Api.Payments;
 /// M22: processes each active company's payment inbox in its own DI scope bound to that company by id, so a payment is only
 /// ever written to the database of the company whose link received it. A received payment wakes the processor early.
 /// </summary>
-public sealed class PaymentInboxQueue(IServiceScopeFactory scopes, ILogger<PaymentInboxQueue> logger) : IPaymentInboxSignal
+public sealed class PaymentInboxQueue(IServiceScopeFactory scopes, ILogger<PaymentInboxQueue> logger, ReceiptQueue receipts) : IPaymentInboxSignal
 {
     private const int Batch = 100;
     private readonly Channel<bool> wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
@@ -53,7 +54,10 @@ public sealed class PaymentInboxQueue(IServiceScopeFactory scopes, ILogger<Payme
         using var scope = scopes.CreateScope();
         await scope.ServiceProvider.GetRequiredService<ITenantContextResolver>().ResolveByIdAsync(tenantId, ct);
         var stored = await scope.ServiceProvider.GetRequiredService<IPaymentIntakeStore>().ProcessPending(Batch, ct);
-        return stored + await scope.ServiceProvider.GetRequiredService<IAutoMatchStore>().MatchPending(Batch, ct);
+        var matched = await scope.ServiceProvider.GetRequiredService<IAutoMatchStore>().MatchPending(Batch, ct);
+        // Receipts and thank-yous queued by intake or matching go out soon instead of at the next poll.
+        if (stored + matched > 0) receipts.Wake();
+        return stored + matched;
     }
 }
 

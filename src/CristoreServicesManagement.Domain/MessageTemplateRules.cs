@@ -17,10 +17,15 @@ public static class MessageTemplateRules
     /// <summary>M21: the template the "Send account number" button uses.</summary>
     public const string AccountNumberTitle = "ACCOUNT NUMBER";
 
+    /// <summary>M24: the thank-you an unmatched Buy Goods payment gets (the receipt itself uses PAYMENT RECEIPT).</summary>
+    public const string PaymentReceivedTitle = "PAYMENT RECEIVED";
+
     public const string CustomerName = "<Customer Name>", Balance = "<Bal>", CompanyName = "<Name>", CompanyTel = "<Tel>", Paid = "<Paid>", Month = "<Month>";
     /// <summary>M21 web-only tokens (no TblSms identifier columns): the customer's system account number and the company paybill/till.</summary>
     public const string SystemAccount = "<SysAcc>", Paybill = "<Paybill>";
-    public static readonly string[] Tokens = [CustomerName, Balance, CompanyName, CompanyTel, Paid, Month, SystemAccount, Paybill];
+    /// <summary>M24 web-only token: the M-Pesa code of the payment a receipt is for.</summary>
+    public const string Code = "<Code>";
+    public static readonly string[] Tokens = [CustomerName, Balance, CompanyName, CompanyTel, Paid, Month, SystemAccount, Paybill, Code];
 
     public sealed record Values(string Title, string Template, string Member, string Balance, string Name, string Tel, string Paid, string Month);
 

@@ -55,7 +55,12 @@ public sealed partial class SqlPaymentIntakeStore
                 var payment = Parse(item, BusinessTime.Now(now));
                 var (outcome, mpesaId) = await InsertPayment(c, tx, payment, BusinessTime.Today(now), ct);
                 await Finish(c, tx, id, outcome == Outcome.Stored ? "done" : "duplicate", null, item.Attempts, ct);
-                if (outcome == Outcome.Stored) await MarkForMatching(c, tx, id, mpesaId!.Value, ct);
+                if (outcome == Outcome.Stored)
+                {
+                    await MarkForMatching(c, tx, id, mpesaId!.Value, ct);
+                    // M24: auto matching will not try it, so an unmatched Buy Goods payer is thanked now.
+                    await ReceiptSql.EnqueueThanks(c, tx, clock, mpesaId.Value, true, ct);
+                }
                 await AutomationLogSql.Write(c, tx, outcome == Outcome.Stored
                     ? new AutomationLogEntry(AutomationKinds.Intake, "done", null, payment.BillRef, payment.Phone, payment.TransactionId,
                         $"{Label(payment.Source)}: KSh {payment.Amount.ToString("N2", CultureInfo.InvariantCulture)} from {payment.Name ?? payment.Phone ?? "unknown"}", null)

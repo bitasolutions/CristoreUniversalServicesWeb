@@ -79,6 +79,12 @@ if (builder.Configuration.GetValue("PaymentIntake:BackgroundPull", !builder.Envi
 builder.Services.AddSingleton<SmsReminderQueue>();
 if (builder.Configuration.GetValue("SmsReminders:BackgroundSending", !builder.Environment.IsEnvironment("Testing")))
     builder.Services.AddHostedService<SmsReminderDispatcher>();
+// M24 payment receipts: queued with each M-Pesa match, sent in the background. Tests drain the queue explicitly.
+builder.Services.AddScoped<IReceiptStore>(sp => new SqlReceiptStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ISmsApiSender>()));
+builder.Services.AddSingleton<ReceiptQueue>();
+if (builder.Configuration.GetValue("Receipts:BackgroundSending", !builder.Environment.IsEnvironment("Testing")))
+    builder.Services.AddHostedService<ReceiptDispatcher>();
 builder.Services.AddScoped<ISettingsStore>(sp => new SqlSettingsStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IDesktopSecretProtector>()));
 builder.Services.AddSingleton<IPasswordHasher<UserRecord>, PasswordHasher<UserRecord>>();
@@ -311,8 +317,12 @@ app.MapPut("/api/settings/mpesa-api", async (MpesaApiSettingsUpdate update, ISet
 app.MapGet("/api/mpesa/payments/{id:int}/candidates", async (int id, IBillingStore store, CancellationToken ct) =>
     await store.MpesaCandidates(id, ct) is { } items ? Results.Ok(items) : Results.NotFound())
     .RequireAuthorization("mpesa.read", "billing.read", "billing.payments");
-app.MapPost("/api/mpesa/payments/{id:int}/match", async (int id, MpesaMatchInput input, IBillingStore store, HttpContext ctx, CancellationToken ct) =>
-    await store.MatchMpesa(id, input, GetActor(ctx), ct) is { } payment ? Results.Created($"/api/billing/payments/{payment.Id}", payment) : Results.NotFound())
+app.MapPost("/api/mpesa/payments/{id:int}/match", async (int id, MpesaMatchInput input, IBillingStore store, ReceiptQueue receipts, HttpContext ctx, CancellationToken ct) =>
+{
+    if (await store.MatchMpesa(id, input, GetActor(ctx), ct) is not { } payment) return Results.NotFound();
+    receipts.Wake();
+    return Results.Created($"/api/billing/payments/{payment.Id}", payment);
+})
     .RequireAuthorization("mpesa.read", "billing.read", "billing.payments");
 app.MapGet("/api/mpesa/payments", async (DateTime? from, DateTime? to, string? search, bool? unmatched, int? skip, int? take, IMpesaStore store, CancellationToken ct) =>
     Results.Ok(await store.Payments(new MpesaPaymentQuery(from, to, search, unmatched ?? false), skip ?? 0, take ?? 15, ct))).RequireAuthorization("mpesa.read");
