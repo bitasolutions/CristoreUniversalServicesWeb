@@ -9,6 +9,10 @@ public static class AutomationKinds
     public const string Intake = "intake";
     /// <summary>M22: one scheduled M-Pesa pull run.</summary>
     public const string Pull = "pull";
+    /// <summary>M24: one automatic matching attempt of an API payment.</summary>
+    public const string Match = "match";
+    /// <summary>M24: one payment receipt or thank-you SMS.</summary>
+    public const string Receipt = "receipt";
 }
 
 /// <summary>One automatic action: Status is done, skipped or failed.</summary>

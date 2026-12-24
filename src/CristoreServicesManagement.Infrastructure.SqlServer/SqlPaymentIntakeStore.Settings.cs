@@ -15,7 +15,7 @@ public sealed partial class SqlPaymentIntakeStore : IPaymentLinkSettingsStore
     private const string StaleLinks = "The payment link settings changed since you opened them. Close and open them again.";
 
     private sealed record LinkState(int? MpesaId, bool IsPaybill, string? TillNumber, bool PullEnabled, bool LinkSet,
-        int? EquityId, string? EquityUsername, string? EquityBillerCode);
+        int? EquityId, string? EquityUsername, string? EquityBillerCode, bool AutoMatch);
 
     private static async Task<LinkState> ReadLinks(SqlConnection c, DbTransaction? tx, bool locked, CancellationToken ct)
     {
@@ -23,7 +23,8 @@ public sealed partial class SqlPaymentIntakeStore : IPaymentLinkSettingsStore
         return await c.QuerySingleAsync<LinkState>(new CommandDefinition($"""
             SELECT a.Id AS MpesaId, ISNULL(a.IsPaybill, 1) AS IsPaybill, a.TillNumber, ISNULL(a.PullEnabled, 0) AS PullEnabled,
                    CAST(CASE WHEN (SELECT TOP (1) PaymentLinkHash FROM dbo.company_details ORDER BY idcompany) IS NULL THEN 0 ELSE 1 END AS bit) AS LinkSet,
-                   e.id AS EquityId, e.username AS EquityUsername, e.billercode AS EquityBillerCode
+                   e.id AS EquityId, e.username AS EquityUsername, e.billercode AS EquityBillerCode,
+                   ISNULL((SELECT TOP (1) AutoMatch FROM dbo.company_details ORDER BY idcompany), CAST(0 AS bit)) AS AutoMatch
             FROM (SELECT 1 AS one) x
             OUTER APPLY (SELECT TOP (1) Id, IsPaybill, TillNumber, PullEnabled FROM dbo.tblMpesaApiAuth {hint} ORDER BY Id) a
             OUTER APPLY (SELECT TOP (1) id, username, billercode FROM dbo.equity_api_auth {hint} ORDER BY id) e
@@ -32,7 +33,7 @@ public sealed partial class SqlPaymentIntakeStore : IPaymentLinkSettingsStore
 
     private static PaymentLinkSettingsView LinkView(LinkState s) =>
         new(s.IsPaybill, s.TillNumber, s.PullEnabled, s.LinkSet, s.EquityUsername, s.EquityId is not null, s.EquityBillerCode,
-            Version(new { s.IsPaybill, s.TillNumber, s.PullEnabled, s.EquityUsername, s.EquityBillerCode, Equity = s.EquityId is not null }));
+            Version(new { s.IsPaybill, s.TillNumber, s.PullEnabled, s.EquityUsername, s.EquityBillerCode, Equity = s.EquityId is not null, s.AutoMatch }), s.AutoMatch);
 
     public async Task<PaymentLinkSettingsView> PaymentLinkSettings(CancellationToken ct)
     {
@@ -57,6 +58,9 @@ public sealed partial class SqlPaymentIntakeStore : IPaymentLinkSettingsStore
 
         await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.tblMpesaApiAuth SET IsPaybill = @IsPaybill, TillNumber = @till, PullEnabled = @PullEnabled WHERE Id = @MpesaId",
             new { update.IsPaybill, till = Ansi(till, 20), update.PullEnabled, before.MpesaId }, tx, cancellationToken: ct));
+        if (update.AutoMatch is { } autoMatch && autoMatch != before.AutoMatch)
+            await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.company_details SET AutoMatch = @autoMatch WHERE idcompany = (SELECT TOP (1) idcompany FROM dbo.company_details ORDER BY idcompany)",
+                new { autoMatch }, tx, cancellationToken: ct));
         if (user is null)
             await c.ExecuteAsync(new CommandDefinition("DELETE dbo.equity_api_auth", transaction: tx, cancellationToken: ct));
         else if (before.EquityId is null)
@@ -74,8 +78,8 @@ public sealed partial class SqlPaymentIntakeStore : IPaymentLinkSettingsStore
         var after = await ReadLinks(c, tx, false, ct);
         await Audit(c, tx, clock, actor, "PaymentLinksSettingsUpdated", "PaymentLinks", 0, new
         {
-            before = new { before.IsPaybill, before.TillNumber, before.PullEnabled, before.EquityUsername, before.EquityBillerCode },
-            after = new { after.IsPaybill, after.TillNumber, after.PullEnabled, after.EquityUsername, after.EquityBillerCode },
+            before = new { before.IsPaybill, before.TillNumber, before.PullEnabled, before.EquityUsername, before.EquityBillerCode, before.AutoMatch },
+            after = new { after.IsPaybill, after.TillNumber, after.PullEnabled, after.EquityUsername, after.EquityBillerCode, after.AutoMatch },
             equityPasswordChanged = newEquityPasswordHash is not null
         }, ct);
         await tx.CommitAsync(ct);
