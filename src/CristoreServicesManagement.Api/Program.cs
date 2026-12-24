@@ -4,6 +4,7 @@ using System.Threading.RateLimiting;
 using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Application.Tenancy;
 using CristoreServicesManagement.Api.Messaging;
+using CristoreServicesManagement.Api.Payments;
 using CristoreServicesManagement.Contracts;
 using CristoreServicesManagement.Infrastructure.SqlServer;
 using Microsoft.AspNetCore.Antiforgery;
@@ -54,6 +55,9 @@ builder.Services.AddScoped<ISmsReminderStore, SqlSmsReminderStore>();
 builder.Services.AddScoped<SqlAutomationStore>();
 builder.Services.AddScoped<IAutomationStore>(sp => sp.GetRequiredService<SqlAutomationStore>());
 builder.Services.AddScoped<IAutomationLog>(sp => sp.GetRequiredService<SqlAutomationStore>());
+// M22 payment intake: public per-company links store payments in the inbox; a background service processes them.
+builder.Services.AddScoped<IPaymentIntakeStore, SqlPaymentIntakeStore>();
+builder.Services.AddSingleton<IPaymentInboxSignal, NoPaymentInboxSignal>();
 // Confirmed reminder lists send on the server. Tests drain the queue explicitly instead of racing a background loop.
 builder.Services.AddSingleton<SmsReminderQueue>();
 if (builder.Configuration.GetValue("SmsReminders:BackgroundSending", !builder.Environment.IsEnvironment("Testing")))
@@ -83,6 +87,7 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("sms-reminders", ctx => RateLimitPartition.GetFixedWindowLimiter($"{ctx.User.FindFirstValue(TenantSession.TenantCodeClaim)}:{ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)}", _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("sms-test", ctx => RateLimitPartition.GetFixedWindowLimiter($"{ctx.User.FindFirstValue(TenantSession.TenantCodeClaim)}:{ctx.User.Identity?.Name ?? ctx.Connection.RemoteIpAddress?.ToString()}", _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("payment-intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 var app = builder.Build();
 await app.ApplyDevelopmentMigrationsAsync();
@@ -130,7 +135,8 @@ app.UseRateLimiter();
 app.UseAuthorization();
 app.Use(async (ctx, next) =>
 {
-    if (ctx.Request.Method is not ("GET" or "HEAD" or "OPTIONS"))
+    // Payment links are called by Safaricom/banks without a session or cookie; the link secret is their check (M22).
+    if (ctx.Request.Method is not ("GET" or "HEAD" or "OPTIONS") && !ctx.Request.Path.StartsWithSegments(PaymentEndpoints.Prefix))
     {
         try { await ctx.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(ctx); }
         catch (AntiforgeryValidationException) { await Results.Problem(statusCode: 400, title: "Invalid CSRF token. Refresh and try again.").ExecuteAsync(ctx); return; }
@@ -139,6 +145,7 @@ app.Use(async (ctx, next) =>
     await next();
 });
 app.MapApplicationHealth();
+app.MapPaymentEndpoints();
 app.MapGet("/api/auth/csrf", (HttpContext ctx, IAntiforgery antiforgery) => Results.Ok(new { token = antiforgery.GetAndStoreTokens(ctx).RequestToken })).AllowAnonymous();
 app.MapPost("/api/auth/login", async (LoginRequest request, HttpContext ctx, IApplicationStore store, IPasswordHasher<UserRecord> hasher, ITenantContextResolver resolver, CancellationToken ct) =>
 {
