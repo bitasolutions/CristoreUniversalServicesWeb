@@ -9,7 +9,17 @@ public interface IPaymentIntakeStore
     Task<bool> Receive(string source, string transactionId, string? shortCode, string payloadJson, CancellationToken ct);
     /// <summary>Writes up to max pending inbox rows into dbo.mpesa_details (duplicates skipped, failures retried 5 times). Returns rows handled.</summary>
     Task<int> ProcessPending(int max, CancellationToken ct);
+    /// <summary>The Equity Bank login (username and password hash), or null when none is set.</summary>
+    Task<EquityAccount?> FindEquityAccount(CancellationToken ct);
+    /// <summary>Replaces the Equity token: only its hash is stored, with its expiry (UTC).</summary>
+    Task SaveEquityToken(byte[] tokenHash, DateTime expiresUtc, CancellationToken ct);
+    /// <summary>True when the token is this company's current, unexpired Equity token.</summary>
+    Task<bool> EquityTokenValid(string token, CancellationToken ct);
+    /// <summary>Name of the customer whose system account number or ID number matches; empty when none does.</summary>
+    Task<string> EquityCustomerName(string? billNumber, CancellationToken ct);
 }
+
+public sealed record EquityAccount(string Username, string PasswordHash);
 
 /// <summary>Wakes the inbox processor early after a payment is received.</summary>
 public interface IPaymentInboxSignal

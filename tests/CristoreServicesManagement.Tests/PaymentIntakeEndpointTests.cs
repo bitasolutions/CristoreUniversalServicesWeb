@@ -21,7 +21,7 @@ internal static class M22
     {
         await using var db = new SqlConnection(tenant);
         await db.ExecuteAsync("""
-            DELETE dbo.payment_inbox; DELETE dbo.mpesa_details WHERE transaction_number LIKE 'TST%';
+            DELETE dbo.payment_inbox; DELETE dbo.mpesa_details WHERE transaction_number LIKE 'TST%'; UPDATE dbo.customer SET SystemAccountNo = NULL WHERE SystemAccountNo LIKE 'TSTQ%';
             DELETE dbo.automation_log WHERE kind IN ('intake','pull'); UPDATE dbo.company_details SET PaymentLinkHash = NULL;
             """);
     }

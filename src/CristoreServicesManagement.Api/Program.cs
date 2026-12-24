@@ -57,6 +57,7 @@ builder.Services.AddScoped<IAutomationStore>(sp => sp.GetRequiredService<SqlAuto
 builder.Services.AddScoped<IAutomationLog>(sp => sp.GetRequiredService<SqlAutomationStore>());
 // M22 payment intake: public per-company links store payments in the inbox; a background service processes them.
 builder.Services.AddScoped<IPaymentIntakeStore, SqlPaymentIntakeStore>();
+builder.Services.AddSingleton<IPasswordHasher<EquityCredential>, PasswordHasher<EquityCredential>>();
 builder.Services.AddSingleton<PaymentInboxQueue>();
 builder.Services.AddSingleton<IPaymentInboxSignal>(sp => sp.GetRequiredService<PaymentInboxQueue>());
 // Tests drain the inbox explicitly instead of racing a background loop.
