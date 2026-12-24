@@ -29,8 +29,9 @@ public sealed partial class SqlBillingStore : IDashboardStore
         if (estateId is <= 0) throw new ArgumentException("The selected estate does not exist.");
         // Months that have started: all of a past year, up to this month in the current year, none in a future year.
         var started = y < today.Year ? 12 : y == today.Year ? today.Month : 0;
-        // Outstanding follows Who owes: all 12 months of a past year, up to the selected month (never past today) this year.
-        var upTo = y < today.Year ? 12 : y == today.Year ? Math.Min(m, today.Month) : 0;
+        // Outstanding is what Who owes shows for the year: all 12 months of a past year, up to today this year (whatever month
+        // is selected, as payments are counted for the whole year), nothing yet for a future year.
+        var upTo = started;
         // Billed in the selected month: rows whose starting month has come by then; none once the month is in the future.
         var billedUpTo = m <= started ? m : 0;
         var from = new DateTime(y, 1, 1);

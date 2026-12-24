@@ -64,6 +64,10 @@ public sealed class DashboardTests(IsolatedTenantDatabases databases)
         Assert.Equal((e, 2, 300m, 300m, 430m), (row.EstateId, row.Customers, row.Billed, row.Collected, row.Outstanding));
         Assert.Equal((2, 300m, 300m, 430m), (view.Total.Customers, view.Total.Billed, view.Total.Collected, view.Total.Outstanding));
 
+        // Review fix: an earlier month of this year still shows what is owed today (Who owes); billed follows the month.
+        var january = await M12.Read<DashboardView>(await client.GetAsync($"/api/dashboard?year=2031&month=1&estateId={e}"));
+        Assert.Equal((430m, 2, 100m), (january.Tiles.Outstanding, january.Tiles.OwingCustomers, january.Tiles.Billed));
+
         // A past year counts all 12 months, as Who owes does.
         var past = await M12.Read<DashboardView>(await client.GetAsync($"/api/dashboard?year=2030&month=6&estateId={e}"));
         Assert.Equal(1200m, past.Tiles.Outstanding);

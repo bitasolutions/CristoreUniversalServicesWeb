@@ -174,7 +174,8 @@ function short(value: number): string {
                       <td class="px-3 py-2 text-right tabular-nums">{{ r.billed | number: '1.2-2' }}</td>
                       <td class="px-3 py-2 text-right tabular-nums">{{ r.collected | number: '1.2-2' }}</td>
                       <td class="px-3 py-2">
-                        @if (rate(r.collected, r.billed); as pct) {
+                        @if (r.billed > 0) {
+                          @let pct = rate(r.collected, r.billed) ?? 0;
                           <div class="flex items-center gap-2">
                             <div class="h-1.5 w-32 overflow-hidden rounded-full bg-slate-100"><div class="h-full rounded-full" [class]="pct < warning ? 'bg-amber-500' : 'bg-blue-600'" [style.width.%]="barWidth(pct)"></div></div>
                             <span class="tabular-nums" [class]="pct < warning ? 'font-medium text-amber-700' : 'text-slate-700'">{{ pct | number: '1.0-0' }}%</span>

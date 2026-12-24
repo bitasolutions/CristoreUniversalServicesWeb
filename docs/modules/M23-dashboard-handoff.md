@@ -13,8 +13,8 @@ Design: `docs/superpowers/specs/2026-12-24-dashboard-design.md`. Plan: `docs/sup
   - **Billed** is each active customer's monthly charge once their starting month has come.
   - **Outstanding balance** is the Who owes figure:
     - for a past year, all 12 months count;
-    - for this year, up to the selected month, never past today;
-    - for a future year, nothing is owed yet.
+    - for this year, what is owed today, whichever month is selected (only Billed and Collected follow the month);
+    - for a future year, only a balance already carried forward into that year.
 
     "Owed by N customers" counts the customers who owe.
   - **M-Pesa today**: today's M-Pesa payments and how many are unmatched (shown in amber). This tile is never filtered by estate.
@@ -47,6 +47,7 @@ Design: `docs/superpowers/specs/2026-12-24-dashboard-design.md`. Plan: `docs/sup
 ## Notes
 
 - The dashboard is read-only. It needs no migration and changes no data.
+- A customer moved to another estate this year: their charges and debt stay with the estate on their billing row (as in Who owes), while their payments and count follow the estate on the customer (as in Collections by date). Both estates' rates can look off until next year's billing row is generated.
 - No chart package was added; the chart is drawn with plain bars.
 
 ## Verification
