@@ -54,8 +54,8 @@ const QUICK: QuickAction[] = [
 @Component({
   selector: 'app-home', imports: [IconComponent, RouterLink], host: { class: 'workspace-screen' },
   template: `
-    <div class="screen-content" tabindex="0" aria-label="Workspace modules">
-      <div class="mx-auto flex max-w-[1240px] flex-col gap-4 px-2 py-3">
+    <div class="screen-content !px-4 !pb-0" tabindex="0" aria-label="Workspace modules">
+      <div class="flex flex-col gap-3 py-2">
         <header class="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 class="text-2xl font-semibold text-slate-800">{{ greeting() }}, {{ auth.session()?.username }}</h1>
@@ -78,24 +78,24 @@ const QUICK: QuickAction[] = [
           </nav>
         }
 
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(min(380px,100%),1fr))] items-start gap-4">
+        <div class="columns-[17rem] gap-3">
           @for (g of groups(); track g.title) {
-            <section class="overflow-hidden rounded-lg border border-slate-300 bg-white" [attr.aria-label]="g.title">
-              <header class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5">
-                <h2 class="flex items-center gap-2 text-sm font-semibold tracking-wide text-slate-700 uppercase"><span class="h-2 w-2 rounded-sm" [class]="g.dot"></span>{{ g.title }}</h2>
-                <span class="text-sm text-slate-500">{{ g.available }} of {{ g.modules.length }} available</span>
+            <section class="mb-3 break-inside-avoid overflow-hidden rounded-lg border border-slate-300 bg-white" [attr.aria-label]="g.title">
+              <header class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-2">
+                <h2 class="flex min-w-0 items-center gap-2 whitespace-nowrap text-sm font-semibold tracking-wide text-slate-700 uppercase"><span class="h-2 w-2 rounded-sm" [class]="g.dot"></span>{{ g.title }}</h2>
+                <span class="shrink-0 whitespace-nowrap text-sm text-slate-500" [title]="g.available + ' of ' + g.modules.length + ' available'">{{ g.available }} of {{ g.modules.length }}</span>
               </header>
               <ul>
                 @for (m of g.modules; track m.name) {
                   <li class="border-b border-slate-100 last:border-b-0">
                     @if (m.route) {
-                      <a class="group flex items-center gap-3 px-4 py-3 text-inherit no-underline hover:bg-blue-50" [routerLink]="m.route">
-                                                <span class="min-w-0 flex-1"><span class="block text-lg font-medium text-slate-800">{{ m.name }}</span><span class="mt-0.5 block text-[15px] leading-snug text-slate-600">{{ m.description }}</span></span>
+                      <a class="group flex items-center gap-3 px-3 py-2 text-inherit no-underline hover:bg-blue-50" [routerLink]="m.route">
+                        <span class="min-w-0 flex-1"><span class="block text-lg font-medium text-slate-800">{{ m.name }}</span><span class="mt-0.5 block text-[15px] leading-snug text-slate-600">{{ m.description }}</span></span>
                         <app-icon name="chevron" class="h-4 w-4 -rotate-90 text-slate-400 group-hover:text-blue-600" />
                       </a>
                     } @else {
-                      <div class="flex items-center gap-3 px-4 py-3" [attr.aria-label]="m.name + ' — no access'">
-                                                <span class="min-w-0 flex-1"><span class="block text-lg font-medium text-slate-500">{{ m.name }}</span><span class="mt-0.5 block text-[15px] leading-snug text-slate-500">{{ m.description }}</span></span>
+                      <div class="flex items-center gap-3 px-3 py-2" [attr.aria-label]="m.name + ' — no access'">
+                        <span class="min-w-0 flex-1"><span class="block text-lg font-medium text-slate-500">{{ m.name }}</span><span class="mt-0.5 block text-[15px] leading-snug text-slate-500">{{ m.description }}</span></span>
                         <span class="shrink-0 rounded-full border border-slate-300 bg-slate-50 px-2.5 py-0.5 text-sm text-slate-600">No access</span>
                       </div>
                     }

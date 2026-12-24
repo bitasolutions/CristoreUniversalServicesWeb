@@ -7,6 +7,8 @@
 .brand-product { font-weight: 500; color: #c9e4ff; }
 .top-navigation { align-self: stretch; display: flex; min-width: 0; align-items: center; }
 .tenant-context { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #7dbbf0; }
+.account-tenant { display: none; }
+@media (max-width: 1500px) { .tenant-context { display: none; } .account-tenant { display: block; } }
 .account-menu { position: relative; flex-shrink: 0; max-width: 30%; }
 .account-menu summary { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; list-style: none; }
 .account-menu summary::-webkit-details-marker { display: none; }

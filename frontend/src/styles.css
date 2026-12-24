@@ -16,8 +16,8 @@
   .e-menu-wrapper.top-menu:not(.e-menu-popup), .e-menu-wrapper.top-menu ul.e-menu:not(.e-vertical) { background: transparent; border: 0; box-shadow: none; }
   .e-menu-wrapper.e-menu-popup { background: white; border: 1px solid #d6dfe6; border-radius: 7px; box-shadow: 0 10px 30px #0b223629; overflow: hidden; }
   .e-menu-wrapper.e-menu-popup ul.e-ul { background: white; min-width: 190px; padding: 4px 0; }
-  .e-menu-wrapper.top-menu ul.e-menu:not(.e-vertical) > .e-menu-item { height: 40px; line-height: 40px; padding: 0 22px 0 10px; border-radius: 0; background: transparent; color: #c9dcec; font-size: 13px; }
-  .e-menu-wrapper.top-menu ul.e-menu:not(.e-vertical) > .e-menu-item:not(.e-menu-caret-icon) { padding-right: 10px; }
+  .e-menu-wrapper.top-menu ul.e-menu:not(.e-vertical) > .e-menu-item { height: 40px; line-height: 40px; padding: 0 20px 0 8px; border-radius: 0; background: transparent; color: #c9dcec; font-size: 13px; }
+  .e-menu-wrapper.top-menu ul.e-menu:not(.e-vertical) > .e-menu-item:not(.e-menu-caret-icon) { padding-right: 8px; }
   .e-menu-wrapper.top-menu ul.e-menu:not(.e-vertical) > .e-menu-item .e-caret { color: inherit; opacity: .7; right: 6px; }
   .e-menu-wrapper.top-menu ul.e-menu:not(.e-vertical) > .e-menu-item:hover,
   .e-menu-wrapper.top-menu ul.e-menu:not(.e-vertical) > .e-menu-item.e-focused,

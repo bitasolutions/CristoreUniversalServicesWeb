@@ -69,7 +69,7 @@ export class App {
   /** The current address without query or fragment: marks the menu items on the way to it. */
   private readonly url = signal('/');
   /** Small screens get the menu folded behind one button (Syncfusion hamburger mode). */
-  private readonly narrowQuery = window.matchMedia('(max-width: 900px)');
+  private readonly narrowQuery = window.matchMedia('(max-width: 1200px)');
   readonly narrow = signal(this.narrowQuery.matches);
   readonly menuItems = computed<TopMenuItem[]>(() => {
     this.auth.session();
