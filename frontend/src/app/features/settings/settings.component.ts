@@ -143,11 +143,11 @@ import { AutomationService } from '../automation/automation.service';
     <app-mpesa-api-dialog [open]="mpesaApiOpen()" [mpesaApi]="mpesaApi()" (saved)="mpesaApi.set($event)" (closed)="mpesaApiOpen.set(false)" />
     <app-sms-test-dialog [open]="smsTestOpen()" (closed)="smsTestOpen.set(false)" />
     <app-automation-dialog [open]="automationOpen()" [canWrite]="canWrite()" (changed)="automation.set($event)" (closed)="automationOpen.set(false)" />
-    <app-payment-links-dialog [open]="paymentLinksOpen()" [canWrite]="canWrite()" (changed)="paymentLinks.set($event)" (closed)="paymentLinksOpen.set(false)" />
+    <app-payment-links-dialog [open]="paymentLinksOpen()" [canWrite]="canWrite()" [canGenerate]="auth.isAdmin()" (changed)="paymentLinks.set($event)" (closed)="paymentLinksOpen.set(false)" />
   `
 })
 export class SettingsComponent implements OnInit {
-  private readonly auth = inject(AuthService);
+  protected readonly auth = inject(AuthService);
   private readonly base = inject(API_BASE_URL);
   private readonly settings = inject(SettingsService);
   readonly canWrite = computed(() => this.auth.can('settings.write'));

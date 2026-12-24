@@ -22,11 +22,17 @@ public sealed class PaymentInboxProcessingTests(IsolatedTenantDatabases database
         public async ValueTask DisposeAsync() { Client.Dispose(); await Host.DisposeAsync(); }
     }
 
-    private async Task<Setup> Start()
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private async Task<Setup> Start(TimeProvider? clock = null)
     {
         await M22.Clear(databases.TenantA); await M22.Clear(databases.TenantB);
         var secret = await M22.SetLink(databases.TenantA);
-        var host = new TenantApiHost(databases);
+        var host = new TenantApiHost(databases) { Clock = clock };
         return new(host, host.Client(), secret, databases);
     }
 
@@ -97,13 +103,24 @@ public sealed class PaymentInboxProcessingTests(IsolatedTenantDatabases database
     [InternalSqlFact]
     public async Task UnprocessablePaymentRetriesThenFails()
     {
-        await using var s = await Start();
+        var clock = new Clock();
+        await using var s = await Start(clock);
         await using (var db = new SqlConnection(databases.TenantA))
             await db.ExecuteAsync("INSERT dbo.payment_inbox(source, transactionid, payload, receivedutc) VALUES('c2b', 'TST200005', 'garbage', SYSUTCDATETIME())");
         await s.Drain();
         Assert.Equal(("pending", 1), await InboxRow("c2b", "TST200005"));
         Assert.Empty(await Log());
-        for (var i = 0; i < 4; i++) await s.Drain();
+        // Review fix I3: a failed attempt waits 1, 5, 15 then 60 minutes, so a short outage cannot use up all five attempts.
+        Assert.Equal(0, await s.Drain());
+        Assert.Equal(("pending", 1), await InboxRow("c2b", "TST200005"));
+        foreach (var (minutes, expected) in new[] { (1, 2), (5, 3), (15, 4) })
+        {
+            clock.Now = clock.Now.AddMinutes(minutes).AddSeconds(1);
+            await s.Drain(); await s.Drain();
+            Assert.Equal(("pending", expected), await InboxRow("c2b", "TST200005"));
+        }
+        clock.Now = clock.Now.AddMinutes(60).AddSeconds(1);
+        await s.Drain();
         Assert.Equal(("failed", 5), await InboxRow("c2b", "TST200005"));
         var failed = Assert.Single(await Log());
         Assert.Equal(("failed", "TST200005"), (failed.Status, failed.Reference));
@@ -134,4 +151,20 @@ public sealed class PaymentInboxProcessingTests(IsolatedTenantDatabases database
             Assert.Null(sms.BillRef);
         }
     }
+
+    // Review fix I1: a payment the user deleted is not brought back by pull or a repeat callback.
+    [InternalSqlFact]
+    public async Task DeletedPaymentIsNotRecordedAgain()
+    {
+        await using var s = await Start();
+        await using (var db = new SqlConnection(databases.TenantA))
+            await db.ExecuteAsync("INSERT dbo.mpesa_details_deleted(transaction_number) VALUES('TST200008')");
+        await s.Post("c2b/confirm", M22.C2b("TST200008"));
+        Assert.Equal(1, await s.Drain());
+        Assert.Empty(await Payments(databases.TenantA));
+        Assert.Equal(("duplicate", 0), await InboxRow("c2b", "TST200008"));
+        var line = Assert.Single(await Log());
+        Assert.Equal(("skipped", "Deleted earlier"), (line.Status, line.Message));
+    }
+
 }

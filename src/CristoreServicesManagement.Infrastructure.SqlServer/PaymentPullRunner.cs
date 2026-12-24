@@ -28,7 +28,8 @@ public sealed class PaymentPullRunner(ITenantConnectionFactory connections, IDes
         await using (var c = (SqlConnection)await connections.OpenAsync(ct))
             config = await c.QuerySingleOrDefaultAsync<Config>(new CommandDefinition(
                 "SELECT TOP (1) [Key], Secret, Shortcode, HoCode, PullEnabled FROM dbo.tblMpesaApiAuth ORDER BY Id", cancellationToken: ct));
-        if (config is not { PullEnabled: true } || string.IsNullOrWhiteSpace(config.Key) || string.IsNullOrWhiteSpace(config.Secret)) return 0;
+        if (config is not { PullEnabled: true }) return 0;
+        if (string.IsNullOrWhiteSpace(config.Key) || string.IsNullOrWhiteSpace(config.Secret)) return await Failed("Enter the M-Pesa API key and secret first.", ct);
 
         var shortCode = string.IsNullOrWhiteSpace(config.Shortcode) ? config.HoCode?.Trim() : config.Shortcode.Trim();
         if (string.IsNullOrEmpty(shortCode)) return await Failed("Set the M-Pesa shortcode first.", ct);

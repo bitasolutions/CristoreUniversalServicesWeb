@@ -11,6 +11,11 @@ public sealed partial class SqlPaymentIntakeStore
 {
     public const int MaxAttempts = 5;
 
+    /// <summary>Wait after attempt 1, 2, 3 and 4 fails, so a short outage cannot use up all five attempts (about 80 minutes in all).</summary>
+    private static readonly TimeSpan[] RetryWaits = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(60)];
+
+    private enum Outcome { Stored, Duplicate, Deleted }
+
     private sealed record InboxItem(int Id, string Source, string TransactionId, string Payload, int Attempts);
 
     /// <summary>
@@ -21,7 +26,8 @@ public sealed partial class SqlPaymentIntakeStore
     {
         await using var c = await Open(ct);
         var ids = (await c.QueryAsync<int>(new CommandDefinition(
-            "SELECT TOP (@max) id FROM dbo.payment_inbox WITH (READPAST) WHERE status = 'pending' ORDER BY id", new { max }, cancellationToken: ct))).ToList();
+            "SELECT TOP (@max) id FROM dbo.payment_inbox WITH (READPAST) WHERE status = 'pending' AND (nextattemptutc IS NULL OR nextattemptutc <= @now) ORDER BY id",
+            new { max, now = clock.GetUtcNow().UtcDateTime }, cancellationToken: ct))).ToList();
         var handled = 0;
         foreach (var id in ids)
         {
@@ -39,19 +45,21 @@ public sealed partial class SqlPaymentIntakeStore
         {
             item = await c.QuerySingleOrDefaultAsync<InboxItem>(new CommandDefinition("""
                 SELECT id, source, transactionid AS TransactionId, payload, CONVERT(int, attempts) AS Attempts
-                FROM dbo.payment_inbox WITH (UPDLOCK, ROWLOCK, READPAST) WHERE id = @id AND status = 'pending'
-                """, new { id }, tx, cancellationToken: ct));
+                FROM dbo.payment_inbox WITH (UPDLOCK, ROWLOCK, READPAST)
+                WHERE id = @id AND status = 'pending' AND (nextattemptutc IS NULL OR nextattemptutc <= @now)
+                """, new { id, now = clock.GetUtcNow().UtcDateTime }, tx, cancellationToken: ct));
             if (item is null) return false;
             try
             {
                 var now = clock.GetUtcNow();
                 var payment = Parse(item, BusinessTime.Now(now));
-                var stored = await InsertPayment(c, tx, payment, BusinessTime.Today(now), ct);
-                await Finish(c, tx, id, stored ? "done" : "duplicate", null, item.Attempts, ct);
-                await AutomationLogSql.Write(c, tx, stored
+                var outcome = await InsertPayment(c, tx, payment, BusinessTime.Today(now), ct);
+                await Finish(c, tx, id, outcome == Outcome.Stored ? "done" : "duplicate", null, item.Attempts, ct);
+                await AutomationLogSql.Write(c, tx, outcome == Outcome.Stored
                     ? new AutomationLogEntry(AutomationKinds.Intake, "done", null, payment.BillRef, payment.Phone, payment.TransactionId,
                         $"{Label(payment.Source)}: KSh {payment.Amount.ToString("N2", CultureInfo.InvariantCulture)} from {payment.Name ?? payment.Phone ?? "unknown"}", null)
-                    : new AutomationLogEntry(AutomationKinds.Intake, "skipped", null, payment.BillRef, payment.Phone, payment.TransactionId, "Already recorded", null),
+                    : new AutomationLogEntry(AutomationKinds.Intake, "skipped", null, payment.BillRef, payment.Phone, payment.TransactionId,
+                        outcome == Outcome.Deleted ? "Deleted earlier" : "Already recorded", null),
                     clock, ct);
                 await tx.CommitAsync(ct);
                 return true;
@@ -70,9 +78,19 @@ public sealed partial class SqlPaymentIntakeStore
         ? PaymentIntakeRules.FromEquity(item.Payload, nowEat)
         : PaymentIntakeRules.FromC2b(item.Payload, item.Source, nowEat);
 
-    /// <summary>False when the M-Pesa code is already in mpesa_details (from SMS, another source or an earlier run).</summary>
-    private static async Task<bool> InsertPayment(SqlConnection c, System.Data.Common.DbTransaction tx, IncomingPayment p, DateTime today, CancellationToken ct)
+    /// <summary>
+    /// Duplicate when the M-Pesa code is already in mpesa_details (from SMS, another source or an earlier run); Deleted when a user
+    /// deleted it (mpesa_details_deleted), so pull or a repeat callback cannot bring it back.
+    /// </summary>
+    private static async Task<Outcome> InsertPayment(SqlConnection c, System.Data.Common.DbTransaction tx, IncomingPayment p, DateTime today, CancellationToken ct)
     {
+        var id = Ansi(p.TransactionId, 225);
+        if (await c.ExecuteScalarAsync<int>(new CommandDefinition("""
+            IF OBJECT_ID(N'dbo.mpesa_details_deleted', N'U') IS NOT NULL
+                SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.mpesa_details_deleted WHERE transaction_number = @id) THEN 1 ELSE 0 END;
+            ELSE SELECT 0;
+            """, new { id }, tx, cancellationToken: ct)) == 1)
+            return Outcome.Deleted;
         try
         {
             await c.ExecuteAsync(new CommandDefinition("""
@@ -81,14 +99,14 @@ public sealed partial class SqlPaymentIntakeStore
                 VALUES(@id, @name, @today, @Amount, @date, @time, '', 0, 'api', @tel, '', @ho, 1, @today, @BillRef)
                 """, new
             {
-                id = Ansi(p.TransactionId, 225), name = Ansi(p.Name, 200), today, p.Amount,
+                id, name = Ansi(p.Name, 200), today, p.Amount,
                 date = Ansi(p.PaidAtEat.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), 15),
                 time = Ansi(p.PaidAtEat.ToString("HH:mm:ss", CultureInfo.InvariantCulture), 15),
                 tel = Ansi(p.Phone, 15), ho = Ansi(p.ShortCode, 50), p.BillRef
             }, tx, cancellationToken: ct));
-            return true;
+            return Outcome.Stored;
         }
-        catch (SqlException e) when (e.Number is 2601 or 2627) { return false; }
+        catch (SqlException e) when (e.Number is 2601 or 2627) { return Outcome.Duplicate; }
     }
 
     private Task Finish(SqlConnection c, System.Data.Common.DbTransaction? tx, int id, string status, string? error, int attempts, CancellationToken ct) =>
@@ -101,8 +119,9 @@ public sealed partial class SqlPaymentIntakeStore
         var attempts = item.Attempts + 1;
         await using var tx = await c.BeginTransactionAsync(ct);
         if (attempts < MaxAttempts)
-            await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.payment_inbox SET attempts = @attempts, error = @error WHERE id = @Id AND status = 'pending'",
-                new { item.Id, attempts, error = Cut(error, 400) }, tx, cancellationToken: ct));
+            await c.ExecuteAsync(new CommandDefinition(
+                "UPDATE dbo.payment_inbox SET attempts = @attempts, error = @error, nextattemptutc = @next WHERE id = @Id AND status = 'pending'",
+                new { item.Id, attempts, error = Cut(error, 400), next = clock.GetUtcNow().UtcDateTime + RetryWaits[attempts - 1] }, tx, cancellationToken: ct));
         else
         {
             await Finish(c, tx, item.Id, "failed", error, attempts, ct);

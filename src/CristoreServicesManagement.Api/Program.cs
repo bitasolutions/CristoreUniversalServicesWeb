@@ -91,6 +91,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 builder.Services.AddAuthorization(o => { foreach (var p in Permissions.All) o.AddPolicy(p, policy => policy.RequireAuthenticatedUser().RequireAssertion(context => TenantSession.HasPermission(context.User, p))); 
     // M07: roles and their default permissions are changed by Admin only (users.manage alone could escalate itself).
     o.AddPolicy("roles.write", policy => policy.RequireAuthenticatedUser().RequireRole("admin"));
+    o.AddPolicy("admin", policy => policy.RequireAuthenticatedUser().RequireRole("admin"));
     // M12: the account list (names and balances) is needed by anyone who moves money, not only by money-account readers.
     o.AddPolicy("money-accounts.list", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
         new[] { "accounts.read", "expenses.write", "expenses.pay", "payments.receive", "billing.payments", "billing.edit" }.Any(p => TenantSession.HasPermission(context.User, p)))); });
@@ -100,7 +101,9 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("sms-reminders", ctx => RateLimitPartition.GetFixedWindowLimiter($"{ctx.User.FindFirstValue(TenantSession.TenantCodeClaim)}:{ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)}", _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("sms-test", ctx => RateLimitPartition.GetFixedWindowLimiter($"{ctx.User.FindFirstValue(TenantSession.TenantCodeClaim)}:{ctx.User.Identity?.Name ?? ctx.Connection.RemoteIpAddress?.ToString()}", _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-    o.AddPolicy("payment-intake", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    // M22: per company code and caller, so junk posts to one company's links cannot block another company's callbacks.
+    o.AddPolicy("payment-intake", ctx => RateLimitPartition.GetFixedWindowLimiter($"{ctx.GetRouteValue("code")}|{ctx.Connection.RemoteIpAddress?.ToString() ?? "local"}",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = ctx.RequestServices.GetRequiredService<IConfiguration>().GetValue("PaymentIntake:RatePerMinute", 600), Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 var app = builder.Build();
 await app.ApplyDevelopmentMigrationsAsync();
@@ -283,12 +286,16 @@ app.MapPut("/api/settings/payment-links", async (PaymentLinkSettingsUpdate updat
     }
     return Results.Ok(await store.SavePaymentLinkSettings(update!, hash, GetActor(ctx), ct));
 }).RequireAuthorization("settings.write");
-app.MapPost("/api/settings/payment-links/new", async (IPaymentLinkSettingsStore store, HttpContext ctx, CancellationToken ct) =>
+// Spec: only an Admin generates links (it stops the registered ones and reveals the secret). Behind a proxy or tunnel set
+// PaymentIntake:PublicBaseUrl to the public https address; otherwise the address of this request is used.
+app.MapPost("/api/settings/payment-links/new", async (IPaymentLinkSettingsStore store, IConfiguration config, HttpContext ctx, CancellationToken ct) =>
 {
     var secret = await store.NewPaymentLink(GetActor(ctx), ct);
-    var root = $"{ctx.Request.Scheme}://{ctx.Request.Host}{ctx.Request.PathBase}{PaymentEndpoints.Prefix}/{ctx.User.FindFirstValue(TenantSession.TenantCodeClaim)}/{secret}";
+    var publicBase = config["PaymentIntake:PublicBaseUrl"]?.Trim().TrimEnd('/');
+    var site = string.IsNullOrEmpty(publicBase) ? $"{ctx.Request.Scheme}://{ctx.Request.Host}{ctx.Request.PathBase}" : publicBase;
+    var root = $"{site}{PaymentEndpoints.Prefix}/{ctx.User.FindFirstValue(TenantSession.TenantCodeClaim)}/{secret}";
     return Results.Ok(new PaymentLinksCreated(root + "/c2b/validate", root + "/c2b/confirm", root + "/family/notify", root + "/equity"));
-}).RequireAuthorization("settings.write");
+}).RequireAuthorization("admin");
 // M21 "Send account number": SMS one customer their system account number (ACCOUNT NUMBER template). Bulk sends use SMS reminders.
 app.MapPost("/api/customers/{id:int}/send-account-number", async (int id, IAutomationStore store, HttpContext ctx, CancellationToken ct) =>
     await store.SendAccountNumber(id, GetActor(ctx), ct) is { } result ? Results.Ok(result) : Results.NotFound())

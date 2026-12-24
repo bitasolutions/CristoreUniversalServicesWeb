@@ -2,7 +2,7 @@
 
 Part 2 of the M-Pesa automation design. Safaricom C2B, Family Bank and Equity Bank post payments to one secret link per company (`/api/pay/<code>/<secret>/…`; only a hash is stored, the link is shown once). Payments go through a new inbox into `mpesa_details` (FromApi, Ho, BillRefNumber), once per transaction number, by a background worker; an optional 5-minute Safaricom pull catches missed callbacks. Settings › **Payment links** sets Paybill/Buy Goods, till, pull and the Equity login, and generates the links. M-Pesa › Payments shows **Account typed** and **Source** (API/SMS), also in Excel. Every payment and pull run is written to the automation log (kinds intake/pull). No new permission: settings.read/write.
 
-**Verification:** full backend suite **273/273 passed**, leftover test databases 0 (40 new tests). Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
+**Verification:** full backend suite **279/279 passed** (46 new tests, including the final review fixes); one leftover isolated test database was dropped. Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
 
 **Migration:** tenant **023_payment_intake.sql** (mpesa_details Ho/FromApi/ProcessingDate/BillRefNumber where missing; tblMpesaApiAuth IsPaybill/TillNumber/PullEnabled; company_details.PaymentLinkHash; dbo.equity_api_auth; dbo.payment_inbox). Pending on deployed databases; it applies on the next Development API restart. Callbacks need the app on a public HTTPS address.
 

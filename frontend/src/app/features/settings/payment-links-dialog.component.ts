@@ -42,8 +42,10 @@ import { AutomationService } from '../automation/automation.service';
 
         <div class="rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
           <p>Links: <strong>{{ settings()?.linkSet ? 'generated' : 'not generated yet' }}</strong></p>
-          @if (canWrite()) {
+          @if (canGenerate()) {
             <button type="button" class="secondary mt-2" [disabled]="busy() || !settings()" (click)="newLinks()">New links</button>
+          } @else if (canWrite()) {
+            <p class="mt-1 text-xs text-slate-500">Only an Admin can generate new links.</p>
           }
           @if (links(); as l) {
             <p id="payment-links-shown" class="mt-3 scroll-mt-2 font-medium text-amber-800">Shown once. Register these with Safaricom and the bank now.</p>
@@ -75,6 +77,8 @@ export class PaymentLinksDialogComponent {
   private readonly injector = inject(Injector);
   readonly open = input(false);
   readonly canWrite = input(false);
+  /** Spec: only an Admin generates links (it stops the registered ones and shows the secret). */
+  readonly canGenerate = input(false);
   readonly closed = output<void>();
   readonly changed = output<PaymentLinkSettings>();
   readonly settings = signal<PaymentLinkSettings | null>(null);

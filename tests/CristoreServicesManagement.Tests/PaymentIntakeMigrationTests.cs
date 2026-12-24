@@ -17,7 +17,7 @@ public sealed class PaymentIntakeMigrationTests(IsolatedTenantDatabases database
             ("dbo.tblMpesaApiAuth", "IsPaybill"), ("dbo.tblMpesaApiAuth", "TillNumber"), ("dbo.tblMpesaApiAuth", "PullEnabled"),
             ("dbo.company_details", "PaymentLinkHash"),
             ("dbo.equity_api_auth", "passwordhash"), ("dbo.equity_api_auth", "tokenhash"), ("dbo.equity_api_auth", "tokenexpiresutc"),
-            ("dbo.payment_inbox", "transactionid"), ("dbo.payment_inbox", "attempts")
+            ("dbo.payment_inbox", "transactionid"), ("dbo.payment_inbox", "attempts"), ("dbo.payment_inbox", "nextattemptutc")
         })
             Assert.True(await db.ExecuteScalarAsync<int?>("SELECT COL_LENGTH(@table, @column)", new { table, column }) is not null, $"{table}.{column}");
 
@@ -30,5 +30,12 @@ public sealed class PaymentIntakeMigrationTests(IsolatedTenantDatabases database
         await db.ExecuteAsync("DELETE dbo.payment_inbox WHERE transactionid = 'MIG023X1'");
 
         await IsolatedTenantDatabases.Script(databases.TenantA, "database/universal/023_payment_intake.sql");
+
+        // Review fix I2: the app (app_runtime) removes the Equity login with DELETE.
+        await db.OpenAsync();
+        await db.ExecuteAsync("IF DATABASE_PRINCIPAL_ID(N'CristoreIntakeProbe') IS NULL BEGIN CREATE USER CristoreIntakeProbe WITHOUT LOGIN; ALTER ROLE app_runtime ADD MEMBER CristoreIntakeProbe; END");
+        await db.ExecuteAsync("EXECUTE AS USER=N'CristoreIntakeProbe'");
+        try { await db.ExecuteAsync("DELETE dbo.equity_api_auth WHERE 1=0"); }
+        finally { await db.ExecuteAsync("REVERT"); }
     }
 }

@@ -111,4 +111,32 @@ public sealed class PaymentLinkSettingsTests(IsolatedTenantDatabases databases)
             Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/settings/payment-links/new", new { })).StatusCode);
         }
     }
+
+    // Review fix I5 (spec section 1: an Admin generates or regenerates the link).
+    [InternalSqlFact]
+    public async Task OnlyAnAdminGeneratesLinks()
+    {
+        await Reset();
+        var (host, client) = await M12.SignIn(databases, "settings.read", "settings.write");
+        await using (host) using (client)
+        {
+            var v = (await M12.Read<PaymentLinkSettingsView>(await client.GetAsync("/api/settings/payment-links"))).Version;
+            Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/settings/payment-links", Update(v))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/settings/payment-links/new", new { })).StatusCode);
+        }
+    }
+
+    // Review fix I4: behind a proxy or tunnel the links use the configured public address.
+    [InternalSqlFact]
+    public async Task LinksUseTheConfiguredPublicAddress()
+    {
+        await Reset();
+        await using var host = new TenantApiHost(databases) { Settings = new Dictionary<string, string> { ["PaymentIntake:PublicBaseUrl"] = "https://pay.example.test/app/" } };
+        var user = await host.Seed("admin");
+        using var client = host.Client(); await host.Login(client, user); await TestHost.Csrf(client);
+        var links = await M12.Read<PaymentLinksCreated>(await client.PostAsJsonAsync("/api/settings/payment-links/new", new { }));
+        Assert.StartsWith("https://pay.example.test/app/api/pay/tenant-a/", links.C2bConfirm);
+        Assert.EndsWith("/c2b/confirm", links.C2bConfirm);
+    }
+
 }

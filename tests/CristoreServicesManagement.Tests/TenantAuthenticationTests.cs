@@ -118,8 +118,16 @@ internal sealed class TenantApiHost(IsolatedTenantDatabases databases) : WebAppl
     public TimeProvider? Clock { get; init; }
     /// <summary>Stands in for Safaricom in M-Pesa pull tests (M22).</summary>
     public HttpMessageHandler? MpesaGateway { get; init; }
+    /// <summary>Extra configuration for one test (M22 fix pass: public base URL, intake rate).</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
 
-    protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Testing")
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        Configure(builder);
+        foreach (var (key, value) in Settings) builder.UseSetting(key, value);
+    }
+
+    private void Configure(IWebHostBuilder builder) => builder.UseEnvironment("Testing")
         .ConfigureTestServices(services => {
             if (SmsGateway is { } gateway) services.AddHttpClient<ISmsApiSender, SmsApiSender>().ConfigurePrimaryHttpMessageHandler(() => gateway);
             if (Clock is { } clock) services.AddSingleton<TimeProvider>(clock);

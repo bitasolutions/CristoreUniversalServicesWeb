@@ -18,6 +18,7 @@ public sealed class PaymentPullTests(IsolatedTenantDatabases databases)
         public List<(string Path, string? Auth, string Body)> Calls { get; } = [];
         public HttpStatusCode QueryStatus { get; set; } = HttpStatusCode.OK;
         public bool Unreachable { get; set; }
+        public string ResponseCode { get; set; } = "0";
         public string Items { get; set; } = """
             [{"transactionId":"TSTPL0001","trxDate":"2026-12-24T09:00:00","msisdn":"254712345678","sender":"MPESA","transactiontype":"c2b-pay-bill-debit","billreference":"K7","amount":"700","organizationname":"X"},
              {"transactionId":"TSTPL0002","trxDate":"2026-12-24T09:05:00","msisdn":"2547****111","sender":"MPESA","transactiontype":"c2b-buy-goods-debit","billreference":"","amount":"80","organizationname":"X"}]
@@ -33,7 +34,7 @@ public sealed class PaymentPullTests(IsolatedTenantDatabases databases)
             if (QueryStatus != HttpStatusCode.OK) return new(QueryStatus) { Content = new StringContent("{}") };
             return new(HttpStatusCode.OK)
             {
-                Content = new StringContent($$"""{"ResponseRefID":"R1","ResponseCode":"0","ResponseMessage":"Success","Response":[{{Items}}]}""", Encoding.UTF8, "application/json")
+                Content = new StringContent($$"""{"ResponseRefID":"R1","ResponseCode":"{{ResponseCode}}","ResponseMessage":"{{(ResponseCode == "0" ? "Success" : "Shortcode not enabled")}}","Response":[{{Items}}]}""", Encoding.UTF8, "application/json")
             };
         }
     }
@@ -126,4 +127,29 @@ public sealed class PaymentPullTests(IsolatedTenantDatabases databases)
         Assert.DoesNotContain(log, l => l.Message.Contains("synthetic-consumer", StringComparison.Ordinal));
         Assert.Equal(0, await M22.Inbox(databases.TenantA));
     }
+
+    // Review fix: a refusal from Safaricom is logged as failed with its reason, not "0 new of 0".
+    [InternalSqlFact]
+    public async Task SafaricomRefusalIsLoggedWithItsReason()
+    {
+        await using var s = await Start();
+        s.Gateway.ResponseCode = "1";
+        Assert.Equal(0, await s.Run(databases.TenantAId));
+        var line = Assert.Single(await PullLog());
+        Assert.Equal("failed", line.Status);
+        Assert.Contains("Shortcode not enabled", line.Message);
+    }
+
+    // Review fix: pull switched on without an API key or secret says so in the log.
+    [InternalSqlFact]
+    public async Task PullWithoutKeyIsLogged()
+    {
+        await using var s = await Start();
+        await using (var c = new SqlConnection(databases.TenantA)) await c.ExecuteAsync("UPDATE dbo.tblMpesaApiAuth SET [Key] = NULL");
+        Assert.Equal(0, await s.Run(databases.TenantAId));
+        Assert.Empty(s.Gateway.Calls);
+        var line = Assert.Single(await PullLog());
+        Assert.Equal(("failed", "Enter the M-Pesa API key and secret first."), (line.Status, line.Message));
+    }
+
 }

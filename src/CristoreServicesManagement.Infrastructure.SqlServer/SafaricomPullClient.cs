@@ -41,8 +41,13 @@ public sealed class SafaricomPullClient(HttpClient http) : ISafaricomPullClient
         using var response = await http.SendAsync(query, ct);
         if (!response.IsSuccessStatusCode) throw new PullFailedException($"Safaricom pull failed (HTTP {(int)response.StatusCode}).");
         var body = await ReadJson(response, ct);
-        if (!body.TryGetProperty("ResponseCode", out var code) || code.ToString() != "0" || !body.TryGetProperty("Response", out var pages) || pages.ValueKind != JsonValueKind.Array)
-            return [];
+        if (body.TryGetProperty("ResponseCode", out var code) && code.ToString() != "0")
+        {
+            var reason = body.TryGetProperty("ResponseMessage", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
+            reason = string.IsNullOrWhiteSpace(reason) ? "code " + code : reason.Trim();
+            throw new PullFailedException("Safaricom refused the pull: " + (reason.Length > 200 ? reason[..200] : reason));
+        }
+        if (!body.TryGetProperty("Response", out var pages) || pages.ValueKind != JsonValueKind.Array) return [];
         var list = new List<PullTransaction>();
         foreach (var page in pages.EnumerateArray())
             if (page.ValueKind == JsonValueKind.Array) foreach (var item in page.EnumerateArray()) Add(list, item);

@@ -21,7 +21,7 @@ internal static class M22
     {
         await using var db = new SqlConnection(tenant);
         await db.ExecuteAsync("""
-            DELETE dbo.payment_inbox; DELETE dbo.mpesa_details WHERE transaction_number LIKE 'TST%'; UPDATE dbo.customer SET SystemAccountNo = NULL WHERE SystemAccountNo LIKE 'TSTQ%';
+            DELETE dbo.payment_inbox; DELETE dbo.mpesa_details WHERE transaction_number LIKE 'TST%'; DELETE dbo.mpesa_details_deleted WHERE transaction_number LIKE 'TST%'; UPDATE dbo.customer SET SystemAccountNo = NULL WHERE SystemAccountNo LIKE 'TSTQ%';
             DELETE dbo.automation_log WHERE kind IN ('intake','pull'); UPDATE dbo.company_details SET PaymentLinkHash = NULL;
             """);
     }
@@ -111,4 +111,19 @@ public sealed class PaymentIntakeEndpointTests(IsolatedTenantDatabases databases
             Assert.Equal(0, await M22.Inbox(databases.TenantA));
         }
     }
+
+    // Review fix I4: one company's junk traffic cannot use up another company's callback allowance.
+    [InternalSqlFact]
+    public async Task RateLimitIsPerCompany()
+    {
+        await M22.Clear(databases.TenantA); await M22.Clear(databases.TenantB);
+        var b = await M22.SetLink(databases.TenantB);
+        await using var host = new TenantApiHost(databases) { Settings = new Dictionary<string, string> { ["PaymentIntake:RatePerMinute"] = "3" } };
+        using var client = host.Client();
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < 4; i++) statuses.Add((await M22.Post(client, "/api/pay/tenant-a/wrong-secret/c2b/confirm", M22.C2b("TST300001"))).StatusCode);
+        Assert.Equal([HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound, (HttpStatusCode)429], statuses);
+        Assert.Equal(HttpStatusCode.OK, (await M22.Post(client, $"/api/pay/tenant-b/{b}/c2b/confirm", M22.C2b("TST300002"))).StatusCode);
+    }
+
 }
