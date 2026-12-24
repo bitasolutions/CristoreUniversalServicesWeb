@@ -176,6 +176,12 @@ public interface IExpenseStore
     Task<PayablesView> Payables(CancellationToken ct);
 }
 
+/// <summary>M24: matches stored API payments (payment_inbox matchstate pending) to exactly one customer. Returns rows tried.</summary>
+public interface IAutoMatchStore
+{
+    Task<int> MatchPending(int max, CancellationToken ct);
+}
+
 /// <summary>M23 admin dashboard (read-only). Year and month default to today (EAT).</summary>
 public interface IDashboardStore
 {

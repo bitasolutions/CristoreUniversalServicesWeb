@@ -44,12 +44,16 @@ public sealed class PaymentInboxQueue(IServiceScopeFactory scopes, ILogger<Payme
         }
     }
 
-    /// <summary>Processes the tenant's pending inbox rows (one pass, at most one batch). Returns rows handled.</summary>
+    /// <summary>
+    /// Processes the tenant's pending inbox rows (one pass, at most one batch), then M24 automatic matching of stored payments.
+    /// Matching runs in its own transactions after intake, so a billing problem never stops a payment being recorded. Returns rows handled.
+    /// </summary>
     public async Task<int> DrainTenant(Guid tenantId, CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
         await scope.ServiceProvider.GetRequiredService<ITenantContextResolver>().ResolveByIdAsync(tenantId, ct);
-        return await scope.ServiceProvider.GetRequiredService<IPaymentIntakeStore>().ProcessPending(Batch, ct);
+        var stored = await scope.ServiceProvider.GetRequiredService<IPaymentIntakeStore>().ProcessPending(Batch, ct);
+        return stored + await scope.ServiceProvider.GetRequiredService<IAutoMatchStore>().MatchPending(Batch, ct);
     }
 }
 

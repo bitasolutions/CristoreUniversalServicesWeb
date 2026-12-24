@@ -1,6 +1,8 @@
+using System.Data.Common;
 using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Contracts;
 using Dapper;
+using Microsoft.Data.SqlClient;
 using static CristoreServicesManagement.Infrastructure.SqlServer.StoreSql;
 
 namespace CristoreServicesManagement.Infrastructure.SqlServer;
@@ -30,6 +32,24 @@ public sealed partial class SqlBillingStore
             """, new { id }, cancellationToken: ct))).AsList();
     }
 
+    /// <summary>
+    /// Posts the whole M-Pesa amount to one month, links it (mpesa_billing_payment), marks the M-Pesa row matched and queues the
+    /// receipt. Shared by manual matching and M24 automatic matching; the caller holds the billing lock and has checked the row.
+    /// </summary>
+    private async Task<RegularPaymentView> PostMatch(SqlConnection c, DbTransaction tx, int id, string transactionNumber, decimal amount, string account,
+        DateTime date, int year, int month, Actor actor, bool automatic, CancellationToken ct)
+    {
+        var payment = await ReceivePaymentInTransaction(c, tx,
+            new RegularPaymentInput(account, date, amount, "M-Pesa", null, transactionNumber, automatic ? "Matched automatically" : "Matched M-Pesa receipt", year, month),
+            actor, ct, automatic);
+        await c.ExecuteAsync(new CommandDefinition("""
+            INSERT dbo.mpesa_billing_payment(mpesaid,paymentid) VALUES(@id,@paymentId);
+            UPDATE dbo.mpesa_details SET status=1 WHERE idvouchermpesa=@id;
+            """, new { id, paymentId = payment.Id }, tx, cancellationToken: ct));
+        await EnqueueReceipt(c, tx, id, payment, ct);
+        return payment;
+    }
+
     public async Task<RegularPaymentView?> MatchMpesa(int id, MpesaMatchInput input, Actor actor, CancellationToken ct)
     {
         if (input is null) throw new ArgumentException("Matching details are required.");
@@ -54,13 +74,7 @@ public sealed partial class SqlBillingStore
             WHERE m.mpesaid=@id AND NOT EXISTS (SELECT 1 FROM dbo.regular_payment_reversal r WHERE r.paymentid=m.paymentid)
             """, new { id }, tx, cancellationToken: ct)) > 0)
             throw new ConcurrencyConflictException("This receipt already has a billing payment. Refresh and check its history.");
-        var payment = await ReceivePaymentInTransaction(c, tx,
-            new RegularPaymentInput(input.Account, input.Date, source.Amount.Value, "M-Pesa", null, source.TransactionNumber,
-                "Matched M-Pesa receipt", input.Year, input.Month), actor, ct);
-        await c.ExecuteAsync(new CommandDefinition("""
-            INSERT dbo.mpesa_billing_payment(mpesaid,paymentid) VALUES(@id,@paymentId);
-            UPDATE dbo.mpesa_details SET status=1 WHERE idvouchermpesa=@id;
-            """, new { id, paymentId = payment.Id }, tx, cancellationToken: ct));
+        var payment = await PostMatch(c, tx, id, source.TransactionNumber, source.Amount.Value, input.Account, input.Date, input.Year, input.Month, actor, false, ct);
         await Audit(c, tx, clock, actor, "MpesaPaymentMatched", "MpesaPayment", id,
             new { paymentId = payment.Id, payment.Number, payment.Account, payment.Year, payment.Month, payment.Date, payment.Amount, source.TransactionNumber, source.EntryDate }, ct);
         await tx.CommitAsync(ct);

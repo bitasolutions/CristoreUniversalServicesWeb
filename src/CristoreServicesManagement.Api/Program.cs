@@ -37,6 +37,8 @@ builder.Services.AddScoped<IInvoiceStore>(sp => new SqlInvoiceStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IBillingStore>(sp => new SqlBillingStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<IAutoMatchStore>(sp => new SqlBillingStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IDashboardStore>(sp => new SqlBillingStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IExpenseStore>(sp => new SqlExpenseStore(

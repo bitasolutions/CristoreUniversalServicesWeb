@@ -53,8 +53,9 @@ public sealed partial class SqlPaymentIntakeStore
             {
                 var now = clock.GetUtcNow();
                 var payment = Parse(item, BusinessTime.Now(now));
-                var outcome = await InsertPayment(c, tx, payment, BusinessTime.Today(now), ct);
+                var (outcome, mpesaId) = await InsertPayment(c, tx, payment, BusinessTime.Today(now), ct);
                 await Finish(c, tx, id, outcome == Outcome.Stored ? "done" : "duplicate", null, item.Attempts, ct);
+                if (outcome == Outcome.Stored) await MarkForMatching(c, tx, id, mpesaId!.Value, ct);
                 await AutomationLogSql.Write(c, tx, outcome == Outcome.Stored
                     ? new AutomationLogEntry(AutomationKinds.Intake, "done", null, payment.BillRef, payment.Phone, payment.TransactionId,
                         $"{Label(payment.Source)}: KSh {payment.Amount.ToString("N2", CultureInfo.InvariantCulture)} from {payment.Name ?? payment.Phone ?? "unknown"}", null)
@@ -82,7 +83,15 @@ public sealed partial class SqlPaymentIntakeStore
     /// Duplicate when the M-Pesa code is already in mpesa_details (from SMS, another source or an earlier run); Deleted when a user
     /// deleted it (mpesa_details_deleted), so pull or a repeat callback cannot bring it back.
     /// </summary>
-    private static async Task<Outcome> InsertPayment(SqlConnection c, System.Data.Common.DbTransaction tx, IncomingPayment p, DateTime today, CancellationToken ct)
+    /// <summary>M24: a stored payment is tried by automatic matching once if Enable auto matching is on now; otherwise never.</summary>
+    private static Task MarkForMatching(SqlConnection c, System.Data.Common.DbTransaction tx, int id, int mpesaId, CancellationToken ct) =>
+        c.ExecuteAsync(new CommandDefinition("""
+            UPDATE dbo.payment_inbox SET mpesaid = @mpesaId,
+                matchstate = CASE WHEN (SELECT TOP (1) AutoMatch FROM dbo.company_details ORDER BY idcompany) = 1 THEN 'pending' ELSE 'off' END
+            WHERE id = @id
+            """, new { id, mpesaId }, tx, cancellationToken: ct));
+
+    private static async Task<(Outcome Outcome, int? MpesaId)> InsertPayment(SqlConnection c, System.Data.Common.DbTransaction tx, IncomingPayment p, DateTime today, CancellationToken ct)
     {
         var id = Ansi(p.TransactionId, 225);
         if (await c.ExecuteScalarAsync<int>(new CommandDefinition("""
@@ -90,12 +99,13 @@ public sealed partial class SqlPaymentIntakeStore
                 SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.mpesa_details_deleted WHERE transaction_number = @id) THEN 1 ELSE 0 END;
             ELSE SELECT 0;
             """, new { id }, tx, cancellationToken: ct)) == 1)
-            return Outcome.Deleted;
+            return (Outcome.Deleted, null);
         try
         {
-            await c.ExecuteAsync(new CommandDefinition("""
+            var mpesaId = await c.QuerySingleAsync<int>(new CommandDefinition("""
                 INSERT dbo.mpesa_details(transaction_number, customer_name, entry_date, amount, transaction_date, transaction_time, full_message, status,
                     username, tel, usedat, Ho, FromApi, ProcessingDate, BillRefNumber)
+                OUTPUT inserted.idvouchermpesa
                 VALUES(@id, @name, @today, @Amount, @date, @time, '', 0, 'api', @tel, '', @ho, 1, @today, @BillRef)
                 """, new
             {
@@ -104,9 +114,9 @@ public sealed partial class SqlPaymentIntakeStore
                 time = Ansi(p.PaidAtEat.ToString("HH:mm:ss", CultureInfo.InvariantCulture), 15),
                 tel = Ansi(p.Phone, 15), ho = Ansi(p.ShortCode, 50), p.BillRef
             }, tx, cancellationToken: ct));
-            return Outcome.Stored;
+            return (Outcome.Stored, mpesaId);
         }
-        catch (SqlException e) when (e.Number is 2601 or 2627) { return Outcome.Duplicate; }
+        catch (SqlException e) when (e.Number is 2601 or 2627) { return (Outcome.Duplicate, null); }
     }
 
     private Task Finish(SqlConnection c, System.Data.Common.DbTransaction? tx, int id, string status, string? error, int attempts, CancellationToken ct) =>

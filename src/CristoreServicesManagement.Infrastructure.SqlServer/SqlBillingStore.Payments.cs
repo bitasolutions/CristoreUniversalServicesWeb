@@ -90,7 +90,8 @@ public sealed partial class SqlBillingStore
         return view;
     }
 
-    private async Task<RegularPaymentView> ReceivePaymentInTransaction(SqlConnection c, DbTransaction tx, RegularPaymentInput input, Actor actor, CancellationToken ct)
+    /// <summary><paramref name="automatic"/> (M24 auto matching): username "auto" and no audit event, which needs a real user; the automation log records it.</summary>
+    private async Task<RegularPaymentView> ReceivePaymentInTransaction(SqlConnection c, DbTransaction tx, RegularPaymentInput input, Actor actor, CancellationToken ct, bool automatic = false)
     {
         if (input is null) throw new ArgumentException("Payment details are required.");
         var today = Today;
@@ -125,10 +126,10 @@ public sealed partial class SqlBillingStore
 
         var moneyAccount = await MoneyLedger.AccountFor(c, tx, mode, input.AccountId, ct);
         var number = InvoiceRules.Number("RCT", await NextNumber(c, tx, "Receipt", ct));
-        var username = await Username(c, tx, actor, ct);
+        var username = automatic ? AutoUsername : await Username(c, tx, actor, ct);
         var id = await RegularPaymentPoster.Post(c, tx,
             new(number, customer.Account, customer.Name, date, year, month, amount, mode, moneyAccount.Id, reference, notes, username), today, NowUtc, ct);
-        await Audit(c, tx, clock, actor, "RegularPaymentReceived", "RegularPayment", id, new { number, customer.Account, date, year, month, amount, mode, moneyAccount = moneyAccount.Name, reference }, ct);
+        if (!automatic) await Audit(c, tx, clock, actor, "RegularPaymentReceived", "RegularPayment", id, new { number, customer.Account, date, year, month, amount, mode, moneyAccount = moneyAccount.Name, reference }, ct);
         var view = (await FullPayment(c, tx, id, ct))!;
         return view;
     }
