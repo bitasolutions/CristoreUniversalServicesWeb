@@ -7,6 +7,8 @@ public interface IPaymentIntakeStore
     Task<bool> LinkMatches(string secret, CancellationToken ct);
     /// <summary>Stores the raw payment in dbo.payment_inbox; false (no error) when (source, transaction id) is already there.</summary>
     Task<bool> Receive(string source, string transactionId, string? shortCode, string payloadJson, CancellationToken ct);
+    /// <summary>Writes up to max pending inbox rows into dbo.mpesa_details (duplicates skipped, failures retried 5 times). Returns rows handled.</summary>
+    Task<int> ProcessPending(int max, CancellationToken ct);
 }
 
 /// <summary>Wakes the inbox processor early after a payment is received.</summary>

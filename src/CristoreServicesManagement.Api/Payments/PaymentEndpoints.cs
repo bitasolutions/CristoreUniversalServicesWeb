@@ -5,12 +5,6 @@ using CristoreServicesManagement.Domain;
 
 namespace CristoreServicesManagement.Api.Payments;
 
-/// <summary>No-op until the inbox processor is registered (M22 Task 4 replaces it).</summary>
-public sealed class NoPaymentInboxSignal : IPaymentInboxSignal
-{
-    public void Signal() { }
-}
-
 /// <summary>
 /// M22 public payment links: /api/pay/{code}/{secret}/… . Safaricom and the banks call these without a session. The company is
 /// found by its code and the secret is checked against the hash in that company's own database; any failure is a bare 404 so a

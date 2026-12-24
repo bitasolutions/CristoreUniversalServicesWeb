@@ -57,7 +57,11 @@ builder.Services.AddScoped<IAutomationStore>(sp => sp.GetRequiredService<SqlAuto
 builder.Services.AddScoped<IAutomationLog>(sp => sp.GetRequiredService<SqlAutomationStore>());
 // M22 payment intake: public per-company links store payments in the inbox; a background service processes them.
 builder.Services.AddScoped<IPaymentIntakeStore, SqlPaymentIntakeStore>();
-builder.Services.AddSingleton<IPaymentInboxSignal, NoPaymentInboxSignal>();
+builder.Services.AddSingleton<PaymentInboxQueue>();
+builder.Services.AddSingleton<IPaymentInboxSignal>(sp => sp.GetRequiredService<PaymentInboxQueue>());
+// Tests drain the inbox explicitly instead of racing a background loop.
+if (builder.Configuration.GetValue("PaymentIntake:BackgroundProcessing", !builder.Environment.IsEnvironment("Testing")))
+    builder.Services.AddHostedService<PaymentInboxDispatcher>();
 // Confirmed reminder lists send on the server. Tests drain the queue explicitly instead of racing a background loop.
 builder.Services.AddSingleton<SmsReminderQueue>();
 if (builder.Configuration.GetValue("SmsReminders:BackgroundSending", !builder.Environment.IsEnvironment("Testing")))

@@ -5,6 +5,10 @@ public static class AutomationKinds
 {
     public const string Numbers = "numbers";
     public const string AccountSms = "account-sms";
+    /// <summary>M22: a payment received through a payment link or pull, written to mpesa_details (or a duplicate / failure).</summary>
+    public const string Intake = "intake";
+    /// <summary>M22: one scheduled M-Pesa pull run.</summary>
+    public const string Pull = "pull";
 }
 
 /// <summary>One automatic action: Status is done, skipped or failed.</summary>
