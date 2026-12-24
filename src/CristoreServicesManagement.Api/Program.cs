@@ -56,7 +56,9 @@ builder.Services.AddScoped<SqlAutomationStore>();
 builder.Services.AddScoped<IAutomationStore>(sp => sp.GetRequiredService<SqlAutomationStore>());
 builder.Services.AddScoped<IAutomationLog>(sp => sp.GetRequiredService<SqlAutomationStore>());
 // M22 payment intake: public per-company links store payments in the inbox; a background service processes them.
-builder.Services.AddScoped<IPaymentIntakeStore, SqlPaymentIntakeStore>();
+builder.Services.AddScoped<SqlPaymentIntakeStore>();
+builder.Services.AddScoped<IPaymentIntakeStore>(sp => sp.GetRequiredService<SqlPaymentIntakeStore>());
+builder.Services.AddScoped<IPaymentLinkSettingsStore>(sp => sp.GetRequiredService<SqlPaymentIntakeStore>());
 builder.Services.AddSingleton<IPasswordHasher<EquityCredential>, PasswordHasher<EquityCredential>>();
 builder.Services.AddSingleton<PaymentInboxQueue>();
 builder.Services.AddSingleton<IPaymentInboxSignal>(sp => sp.GetRequiredService<PaymentInboxQueue>());
@@ -269,6 +271,24 @@ app.MapPut("/api/settings/automation", async (AutomationSettingsUpdate update, I
     Results.Ok(await store.SaveSettings(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
 app.MapPost("/api/settings/automation/assign-numbers", async (IAutomationStore store, HttpContext ctx, CancellationToken ct) =>
     Results.Ok(await store.AssignNumbers(GetActor(ctx), ct))).RequireAuthorization("settings.write");
+// M22 payment links: Paybill / Buy Goods, till, pull, Equity login; new links are shown once (only a hash is stored).
+app.MapGet("/api/settings/payment-links", async (IPaymentLinkSettingsStore store, CancellationToken ct) => Results.Ok(await store.PaymentLinkSettings(ct))).RequireAuthorization("settings.read");
+app.MapPut("/api/settings/payment-links", async (PaymentLinkSettingsUpdate update, IPaymentLinkSettingsStore store, IPasswordHasher<EquityCredential> hasher, HttpContext ctx, CancellationToken ct) =>
+{
+    string? hash = null;
+    if (!string.IsNullOrEmpty(update?.NewEquityPassword))
+    {
+        if (update.NewEquityPassword.Length is < 8 or > 200) throw new ArgumentException("Equity password: 8 to 200 characters.");
+        hash = hasher.HashPassword(new(update.EquityUsername?.Trim() ?? ""), update.NewEquityPassword);
+    }
+    return Results.Ok(await store.SavePaymentLinkSettings(update!, hash, GetActor(ctx), ct));
+}).RequireAuthorization("settings.write");
+app.MapPost("/api/settings/payment-links/new", async (IPaymentLinkSettingsStore store, HttpContext ctx, CancellationToken ct) =>
+{
+    var secret = await store.NewPaymentLink(GetActor(ctx), ct);
+    var root = $"{ctx.Request.Scheme}://{ctx.Request.Host}{ctx.Request.PathBase}{PaymentEndpoints.Prefix}/{ctx.User.FindFirstValue(TenantSession.TenantCodeClaim)}/{secret}";
+    return Results.Ok(new PaymentLinksCreated(root + "/c2b/validate", root + "/c2b/confirm", root + "/family/notify", root + "/equity"));
+}).RequireAuthorization("settings.write");
 // M21 "Send account number": SMS one customer their system account number (ACCOUNT NUMBER template). Bulk sends use SMS reminders.
 app.MapPost("/api/customers/{id:int}/send-account-number", async (int id, IAutomationStore store, HttpContext ctx, CancellationToken ct) =>
     await store.SendAccountNumber(id, GetActor(ctx), ct) is { } result ? Results.Ok(result) : Results.NotFound())

@@ -42,3 +42,14 @@ public interface ISafaricomPullClient
 
 /// <summary>A pull that Safaricom refused; the message is safe to show and log (no keys or tokens).</summary>
 public sealed class PullFailedException(string message) : Exception(message);
+
+/// <summary>M22 settings for payment links: Paybill / Buy Goods, till, pull, Equity login, and generating the link secret.</summary>
+public interface IPaymentLinkSettingsStore
+{
+    Task<CristoreServicesManagement.Contracts.PaymentLinkSettingsView> PaymentLinkSettings(CancellationToken ct);
+    /// <summary>newEquityPasswordHash is null to keep the stored password. Refused when the M-Pesa API settings row does not exist.</summary>
+    Task<CristoreServicesManagement.Contracts.PaymentLinkSettingsView> SavePaymentLinkSettings(CristoreServicesManagement.Contracts.PaymentLinkSettingsUpdate update,
+        string? newEquityPasswordHash, Actor actor, CancellationToken ct);
+    /// <summary>Generates and stores (as a hash) a new link secret, which stops the old links at once. Returns the secret, shown once.</summary>
+    Task<string> NewPaymentLink(Actor actor, CancellationToken ct);
+}
