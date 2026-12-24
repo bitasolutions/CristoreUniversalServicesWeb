@@ -1,4 +1,12 @@
-# Latest: M22 Payment intake (M-Pesa callback and pull, Family Bank, Equity Bank) — ready for owner testing (24 December 2026)
+# Latest: M23 Dashboard — ready for owner UI testing (24 December 2026)
+
+Admin-only **Dashboard** next to Home (Home stays the first page), in the top bar navy. Month and estate filters; tiles for active customers, collected vs billed, outstanding (the Who owes figure) and M-Pesa today with unmatched; billed vs collected by month; a Needs attention list (unmatched M-Pesa today, customers with charges 0, estates with no default charges, users who must change their password — never the protected peter — and a missing SMS key), each opening its screen; collections by estate with rate bars (amber below 85%), totals and Excel. Ordinary users see no menu item and get 403 from the API. Read-only: no migration.
+
+**Verification:** full backend suite **284/284 passed** (5 new tests), leftover test databases 0. Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
+
+**Handoff:** docs/modules/M23-dashboard-handoff.md.
+
+# Previous: M22 Payment intake (M-Pesa callback and pull, Family Bank, Equity Bank) — ready for owner testing (24 December 2026)
 
 Part 2 of the M-Pesa automation design. Safaricom C2B, Family Bank and Equity Bank post payments to one secret link per company (`/api/pay/<code>/<secret>/…`; only a hash is stored, the link is shown once). Payments go through a new inbox into `mpesa_details` (FromApi, Ho, BillRefNumber), once per transaction number, by a background worker; an optional 5-minute Safaricom pull catches missed callbacks. Settings › **Payment links** sets Paybill/Buy Goods, till, pull and the Equity login, and generates the links. M-Pesa › Payments shows **Account typed** and **Source** (API/SMS), also in Excel. Every payment and pull run is written to the automation log (kinds intake/pull). No new permission: settings.read/write.
 
