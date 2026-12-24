@@ -48,9 +48,18 @@ public sealed partial class SqlAutomationStore
         var config = await sender.Configuration(ct);
         if (config.Error is not null) await Refuse(config.Error);
 
-        var result = await sender.Send(mobile!, message, config.Version, ct);
+        SmsApiResult result;
+        try { result = await sender.Send(mobile!, message, config.Version, ct); }
+        catch (ArgumentException e)
+        {
+            await AutomationLogSql.Write(c, null, new(AutomationKinds.AccountSms, "failed", customer.Id, customer.Account, mobile,
+                MessageTemplateRules.AccountNumberTitle, e.Message, actor.Id), clock, ct);
+            throw;
+        }
         var sent = result.State == "Accepted";
-        var description = sent ? "Accepted by the SMS API; delivery is not confirmed." : $"Not sent ({result.State}): {result.Description}";
+        var description = sent ? "Accepted by the SMS API; delivery is not confirmed."
+            : result.State == "Unknown" ? $"Delivery unknown: {result.Description} The SMS may have been sent; check before sending again."
+            : $"Not sent ({result.State}): {result.Description}";
         await AutomationLogSql.Write(c, null, new(AutomationKinds.AccountSms, sent ? "done" : "failed", customer.Id, customer.Account, mobile,
             MessageTemplateRules.AccountNumberTitle, $"{customer.SystemAccountNo}: {description}", actor.Id), clock, ct);
         return new(sent, mobile, message, description);

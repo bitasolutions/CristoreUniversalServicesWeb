@@ -16,18 +16,26 @@ public sealed partial class SqlAutomationStore
     private const string CounterKind = "SysAccount";
     private sealed record State(string? AccountPrefix, bool RequireIdNo, int NextNumber, bool Issued, int CustomersWithoutNumber);
 
-    private static async Task<State?> Read(SqlConnection c, DbTransaction tx, CancellationToken ct, bool lockCounter = false) =>
-        await c.QuerySingleOrDefaultAsync<State>(new CommandDefinition($"""
+    /// <summary>Takes the SysAccount counter row lock on its own, before any other read, so every writer locks in the same order.</summary>
+    private static Task LockCounter(SqlConnection c, DbTransaction tx, CancellationToken ct) =>
+        c.ExecuteAsync(new CommandDefinition("SELECT nextnumber FROM dbo.document_counter WITH (UPDLOCK, HOLDLOCK) WHERE kind=@kind",
+            new { kind = Ansi(CounterKind, 12) }, tx, cancellationToken: ct));
+
+    private static async Task<State?> Read(SqlConnection c, DbTransaction tx, CancellationToken ct, bool lockCounter = false)
+    {
+        if (lockCounter) await LockCounter(c, tx, ct);
+        return await c.QuerySingleOrDefaultAsync<State>(new CommandDefinition($"""
             SELECT TOP (1) cd.AccountPrefix AS AccountPrefix, cd.RequireIdNo AS RequireIdNo,
-                   (SELECT nextnumber FROM dbo.document_counter {(lockCounter ? "WITH (UPDLOCK, HOLDLOCK)" : "")} WHERE kind='{CounterKind}') AS NextNumber,
+                   (SELECT nextnumber FROM dbo.document_counter WHERE kind='{CounterKind}') AS NextNumber,
                    CAST(CASE WHEN EXISTS(SELECT 1 FROM dbo.customer WHERE SystemAccountNo IS NOT NULL) THEN 1 ELSE 0 END AS bit) AS Issued,
                    (SELECT COUNT(*) FROM dbo.customer WHERE SystemAccountNo IS NULL) AS CustomersWithoutNumber
             FROM dbo.company_details cd ORDER BY cd.idcompany
             """, transaction: tx, cancellationToken: ct));
+    }
 
     private static AutomationSettingsView View(State s) =>
         new(s.AccountPrefix, s.NextNumber > 1 || s.Issued, s.RequireIdNo, s.NextNumber, s.CustomersWithoutNumber,
-            Version(new { s.AccountPrefix, s.RequireIdNo, s.NextNumber }));
+            Version(new { s.AccountPrefix, s.RequireIdNo }));
 
     public async Task<AutomationSettingsView> Settings(CancellationToken ct)
     {
@@ -43,7 +51,7 @@ public sealed partial class SqlAutomationStore
         if (update?.Changes is null) throw new ArgumentException("Enter the automation settings.");
         var prefix = string.IsNullOrWhiteSpace(update.Changes.AccountPrefix) ? null : SystemAccountRules.NormalizePrefix(update.Changes.AccountPrefix);
         await using var c = await Open(ct);
-        await using var tx = await c.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await using var tx = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var before = await Read(c, tx, ct, lockCounter: true) ?? throw new ArgumentException("Save company settings first.");
         if (update.Version != View(before).Version) throw new ConcurrencyConflictException(Stale);
         if (View(before).PrefixLocked && prefix != before.AccountPrefix) throw new ArgumentException(PrefixLockedMessage);
@@ -88,6 +96,8 @@ public sealed partial class SqlAutomationStore
     /// <summary>The next system account number for a new customer, inside the caller's transaction; null when no company letter is set.</summary>
     internal static async Task<string?> NextSystemAccount(SqlConnection c, DbTransaction tx, CancellationToken ct)
     {
+        // Lock first: the letter is read only after any settings save holding the counter has committed.
+        await LockCounter(c, tx, ct);
         var prefix = await c.ExecuteScalarAsync<string?>(new CommandDefinition("SELECT TOP (1) AccountPrefix FROM dbo.company_details ORDER BY idcompany", transaction: tx, cancellationToken: ct));
         if (string.IsNullOrEmpty(prefix)) return null;
         return SystemAccountRules.Format(prefix, await NextNumber(c, tx, CounterKind, ct));

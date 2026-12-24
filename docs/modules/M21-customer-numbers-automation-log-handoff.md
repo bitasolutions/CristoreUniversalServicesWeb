@@ -60,13 +60,13 @@ It is pending on deployed databases and applies on the next Development API rest
 
 ## Checks run
 
-- Full backend suite **229/229 passed**: 212 earlier tests plus 17 new. No test databases were left over.
+- Full backend suite **233/233 passed**: 212 earlier tests plus 21 new. No test databases were left over.
 - New tests:
   - SystemAccountTests 4
   - AutomationLogTests 2
-  - AutomationSettingsTests 4, including three assignments at the same moment
+  - AutomationSettingsTests 7, including three assignments at the same moment, customers created during assignment, and a letter change racing a new customer
   - CustomerTests +2
-  - AccountNumberSmsTests 5
+  - AccountNumberSmsTests 6
 - Strict TypeScript passed, and the Angular development build completed.
 - Headless Edge check with a stubbed API only, with no console errors. It covered:
   - The settings dialog, before and after the letter locks.

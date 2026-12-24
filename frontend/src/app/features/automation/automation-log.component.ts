@@ -3,6 +3,7 @@ import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ColumnDirective, ColumnsDirective, GridComponent, ReorderService, ResizeService } from '@syncfusion/ej2-angular-grids';
 import { ApiError, AutomationLogEntry, AutomationLogPage } from '../../api';
+import { AuthService } from '../../core/auth.service';
 import { businessDate } from '../../core/business-time';
 import { IconComponent } from '../../shared/icon.component';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
@@ -64,6 +65,7 @@ export class AutomationLogComponent implements OnInit, OnDestroy {
   private readonly automation = inject(AutomationService);
   private readonly billing = inject(BillingService);
   private readonly excel = inject(StatementExcelService);
+  private readonly auth = inject(AuthService);
   readonly kinds = KINDS;
   readonly kindName = kindLabel;
   readonly time = eat;
@@ -119,7 +121,10 @@ export class AutomationLogComponent implements OnInit, OnDestroy {
         if (rows.length >= page.total || page.items.length === 0) break;
       }
       const f = this.filters.getRawValue();
-      const header = await this.billing.printHeader();
+      // The billing print header needs billing.read; this screen needs only settings.read, so fall back to the company name.
+      const tenant = this.auth.session()?.tenant.name ?? '';
+      const plain = { name: tenant, address: '', contact: '', email: '', footer1: '', footer2: '' };
+      const header = this.auth.can('billing.read') ? await this.billing.printHeader().catch(() => plain) : plain;
       const format = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', dateStyle: 'medium', timeStyle: 'short' });
       const sheet = reportSheet('Automation log', header, `${f.from} to ${f.to} · ${kindLabel(f.kind)}${f.search.trim() ? ' · "' + f.search.trim() + '"' : ''}`,
         ['Time (EAT)', 'Kind', 'Status', 'Account', 'Customer', 'Phone', 'Reference', 'Message'],

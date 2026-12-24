@@ -127,6 +127,80 @@ public sealed class AutomationSettingsTests(IsolatedTenantDatabases databases)
     }
 
     [InternalSqlFact]
+    public async Task NewCustomerWaitingOnALetterChangeGetsTheNewLetter()
+    {
+        await M21.Reset(databases.TenantA);
+        var (host, client) = await M12.SignIn(databases);
+        await using (host) using (client)
+        {
+            try
+            {
+                await M21.Save(client, "K");
+                var estate = await M13.Estate(databases.TenantA);
+                await using var admin = new SqlConnection(databases.TenantA); await admin.OpenAsync();
+                await using var tx = admin.BeginTransaction();
+                // Another save holding the counter, as SaveSettings does, then changing the letter before it commits.
+                await admin.ExecuteAsync("SELECT nextnumber FROM dbo.document_counter WITH (UPDLOCK, HOLDLOCK) WHERE kind='SysAccount'", transaction: tx);
+                var input = new CustomerInput("race test", "race", "07" + Random.Shared.Next(10000000, 99999999), "", "Active", DateTime.Today, "Cash", estate,
+                    "R1", "", 1, 100, null, 0, true, false, "January");
+                var create = client.PostAsJsonAsync("/api/customers", input);
+                await Task.Delay(1500);
+                await admin.ExecuteAsync("UPDATE dbo.company_details SET AccountPrefix='M'", transaction: tx);
+                await tx.CommitAsync();
+                var created = await M12.Read<CustomerView>(await create, HttpStatusCode.Created);
+                Assert.Equal("M1", created.SystemAccountNo);
+            }
+            finally { await M21.Reset(databases.TenantA); }
+        }
+    }
+
+    [InternalSqlFact]
+    public async Task CustomersCreatedWhileNumbersAreAssignedAllGetDistinctNumbers()
+    {
+        await M21.Reset(databases.TenantA);
+        var (host, client) = await M12.SignIn(databases);
+        await using (host) using (client)
+        {
+            try
+            {
+                await M21.Save(client, "C");
+                var estate = await M13.Estate(databases.TenantA);
+                CustomerInput Input(int i) => new("parallel " + i, "p", "07" + Random.Shared.Next(10000000, 99999999), "", "Active", DateTime.Today, "Cash", estate,
+                    "P" + i, "", 1, 100, null, 0, true, false, "January");
+                var calls = Enumerable.Range(0, 6).Select(i => client.PostAsJsonAsync("/api/customers", Input(i)))
+                    .Append(client.PostAsJsonAsync("/api/settings/automation/assign-numbers", new { })).ToArray();
+                var responses = await Task.WhenAll(calls);
+                Assert.All(responses, r => Assert.True(r.IsSuccessStatusCode, r.StatusCode.ToString()));
+                await using var db = new SqlConnection(databases.TenantA);
+                var numbered = await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.customer WHERE SystemAccountNo IS NOT NULL");
+                Assert.Equal(numbered, await db.ExecuteScalarAsync<int>("SELECT COUNT(DISTINCT SystemAccountNo) FROM dbo.customer WHERE SystemAccountNo IS NOT NULL"));
+                Assert.Equal(numbered + 1, await db.ExecuteScalarAsync<int>("SELECT nextnumber FROM dbo.document_counter WHERE kind='SysAccount'"));
+            }
+            finally { await M21.Reset(databases.TenantA); }
+        }
+    }
+
+    [InternalSqlFact]
+    public async Task AddingACustomerDoesNotMakeAnOpenSettingsDialogStale()
+    {
+        await M21.Reset(databases.TenantA);
+        var (host, client) = await M12.SignIn(databases);
+        await using (host) using (client)
+        {
+            try
+            {
+                var open = await M21.Save(client, "K");
+                await M13.Customer(databases.TenantA, await M13.Estate(databases.TenantA), 100);
+                await M12.Read<AssignNumbersResult>(await client.PostAsJsonAsync("/api/settings/automation/assign-numbers", new { }));
+                var saved = await M12.Read<AutomationSettingsView>(await client.PutAsJsonAsync("/api/settings/automation",
+                    new AutomationSettingsUpdate(open.Version, new("K", true))));
+                Assert.True(saved.RequireIdNo);
+            }
+            finally { await M21.Reset(databases.TenantA); }
+        }
+    }
+
+    [InternalSqlFact]
     public async Task ChangingSettingsAndAssigningNeedSettingsWrite()
     {
         var (host, client) = await M12.SignIn(databases, "settings.read");

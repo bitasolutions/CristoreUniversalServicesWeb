@@ -17,8 +17,10 @@ public sealed class AccountNumberSmsTests(IsolatedTenantDatabases databases)
     {
         public List<string> Payloads { get; } = [];
         public string Body { get; set; } = """{"responses":[{"response-code":200,"response-description":"Success"}]}""";
+        public bool Unreachable { get; set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (Unreachable) throw new HttpRequestException("Synthetic network failure");
             var json = await request.Content!.ReadAsStringAsync(ct);
             lock (Payloads) Payloads.Add(json);
             return new(HttpStatusCode.OK) { Content = new StringContent(Body) };
@@ -123,6 +125,26 @@ public sealed class AccountNumberSmsTests(IsolatedTenantDatabases databases)
             var result = await M12.Read<AccountNumberSmsResult>(await s.Send(s.Numbered));
             Assert.False(result.Sent);
             Assert.Equal("failed", (await s.LastLog()).Status);
+        }
+        finally { await M21.Reset(databases.TenantA); }
+    }
+
+    [InternalSqlFact]
+    public async Task UnknownGatewayOutcomeSaysCheckBeforeResendingAndSenderErrorsAreLogged()
+    {
+        await using var s = await Start();
+        try
+        {
+            s.Gateway.Unreachable = true;
+            var unknown = await M12.Read<AccountNumberSmsResult>(await s.Send(s.Numbered));
+            Assert.False(unknown.Sent); Assert.Contains("check before sending again", unknown.Description);
+            Assert.Contains("check before sending again", (await s.LastLog()).Message);
+
+            await using var db = new SqlConnection(databases.TenantA);
+            await db.ExecuteAsync("UPDATE dbo.tblsmssettings SET apikey='not-a-protected-key'");
+            Assert.Equal(HttpStatusCode.BadRequest, (await s.Send(s.Numbered)).StatusCode);
+            var log = await s.LastLog();
+            Assert.Equal("failed", log.Status); Assert.Contains("could not be opened", log.Message);
         }
         finally { await M21.Reset(databases.TenantA); }
     }
