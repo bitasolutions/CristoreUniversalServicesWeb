@@ -12,11 +12,12 @@ public sealed record EstateUpdate(EstateInput Original, EstateInput Changes);
 // OpeningBalance is used on create only (read-only afterwards; corrections belong to M05).
 public sealed record CustomerInput(string Name, string MpesaName, string Contact1, string? Contact2, string Status, DateTime AccountDate,
     string Category, int? EstateId, string? HouseNo, string? Road, int PaymentPeriod, decimal Charges, DateTime? PreviousPayDate,
-    decimal OpeningBalance, bool SmsAllowed, bool WhatsAppAllowed, string FirstPaymentMonth);
+    decimal OpeningBalance, bool SmsAllowed, bool WhatsAppAllowed, string FirstPaymentMonth, string? IdNo = null);
 /// <summary>HouseCode = dbo.customer.estate_no (estate code + number); HouseNo = gate_house_no.</summary>
 public sealed record CustomerView(int Id, string Account, string Name, string? MpesaName, string Contact1, string Contact2, string Status,
     DateTime AccountDate, string Category, int? EstateId, string? EstateName, string HouseCode, string HouseNo, string? Road, int? PaymentPeriod,
-    decimal Charges, DateTime? PreviousPayDate, decimal CurrentBalance, bool SmsAllowed, bool WhatsAppAllowed, string FirstPaymentMonth);
+    decimal Charges, DateTime? PreviousPayDate, decimal CurrentBalance, bool SmsAllowed, bool WhatsAppAllowed, string FirstPaymentMonth,
+    string? IdNo = null, string? SystemAccountNo = null);
 public sealed record CustomerUpdate(CustomerInput Original, CustomerInput Changes);
 public sealed record CustomerPage(IReadOnlyList<CustomerView> Items, int Total);
 /// <summary>NextAccount is indicative only; the server assigns the real account at save.</summary>

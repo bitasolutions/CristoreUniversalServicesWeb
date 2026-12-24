@@ -22,7 +22,7 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
         c.status AS Status, c.account_date AS AccountDate, c.category AS Category, c.estateid AS EstateId, e.estate AS EstateName,
         c.estate_no AS HouseCode, c.gate_house_no AS HouseNo, c.CustomerRd AS Road, c.paymentperiod AS PaymentPeriod, c.charges AS Charges,
         c.previouspaydate AS PreviousPayDate, c.currentbalance AS CurrentBalance, c.smsallowed AS SmsAllowed, c.whatsappallowed AS WhatsAppAllowed,
-        c.FirstPaymentMonth AS FirstPaymentMonth
+        c.FirstPaymentMonth AS FirstPaymentMonth, c.IdNo AS IdNo, c.SystemAccountNo AS SystemAccountNo
         """;
     private const string From = "FROM dbo.customer c LEFT JOIN dbo.estate e ON e.id=c.estateid";
     // Owner order: estate, house no., then house code; customers without an estate and blank house nos. sort last.
@@ -44,9 +44,12 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
             null or "" => null, "name" => "c.name", "contact1" => "c.contact1", "estateName" => "e.estate",
             "houseNo" => "c.gate_house_no", "houseCode" => "c.estate_no", "accountDate" => "c.account_date",
             "paymentPeriod" => "c.paymentperiod", "status" => "c.status", "charges" => "c.charges", "currentBalance" => "c.currentbalance",
+            "idNo" => "c.IdNo", "systemAccountNo" => "LEN(c.SystemAccountNo)",
             _ => throw new ArgumentException("Unknown customer sort field.")
         };
         var direction = descending ? "DESC" : "ASC";
+        // System account numbers share one company letter, so length then text gives K2 before K10.
+        if (sort == "systemAccountNo") column = $"LEN(c.SystemAccountNo) {direction}, c.SystemAccountNo";
         var order = column is null ? Order : $"{column} {direction}, c.idcustomer";
         if (groupByEstate && column is not null && sort != "estateName") order = "CASE WHEN e.estate IS NULL THEN 1 ELSE 0 END, e.estate, " + order;
         skip = Math.Max(0, skip); take = Math.Clamp(take, 1, 100);
@@ -61,7 +64,8 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
         var housePattern = house is null ? null : Like(house) + "%";
         const string where = """
             WHERE (@status IS NULL OR c.status=@status) AND (@pattern IS NULL OR c.name LIKE @pattern OR c.mpesaname LIKE @pattern
-              OR c.contact1 LIKE @pattern OR c.contact2 LIKE @pattern OR c.account LIKE @pattern OR c.estate_no LIKE @pattern)
+              OR c.contact1 LIKE @pattern OR c.contact2 LIKE @pattern OR c.account LIKE @pattern OR c.estate_no LIKE @pattern
+              OR c.SystemAccountNo LIKE @pattern OR c.IdNo LIKE @pattern)
               AND (@estateId IS NULL OR c.estateid=@estateId) AND (@housePattern IS NULL OR c.gate_house_no LIKE @housePattern)
             """;
         var args = new { status = Ansi(status, 45), pattern = Ansi(pattern, 255), estateId, housePattern = Ansi(housePattern, 100), skip, take }; // DbString with a null value binds as SQL NULL
@@ -96,8 +100,12 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
         var now = Now();
         CustomerRules.AccountDateInCurrentYear(v.AccountDate, now);
         var phones = CustomerRules.Phones(v.Contact1, v.Contact2);
+        var idNo = SystemAccountRules.NormalizeIdNo(input.IdNo);
         await using var c = await Open(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
+        // M21: the counter is locked first (as AssignNumbers does) so number assignment and creates never deadlock.
+        var systemAccount = await SqlAutomationStore.NextSystemAccount(c, tx, ct);
+        await EnsureIdNo(c, tx, 0, idNo, ct);
         await EnsurePhonesFree(c, tx, 0, phones, v.Contact1, ct);
         var estate = await LockEstate(c, tx, v.EstateId.Value, ct);
         var code = await c.QuerySingleOrDefaultAsync<CodeRow>(new CommandDefinition(
@@ -110,11 +118,11 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
 
         var id = await c.QuerySingleAsync<int>(new CommandDefinition("""
             INSERT dbo.customer(account,name,contact1,contact2,status,account_date,category,estate_no,gate_house_no,paymentperiod,charges,
-              previouspaydate,mpesaname,estateid,currentbalance,smsallowed,whatsappallowed,CustomerRd,FirstPaymentMonth)
+              previouspaydate,mpesaname,estateid,currentbalance,smsallowed,whatsappallowed,CustomerRd,FirstPaymentMonth,IdNo,SystemAccountNo)
             VALUES(@account,@Name,@Contact1,@Contact2,@Status,@AccountDate,@Category,@houseCode,@HouseNo,@PaymentPeriod,@Charges,
-              @PreviousPayDate,@MpesaName,@EstateId,@OpeningBalance,@SmsAllowed,@WhatsAppAllowed,@Road,@FirstPaymentMonth);
+              @PreviousPayDate,@MpesaName,@EstateId,@OpeningBalance,@SmsAllowed,@WhatsAppAllowed,@Road,@FirstPaymentMonth,@idNo,@systemAccount);
             SELECT CONVERT(int,SCOPE_IDENTITY());
-            """, Parameters(v, new { account = Ansi(account, 45), houseCode = Ansi(houseCode, 255) }), tx, cancellationToken: ct));
+            """, Parameters(v, new { account = Ansi(account, 45), houseCode = Ansi(houseCode, 255), idNo, systemAccount = Ansi(systemAccount, 20) }), tx, cancellationToken: ct));
         // Desktop FlagAccountCodeAsync / FlagEstateCode.
         await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.system_code SET customer_acc=customer_acc+1 WHERE idsystem_code=@Id", new { code.Id }, tx, cancellationToken: ct));
         await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.estate SET start_no=start_no+1 WHERE id=@Id", new { estate.Id }, tx, cancellationToken: ct));
@@ -173,6 +181,9 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
         var changed = new[] { v.Contact1, v.Contact2 }.Where(p => p.Length > 0 && !kept.Contains(p)).ToArray();
         if (changed.Length > 0 || v.Contact1 != kept[0] || v.Contact2 != kept[1]) CustomerRules.Phones(v.Contact1, v.Contact2);
         if (changed.Length > 0) await EnsurePhonesFree(c, tx, id, changed, v.Contact1, ct);
+        // M21: an ID number left out (older browser copy) keeps the stored one; an empty one clears it. The system number is never edited.
+        var idNo = x.IdNo is null ? before.IdNo : SystemAccountRules.NormalizeIdNo(x.IdNo);
+        await EnsureIdNo(c, tx, id, idNo == before.IdNo ? null : idNo, ct, check: idNo is null);
         // Desktop defect fixed: edits no longer replace the house code with the bare estate code. Owner decision:
         // unchanged estate keeps the house code; a different estate assigns that estate's next number.
         var houseCode = before.HouseCode;
@@ -187,9 +198,10 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
         await c.ExecuteAsync(new CommandDefinition("""
             UPDATE dbo.customer SET name=@Name,mpesaname=@MpesaName,contact1=@Contact1,contact2=@Contact2,status=@Status,account_date=@AccountDate,
               category=@Category,estateid=@EstateId,estate_no=@houseCode,gate_house_no=@HouseNo,CustomerRd=@Road,paymentperiod=@PaymentPeriod,
-              charges=@Charges,previouspaydate=@PreviousPayDate,smsallowed=@SmsAllowed,whatsappallowed=@WhatsAppAllowed,FirstPaymentMonth=@FirstPaymentMonth
+              charges=@Charges,previouspaydate=@PreviousPayDate,smsallowed=@SmsAllowed,whatsappallowed=@WhatsAppAllowed,FirstPaymentMonth=@FirstPaymentMonth,
+              IdNo=@idNo
             WHERE idcustomer=@id
-            """, Parameters(v, new { id, houseCode = Ansi(houseCode, 255) }), tx, cancellationToken: ct));
+            """, Parameters(v, new { id, houseCode = Ansi(houseCode, 255), idNo }), tx, cancellationToken: ct));
         var after = (await Load(c, tx, id, ct))!;
         await Audit(c, tx, actor, "CustomerUpdated", id, new { before, after }, ct);
         await tx.CommitAsync(ct);
@@ -220,7 +232,27 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
         return S(b.Name, o.Name) && S(b.MpesaName, o.MpesaName) && S(b.Contact1, o.Contact1) && S(b.Contact2, o.Contact2) && S(b.Status, o.Status)
             && b.AccountDate.Date == o.AccountDate.Date && S(b.Category, o.Category) && (b.EstateId ?? 0) == (o.EstateId ?? 0) && S(b.HouseNo, o.HouseNo)
             && S(b.Road, o.Road) && (b.PaymentPeriod ?? 0) == o.PaymentPeriod && b.Charges == o.Charges && b.PreviousPayDate?.Date == o.PreviousPayDate?.Date
-            && b.SmsAllowed == o.SmsAllowed && b.WhatsAppAllowed == o.WhatsAppAllowed && S(b.FirstPaymentMonth, o.FirstPaymentMonth);
+            && b.SmsAllowed == o.SmsAllowed && b.WhatsAppAllowed == o.WhatsAppAllowed && S(b.FirstPaymentMonth, o.FirstPaymentMonth)
+            // M21: a copy loaded before ID numbers existed carries none (null); "" and a stored NULL are equal.
+            && (o.IdNo is null || S(b.IdNo, o.IdNo));
+    }
+
+    /// <summary>
+    /// M21 ID number rules: a new value must not belong to another customer (locked like tel numbers); when the company
+    /// requires ID numbers, the saved value cannot be blank. <paramref name="check"/> runs the required rule for a value that is not new.
+    /// </summary>
+    private static async Task EnsureIdNo(SqlConnection c, DbTransaction tx, int id, string? newIdNo, CancellationToken ct, bool check = true)
+    {
+        if (newIdNo is null)
+        {
+            if (check && await c.QuerySingleOrDefaultAsync<bool?>(new CommandDefinition("SELECT TOP (1) RequireIdNo FROM dbo.company_details ORDER BY idcompany", transaction: tx, cancellationToken: ct)) == true)
+                throw new ArgumentException("ID number is required.");
+            return;
+        }
+        var owner = await c.QueryFirstOrDefaultAsync<PhoneOwner>(new CommandDefinition(
+            "SELECT TOP (1) account AS Account, name AS Name FROM dbo.customer WITH (UPDLOCK, HOLDLOCK) WHERE IdNo=@newIdNo AND idcustomer<>@id",
+            new { newIdNo, id }, tx, cancellationToken: ct));
+        if (owner is not null) throw new ArgumentException($"ID number {newIdNo} is already used by customer {owner.Account} ({owner.Name}).");
     }
 
     private static Task<CustomerView?> Load(SqlConnection c, DbTransaction? tx, int id, CancellationToken ct, bool locked = false) =>

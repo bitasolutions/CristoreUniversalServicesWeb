@@ -342,4 +342,67 @@ public sealed class CustomerTests(IsolatedTenantDatabases databases)
         Assert.Equal(0, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM dbo.customer_statement WHERE cust_acc=@a", new { a = "CA" + next }));
         Assert.Equal(0, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM dbo.balance WHERE account=@a", new { a = "CA" + next }));
     }
+
+    // M21: system account number given on create (when a company letter is set) and the customer ID number.
+    [InternalSqlFact]
+    public async Task NewCustomerGetsTheNextSystemAccountNumberOnlyWhenACompanyLetterIsSet()
+    {
+        await M21.Reset(databases.TenantA);
+        var (host, client) = await Admin(); await using var _h = host; using var _c = client;
+        var estate = await Estate();
+        try
+        {
+            var plain = await M12.Read<CustomerView>(await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone())), HttpStatusCode.Created);
+            Assert.Null(plain.SystemAccountNo);
+            await M21.Save(client, "K");
+            var first = await M12.Read<CustomerView>(await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone())), HttpStatusCode.Created);
+            var second = await M12.Read<CustomerView>(await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone())), HttpStatusCode.Created);
+            Assert.Equal("K1", first.SystemAccountNo); Assert.Equal("K2", second.SystemAccountNo);
+            var found = await M12.Read<CustomerPage>(await client.GetAsync("/api/customers?search=k2&take=100"));
+            Assert.Contains(found.Items, x => x.Id == second.Id);
+            var sorted = await M12.Read<CustomerPage>(await client.GetAsync("/api/customers?sort=systemAccountNo&descending=true&take=1"));
+            Assert.NotNull(Assert.Single(sorted.Items).SystemAccountNo);
+        }
+        finally { await M21.Reset(databases.TenantA); }
+    }
+
+    [InternalSqlFact]
+    public async Task IdNumberIsNormalizedUniqueBlankAllowedAndRequiredWhenTheSettingIsOn()
+    {
+        await M21.Reset(databases.TenantA);
+        var (host, client) = await Admin(); await using var _h = host; using var _c = client;
+        var estate = await Estate();
+        var id = "ab" + Random.Shared.Next(100000, 999999);
+        try
+        {
+            var a = await M12.Read<CustomerView>(await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone()) with { IdNo = $" {id[..3]} {id[3..]} " }), HttpStatusCode.Created);
+            Assert.Equal(id.ToUpperInvariant(), a.IdNo);
+            var dup = await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone()) with { IdNo = id });
+            Assert.Equal(HttpStatusCode.BadRequest, dup.StatusCode);
+            Assert.Contains($"is already used by customer {a.Account}", await Detail(dup));
+            var b = await M12.Read<CustomerView>(await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone()) with { IdNo = "  " }), HttpStatusCode.Created);
+            var c = await M12.Read<CustomerView>(await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone())), HttpStatusCode.Created);
+            Assert.Null(b.IdNo); Assert.Null(c.IdNo);
+            var found = await M12.Read<CustomerPage>(await client.GetAsync($"/api/customers?search={id}"));
+            Assert.Equal(a.Id, Assert.Single(found.Items).Id);
+
+            // An older browser copy has no IdNo: stored null equals it, and the stored ID number is kept.
+            var renamed = await M12.Read<CustomerView>(await client.PutAsJsonAsync($"/api/customers/{b.Id}", new CustomerUpdate(AsInput(b), AsInput(b) with { Name = "renamed" })));
+            Assert.Equal("RENAMED", renamed.Name);
+            var kept = await M12.Read<CustomerView>(await client.PutAsJsonAsync($"/api/customers/{a.Id}", new CustomerUpdate(AsInput(a) with { IdNo = a.IdNo }, AsInput(a) with { Name = "kept id" })));
+            Assert.Equal(a.IdNo, kept.IdNo);
+            var taken = await client.PutAsJsonAsync($"/api/customers/{b.Id}", new CustomerUpdate(AsInput(renamed), AsInput(renamed) with { IdNo = id }));
+            Assert.Equal(HttpStatusCode.BadRequest, taken.StatusCode);
+            var cleared = await M12.Read<CustomerView>(await client.PutAsJsonAsync($"/api/customers/{a.Id}", new CustomerUpdate(AsInput(kept) with { IdNo = kept.IdNo }, AsInput(kept) with { IdNo = "" })));
+            Assert.Null(cleared.IdNo);
+
+            await M21.Save(client, null, requireIdNo: true);
+            var missing = await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone()));
+            Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+            Assert.Equal("ID number is required.", await Detail(missing));
+            var blankEdit = await client.PutAsJsonAsync($"/api/customers/{c.Id}", new CustomerUpdate(AsInput(c), AsInput(c) with { Name = "still blank" }));
+            Assert.Equal(HttpStatusCode.BadRequest, blankEdit.StatusCode);
+        }
+        finally { await M21.Reset(databases.TenantA); }
+    }
 }
