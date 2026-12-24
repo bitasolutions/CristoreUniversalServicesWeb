@@ -1,4 +1,14 @@
-# Latest: M20 Collections by date — ready for owner UI/PDF/Excel testing (24 December 2026)
+# Latest: M21 Customer numbers, account-number SMS and automation log — ready for owner UI testing (24 December 2026)
+
+Part 1 of the M-Pesa automation design (sections A, F, G). Customers get an optional, unique **ID number** and a **system account number**: the company letter plus a running number (K1, K2…), never reused. Settings › Customer numbers sets the letter, which locks once numbers are issued, and the Require ID number option; it also numbers existing customers, oldest first. New customers are numbered on save. The customer dialog has **Send by SMS**, which uses the `ACCOUNT NUMBER` template and the new `<SysAcc>`/`<Paybill>` tags; bulk sending goes through SMS debt reminders. Settings › **Automation log** lists every automatic action (done / skipped / failed) with filters and Excel export. No new permission: settings.read/write and messages.send.
+
+**Verification:** full backend suite **229/229 passed**, leftover test databases 0. That is 17 new tests, including three number assignments run at the same moment. Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
+
+**Migration:** tenant **022_customer_numbers_automation_log.sql** (customer IdNo/SystemAccountNo with unique filtered indexes, company_details AccountPrefix/RequireIdNo, counter SysAccount, dbo.automation_log). Pending on deployed databases; it applies on the next Development API restart.
+
+**Handoff:** docs/modules/M21-customer-numbers-automation-log-handoff.md.
+
+# Previous: M20 Collections by date — ready for owner UI/PDF/Excel testing (24 December 2026)
 
 Ports desktop PaidByDate / ReportPaidByDate (identical in both desktop sources). Menu: Customers › Billing › Collections by date; Home card; permission billing.read. Reads dbo.paidtoday by entry date with From/To, estate, mode and search filters, summary by mode, a By-day list (click to show one day), paged grid, and Print (day sub-totals + grand total) / Excel (Collections + By day sheets) of the complete filtered report (refused over 20,000 rows).
 
