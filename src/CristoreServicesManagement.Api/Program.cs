@@ -245,6 +245,12 @@ app.MapPost("/api/settings/sms/test", async (SmsTestRequest request, ISmsTestSen
 // M21 automation log: every automatic action, newest first. From/to are EAT business dates.
 app.MapGet("/api/automation-log", async (DateTime? from, DateTime? to, string? kind, string? search, int? skip, int? take, IAutomationStore store, CancellationToken ct) =>
     Results.Ok(await store.Log(from, to, kind, search, skip ?? 0, take ?? 15, ct))).RequireAuthorization("settings.read");
+// M21 company letter (K1, K2...), Require ID number, and numbering existing customers.
+app.MapGet("/api/settings/automation", async (IAutomationStore store, CancellationToken ct) => Results.Ok(await store.Settings(ct))).RequireAuthorization("settings.read");
+app.MapPut("/api/settings/automation", async (AutomationSettingsUpdate update, IAutomationStore store, HttpContext ctx, CancellationToken ct) =>
+    Results.Ok(await store.SaveSettings(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
+app.MapPost("/api/settings/automation/assign-numbers", async (IAutomationStore store, HttpContext ctx, CancellationToken ct) =>
+    Results.Ok(await store.AssignNumbers(GetActor(ctx), ct))).RequireAuthorization("settings.write");
 // M10 M-Pesa API settings (desktop MpesaApiSettings); secrets are write-only.
 app.MapGet("/api/settings/mpesa-api", async (ISettingsStore store, CancellationToken ct) => await store.MpesaApi(ct) is { } s ? Results.Ok(s) : Results.NoContent()).RequireAuthorization("settings.read");
 app.MapPut("/api/settings/mpesa-api", async (MpesaApiSettingsUpdate update, ISettingsStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.SaveMpesaApi(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");

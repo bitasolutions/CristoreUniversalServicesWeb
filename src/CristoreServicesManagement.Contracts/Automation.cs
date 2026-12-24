@@ -12,3 +12,9 @@ public sealed record AutomationLogEntry(string Kind, string Status, int? Custome
 public sealed record AutomationLogView(long Id, DateTime RecordedUtc, string Kind, string Status, int? CustomerId, string? Account, string? CustomerName,
     string? Phone, string? Reference, string Message);
 public sealed record AutomationLogPage(IReadOnlyList<AutomationLogView> Items, int Total);
+
+/// <summary>Company letter (K for K1, K2...), whether customers need an ID number, and the numbering state.</summary>
+public sealed record AutomationSettingsView(string? AccountPrefix, bool PrefixLocked, bool RequireIdNo, int NextNumber, int CustomersWithoutNumber, string Version);
+public sealed record AutomationSettingsInput(string? AccountPrefix, bool RequireIdNo);
+public sealed record AutomationSettingsUpdate(string? Version, AutomationSettingsInput Changes);
+public sealed record AssignNumbersResult(int Assigned, string? First, string? Last, AutomationSettingsView Settings);
