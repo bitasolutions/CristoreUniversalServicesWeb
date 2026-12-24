@@ -1,4 +1,14 @@
-# Latest: M21 Customer numbers, account-number SMS and automation log — ready for owner UI testing (24 December 2026)
+# Latest: M22 Payment intake (M-Pesa callback and pull, Family Bank, Equity Bank) — ready for owner testing (24 December 2026)
+
+Part 2 of the M-Pesa automation design. Safaricom C2B, Family Bank and Equity Bank post payments to one secret link per company (`/api/pay/<code>/<secret>/…`; only a hash is stored, the link is shown once). Payments go through a new inbox into `mpesa_details` (FromApi, Ho, BillRefNumber), once per transaction number, by a background worker; an optional 5-minute Safaricom pull catches missed callbacks. Settings › **Payment links** sets Paybill/Buy Goods, till, pull and the Equity login, and generates the links. M-Pesa › Payments shows **Account typed** and **Source** (API/SMS), also in Excel. Every payment and pull run is written to the automation log (kinds intake/pull). No new permission: settings.read/write.
+
+**Verification:** full backend suite **273/273 passed**, leftover test databases 0 (40 new tests). Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
+
+**Migration:** tenant **023_payment_intake.sql** (mpesa_details Ho/FromApi/ProcessingDate/BillRefNumber where missing; tblMpesaApiAuth IsPaybill/TillNumber/PullEnabled; company_details.PaymentLinkHash; dbo.equity_api_auth; dbo.payment_inbox). Pending on deployed databases; it applies on the next Development API restart. Callbacks need the app on a public HTTPS address.
+
+**Handoff:** docs/modules/M22-payment-intake-handoff.md.
+
+# Previous: M21 Customer numbers, account-number SMS and automation log — ready for owner UI testing (24 December 2026)
 
 Part 1 of the M-Pesa automation design (sections A, F, G). Customers get an optional, unique **ID number** and a **system account number**: the company letter plus a running number (K1, K2…), never reused. Settings › Customer numbers sets the letter, which locks once numbers are issued, and the Require ID number option; it also numbers existing customers, oldest first. New customers are numbered on save. The customer dialog has **Send by SMS**, which uses the `ACCOUNT NUMBER` template and the new `<SysAcc>`/`<Paybill>` tags; bulk sending goes through SMS debt reminders. Settings › **Automation log** lists every automatic action (done / skipped / failed) with filters and Excel export. No new permission: settings.read/write and messages.send.
 
