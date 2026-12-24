@@ -29,3 +29,16 @@ public interface IPaymentInboxSignal
 
 /// <summary>Placeholder for the password hasher of the Equity Bank login (dbo.equity_api_auth).</summary>
 public sealed record EquityCredential(string Username);
+
+/// <summary>One transaction returned by the Safaricom pull API (times are EAT).</summary>
+public sealed record PullTransaction(string TransactionId, DateTime TrxDate, string? Msisdn, string? BillReference, string Amount);
+
+/// <summary>Safaricom M-Pesa pull API: signs in with the consumer key/secret and lists a shortcode's payments between two EAT times.</summary>
+public interface ISafaricomPullClient
+{
+    /// <summary>Throws <see cref="PullFailedException"/> (or HttpRequestException) when Safaricom refuses or cannot be reached.</summary>
+    Task<IReadOnlyList<PullTransaction>> Query(string baseUrl, string key, string secret, string shortCode, DateTime startEat, DateTime endEat, CancellationToken ct);
+}
+
+/// <summary>A pull that Safaricom refused; the message is safe to show and log (no keys or tokens).</summary>
+public sealed class PullFailedException(string message) : Exception(message);

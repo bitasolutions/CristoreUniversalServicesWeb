@@ -63,6 +63,12 @@ builder.Services.AddSingleton<IPaymentInboxSignal>(sp => sp.GetRequiredService<P
 // Tests drain the inbox explicitly instead of racing a background loop.
 if (builder.Configuration.GetValue("PaymentIntake:BackgroundProcessing", !builder.Environment.IsEnvironment("Testing")))
     builder.Services.AddHostedService<PaymentInboxDispatcher>();
+// M22 pull: every 5 minutes for companies with pull switched on.
+builder.Services.AddHttpClient<ISafaricomPullClient, SafaricomPullClient>(client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddScoped<PaymentPullRunner>();
+builder.Services.AddSingleton<PaymentPull>();
+if (builder.Configuration.GetValue("PaymentIntake:BackgroundPull", !builder.Environment.IsEnvironment("Testing")))
+    builder.Services.AddHostedService<PaymentPullDispatcher>();
 // Confirmed reminder lists send on the server. Tests drain the queue explicitly instead of racing a background loop.
 builder.Services.AddSingleton<SmsReminderQueue>();
 if (builder.Configuration.GetValue("SmsReminders:BackgroundSending", !builder.Environment.IsEnvironment("Testing")))

@@ -116,16 +116,20 @@ internal sealed class TenantApiHost(IsolatedTenantDatabases databases) : WebAppl
     /// <summary>Stands in for the tenant's SMS API in test sends (no live external call from tests).</summary>
     public HttpMessageHandler? SmsGateway { get; init; }
     public TimeProvider? Clock { get; init; }
+    /// <summary>Stands in for Safaricom in M-Pesa pull tests (M22).</summary>
+    public HttpMessageHandler? MpesaGateway { get; init; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Testing")
         .ConfigureTestServices(services => {
             if (SmsGateway is { } gateway) services.AddHttpClient<ISmsApiSender, SmsApiSender>().ConfigurePrimaryHttpMessageHandler(() => gateway);
             if (Clock is { } clock) services.AddSingleton<TimeProvider>(clock);
+            if (MpesaGateway is { } mpesa) services.AddHttpClient<ISafaricomPullClient, SafaricomPullClient>().ConfigurePrimaryHttpMessageHandler(() => mpesa);
         })
         .UseSetting("ConnectionStrings:Master", databases.Master)
         .UseSetting("ConnectionStrings:TenantOne", databases.TenantA)
         .UseSetting("ConnectionStrings:TenantTwo", databases.TenantB)
         .UseSetting("ConnectionStrings:Application", "")
+        .UseSetting("PaymentIntake:SafaricomBaseUrl", "https://safaricom.example.test")
         // Synthetic test-only cipher values (the real desktop values live only in server secrets).
         .UseSetting("DesktopCompatibility:SmsCipherKey", SyntheticCipherKey)
         .UseSetting("DesktopCompatibility:SmsCipherIv", SyntheticCipherIv);
