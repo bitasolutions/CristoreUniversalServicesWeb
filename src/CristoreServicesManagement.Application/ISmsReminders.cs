@@ -10,6 +10,14 @@ public interface ISmsReminderStore
     Task<SmsReminderHistory> History(int skip, int take, Actor actor, CancellationToken ct);
     Task<SmsReminderBatch?> Batch(Guid id, Actor actor, CancellationToken ct);
     Task<SmsReminderBatch?> SendNext(Guid id, Actor actor, CancellationToken ct, bool compact = false);
+    /// <summary>The calling user's most recent list (each new send replaces the previous one).</summary>
+    Task<SmsReminderBatch?> Latest(Actor actor, CancellationToken ct);
+    /// <summary>Marks the list's unsent recipients Skipped so the background sender leaves them.</summary>
+    Task<SmsReminderBatch?> Stop(Guid id, Actor actor, CancellationToken ct);
+    /// <summary>Background sender: lists in this tenant that still have Pending recipients, oldest first.</summary>
+    Task<IReadOnlyList<Guid>> QueuedBatches(CancellationToken ct);
+    /// <summary>Background sender: claims and sends one Pending recipient; false when none is left.</summary>
+    Task<bool> DispatchNext(Guid id, CancellationToken ct);
 }
 
 public sealed record SmsApiConfiguration(string Version, string SenderId, string? Error);

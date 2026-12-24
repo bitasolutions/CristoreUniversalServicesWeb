@@ -122,6 +122,11 @@ public sealed class SqlSmsReminderStore(ITenantConnectionFactory connections, IS
         await using var tx = await c.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         await BillingLock.Take(c, tx, ct);
         var existing = await c.QuerySingleOrDefaultAsync<Saved>(new CommandDefinition("SELECT * FROM dbo.sms_reminder_batch WHERE id=@Id", new { input.Id }, tx, cancellationToken: ct));
+        if (existing is null && await c.ExecuteScalarAsync<int>(new CommandDefinition("""
+                SELECT COUNT(*) FROM dbo.sms_reminder_batch b WHERE b.actorid=@actorId AND b.expiresutc>@now
+                AND EXISTS(SELECT 1 FROM dbo.sms_reminder_item i WHERE i.batchid=b.id AND i.state='Pending')
+                """, new { actorId = actor.Id, now = Now }, tx, cancellationToken: ct)) > 0)
+            throw new ConcurrencyConflictException("Your previous list is still sending. Wait for it to finish or stop it first.");
         if (existing is not null)
         {
             var column = existing.CustomerSelection ? "customerid" : "rowid";
@@ -140,20 +145,53 @@ public sealed class SqlSmsReminderStore(ITenantConnectionFactory connections, IS
                 INSERT dbo.sms_reminder_batch(id,actorid,[year],businessdate,templateid,templatetitle,previewversion,configversion,senderid,createdutc,expiresutc,custommessage,customerselection)
                 VALUES(@Id,@actorid,@Year,@BusinessDate,@TemplateId,@TemplateTitle,@Version,@configversion,@SenderId,@now,@expires,@CustomMessage,@customerselection)
                 """, new { input.Id, actorid = actor.Id, preview.Year, preview.BusinessDate, preview.TemplateId, preview.TemplateTitle, preview.Version,
-                    configversion = config.Version, preview.SenderId, now, expires = now.AddMinutes(30), input.Selection.CustomMessage, customerselection = input.Selection.CustomerIds is not null }, tx, cancellationToken: ct));
+                    configversion = config.Version, preview.SenderId, now, expires = EndOfBusinessDay(), input.Selection.CustomMessage, customerselection = input.Selection.CustomerIds is not null }, tx, cancellationToken: ct));
             foreach (var item in preview.Items)
                 await c.ExecuteAsync(new CommandDefinition("""
                     INSERT dbo.sms_reminder_item(batchid,rowid,account,name,balance,mobile,message,sourceversion,state,description,customerid)
                     VALUES(@batchid,@RowId,@Account,@Name,@Balance,@Mobile,@Message,@Version,@state,@Reason,@CustomerId)
                     """, new { batchid = input.Id, item.RowId, item.Account, item.Name, item.Balance, item.Mobile, item.Message, item.Version, item.CustomerId,
                         state = item.Eligible ? "Pending" : "Skipped", item.Reason }, tx, cancellationToken: ct));
+            // Owner decision (24 Dec 2026): a new send replaces the user's previous list; the audit event below keeps the summary.
+            var replaced = await c.QuerySingleAsync<int>(new CommandDefinition("EXEC dbo.sms_reminder_replace @ActorId,@Keep,@NowUtc",
+                new { ActorId = actor.Id, Keep = input.Id, NowUtc = now }, tx, cancellationToken: ct));
             await Audit(c, tx, clock, actor, "SmsReminderCreated", "SmsReminder", 0,
-                new { batchId = input.Id, count = preview.Items.Count, eligible = preview.Items.Count(x => x.Eligible), preview.Year }, ct);
+                new { batchId = input.Id, count = preview.Items.Count, eligible = preview.Items.Count(x => x.Eligible), preview.Year, replacedLists = replaced }, ct);
         }
         var result = (await ReadBatch(c, tx, input.Id, actor, ct))!;
         await tx.CommitAsync(ct);
         return result;
     }
+    /// <summary>Queued lists may send until the end of the EAT business day they were confirmed on.</summary>
+    private DateTime EndOfBusinessDay() => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(Today.AddDays(1), DateTimeKind.Unspecified), BusinessTime.Zone);
+    public async Task<SmsReminderBatch?> Latest(Actor actor, CancellationToken ct)
+    {
+        await using var c = await Open(ct);
+        var id = await c.QueryFirstOrDefaultAsync<Guid?>(new CommandDefinition(
+            "SELECT TOP (1) id FROM dbo.sms_reminder_batch WHERE actorid=@actorId ORDER BY createdutc DESC,id", new { actorId = actor.Id }, cancellationToken: ct));
+        return id is { } value ? await ReadBatch(c, null, value, actor, ct) : null;
+    }
+    public async Task<SmsReminderBatch?> Stop(Guid id, Actor actor, CancellationToken ct)
+    {
+        await using var c = await Open(ct);
+        await using var tx = await c.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await BillingLock.Take(c, tx, ct);
+        if (await SavedBatch(c, tx, id, actor, ct) is null) return null;
+        var stopped = await c.ExecuteAsync(new CommandDefinition(
+            "UPDATE dbo.sms_reminder_item SET state='Skipped',description=N'Stopped before sending.',finishedutc=@now WHERE batchid=@id AND state='Pending'",
+            new { id, now = Now }, tx, cancellationToken: ct));
+        if (stopped > 0) await Audit(c, tx, clock, actor, "SmsReminderStopped", "SmsReminder", 0, new { batchId = id, stopped }, ct);
+        var result = await ReadBatch(c, tx, id, actor, ct);
+        await tx.CommitAsync(ct);
+        return result;
+    }
+    public async Task<IReadOnlyList<Guid>> QueuedBatches(CancellationToken ct)
+    {
+        await using var c = await Open(ct);
+        return (await c.QueryAsync<Guid>(new CommandDefinition(
+            "SELECT batchid FROM dbo.sms_reminder_item WHERE state='Pending' GROUP BY batchid ORDER BY MIN(id)", cancellationToken: ct))).AsList();
+    }
+    public async Task<bool> DispatchNext(Guid id, CancellationToken ct) => (await Dispatch(id, null, ct)).ItemId is not null;
     private const string Visible = "(b.actorid=@actorId OR EXISTS(SELECT 1 FROM app.Users u WHERE u.Id=@actorId AND u.RoleName='admin'))";
     private static Task<Saved?> SavedBatch(SqlConnection c, DbTransaction? tx, Guid id, Actor actor, CancellationToken ct) =>
         c.QuerySingleOrDefaultAsync<Saved>(new CommandDefinition($"SELECT b.* FROM dbo.sms_reminder_batch b WHERE b.id=@id AND {Visible}", new { id, actorId = actor.Id }, tx, cancellationToken: ct));
@@ -192,6 +230,14 @@ public sealed class SqlSmsReminderStore(ITenantConnectionFactory connections, IS
     }
     public async Task<SmsReminderBatch?> SendNext(Guid id, Actor actor, CancellationToken ct, bool compact = false)
     {
+        var (found, itemId) = await Dispatch(id, actor, ct);
+        if (!found) return null;
+        await using var c = await Open(CancellationToken.None);
+        return await ReadBatch(c, null, id, actor, CancellationToken.None, compact ? itemId ?? 0 : null);
+    }
+    /// <summary>Claims and sends one Pending recipient. A null actor is the background sender, already bound to this tenant.</summary>
+    private async Task<(bool Found, int? ItemId)> Dispatch(Guid id, Actor? actor, CancellationToken ct)
+    {
         var config = await sender.Configuration(ct);
         await using var c = await Open(ct);
         Pending? next;
@@ -199,13 +245,15 @@ public sealed class SqlSmsReminderStore(ITenantConnectionFactory connections, IS
         await using (var tx = await c.BeginTransactionAsync(IsolationLevel.Serializable, ct))
         {
             await BillingLock.Take(c, tx, ct);
-            saved = await SavedBatch(c, tx, id, actor, ct);
-            if (saved is null) return null;
+            saved = actor is null
+                ? await c.QuerySingleOrDefaultAsync<Saved>(new CommandDefinition("SELECT * FROM dbo.sms_reminder_batch WHERE id=@id", new { id }, tx, cancellationToken: ct))
+                : await SavedBatch(c, tx, id, actor, ct);
+            if (saved is null) return (false, null);
             next = await c.QueryFirstOrDefaultAsync<Pending>(new CommandDefinition("""
                 SELECT TOP (1) id AS Id,rowid AS RowId,mobile AS Mobile,message AS Message,sourceversion AS SourceVersion,customerid AS CustomerId
                 FROM dbo.sms_reminder_item WITH(UPDLOCK,HOLDLOCK) WHERE batchid=@id AND state='Pending' ORDER BY id
                 """, new { id }, tx, cancellationToken: ct));
-            if (next is null) return await ReadBatch(c, tx, id, actor, ct, compact ? 0 : null);
+            if (next is null) { await tx.CommitAsync(ct); return (true, null); }
             string? blocked = saved.ExpiresUtc <= Now || saved.BusinessDate != Today || saved.Year != Today.Year ? "This batch expired. Make a new preview for the current business date." : null;
             if (blocked is null)
             {
@@ -223,7 +271,7 @@ public sealed class SqlSmsReminderStore(ITenantConnectionFactory connections, IS
                 """, new { state = blocked is null ? "Dispatching" : "Blocked", description = blocked, now = Now,
                     finished = blocked is null ? (DateTime?)null : Now, itemId = next.Id }, tx, cancellationToken: ct));
             await tx.CommitAsync(ct); // durable claim BEFORE HTTP; never hold a database transaction over the gateway call
-            if (blocked is not null) return await ReadBatch(c, null, id, actor, ct, compact ? next.Id : null);
+            if (blocked is not null) return (true, next.Id);
         }
         string state; string description;
         try
@@ -239,6 +287,6 @@ public sealed class SqlSmsReminderStore(ITenantConnectionFactory connections, IS
         // Complete after cancellation too. A process/write failure leaves Dispatching, which is never resent.
         await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.sms_reminder_item SET state=@state,description=@description,finishedutc=@now WHERE id=@itemId AND state='Dispatching'",
             new { state, description, now = Now, itemId = next.Id }, cancellationToken: CancellationToken.None));
-        return await ReadBatch(c, null, id, actor, CancellationToken.None, compact ? next.Id : null);
+        return (true, next.Id);
     }
 }

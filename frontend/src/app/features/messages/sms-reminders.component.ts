@@ -9,14 +9,15 @@ import { DialogComponent } from '../../shared/dialog.component';
 import { DialogService } from '../../shared/dialog.service';
 import { EstatePickerComponent } from '../../shared/estate-picker.component';
 import { IconComponent } from '../../shared/icon.component';
-import { RecordsPagerComponent } from '../../shared/records-pager.component';
 import { BillingService } from '../billing/billing.service';
+import { StatementExcelService } from '../billing/statement-excel.service';
+import { excelMoney, excelText } from '../billing/statement-workbook';
 import { MessageTemplatesService } from './message-templates.service';
-import { ReminderBatch, ReminderCustomer, ReminderCustomers, ReminderPreview, ReminderRecipient, ReminderSelection, ReminderSummary, SmsRemindersService } from './sms-reminders.service';
+import { ReminderBatch, ReminderCustomer, ReminderCustomers, ReminderPreview, ReminderRecipient, ReminderSelection, ReminderState, SmsRemindersService } from './sms-reminders.service';
 
 @Component({
   selector: 'app-sms-reminders', host: { class: 'workspace-screen' },
-  imports: [DatePipe, DecimalPipe, ReactiveFormsModule, DialogComponent, EstatePickerComponent, IconComponent, RecordsPagerComponent],
+  imports: [DatePipe, DecimalPipe, ReactiveFormsModule, DialogComponent, EstatePickerComponent, IconComponent],
   templateUrl: './sms-reminders.component.html',
   styles: [
     ':host{min-width:0;min-height:0}.messaging-panels{display:grid;grid-template-columns:minmax(24rem,40rem) minmax(0,1fr);gap:.75rem;min-height:0;flex:1}',
@@ -31,6 +32,7 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
   private readonly billing = inject(BillingService);
   private readonly templatesApi = inject(MessageTemplatesService);
   private readonly dialogs = inject(DialogService);
+  private readonly excel = inject(StatementExcelService);
   readonly form = new FormGroup({
     estateId: new FormControl<number | null>(null),
     road: new FormControl('', { nonNullable: true }),
@@ -47,7 +49,8 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
   private readonly values = signal(this.form.getRawValue());
   readonly page = signal<ReminderCustomers | null>(null);
   readonly rows = signal<ReminderCustomer[]>([]);
-  readonly visible = computed(() => {
+  /** Rows matching the filters, before the network exclusion and the balance rule. */
+  readonly matching = computed(() => {
     const f = this.values(); const search = f.search.trim().toLocaleLowerCase();
     return this.rows().filter(x => (!search || [x.name,x.account,x.contact,x.houseNo,x.road].some(v => v?.toLocaleLowerCase().includes(search))) &&
       (f.channel === 'all' || (f.channel === 'sms' && x.smsAllowed) || (f.channel === 'whatsapp' && x.whatsAppAllowed) ||
@@ -57,10 +60,16 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
         (f.balance === 'clear' && x.balance !== null && x.balance <= 0) || (f.balance === 'missing' && x.balanceRows === 0) ||
         (f.balance === 'duplicate' && x.balanceRows > 1)));
   });
+  /** The table: excluded numbers are hidden, and a message with <Bal> lists only clients who owe. */
+  readonly visible = computed(() => this.matching().filter(x => !this.blocked(x) && (!this.needsBalance() || (x.balance !== null && x.balance > 0))));
+  readonly needsBalance = computed(() => this.sourceText().toLowerCase().includes('<bal>'));
+  /** Select all ticks only clients an SMS can reach: SMS allowed and a 10-digit Safaricom number. */
+  readonly eligibleShown = computed(() => this.visible().filter(x => sendable(x)));
+  readonly allShownSelected = computed(() => this.eligibleShown().length > 0 && this.eligibleShown().every(x => this.selected().has(x.customerId)));
   /** SMS goes through Safaricom; flag numbers on other networks or of the wrong length. */
   readonly smsInScope = computed(() => this.values().channel !== 'whatsapp' && this.values().channel !== 'neither');
   readonly excludeRisky = signal(false);
-  readonly riskyShown = computed(() => this.smsInScope() ? this.visible().filter(x => phoneIssue(x.contact)).length : 0);
+  readonly riskyShown = computed(() => this.smsInScope() ? this.matching().filter(x => phoneIssue(x.contact)).length : 0);
   readonly issue = phoneIssue;
   readonly estates = signal<Estate[]>([]);
   readonly templates = signal<MessageTemplate[]>([]);
@@ -70,13 +79,12 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
   private readonly templateError = signal('');
   readonly optionsError = computed(() => [this.estateError(), this.templateError()].filter(Boolean).join(' '));
   readonly selected = signal<Set<number>>(new Set());
-  readonly selectedRows = computed(() => this.rows().filter(x => this.selected().has(x.customerId)));
+  /** Only ticked clients still listed in the table are reviewed and sent. */
+  readonly selectedRows = computed(() => this.visible().filter(x => this.selected().has(x.customerId)));
   readonly smsCount = computed(() => this.selectedRows().filter(x => x.smsAllowed).length);
   readonly waCount = computed(() => this.selectedRows().filter(x => x.whatsAppAllowed).length);
   readonly loading = signal(false);
   readonly busy = signal(false);
-  readonly sending = signal(false);
-  readonly stopping = signal(false);
   readonly error = signal('');
   readonly preview = signal<ReminderPreview | null>(null);
   readonly focused = signal<ReminderCustomer | null>(null);
@@ -91,12 +99,11 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
   readonly messageReady = computed(() => this.values().mode === 'custom'
     ? this.sourceText().trim().length > 0 && this.sourceText().length <= 1000
     : this.values().templateId !== null && !!this.sourceText());
+  /** The user's last send list. The server sends it in the background; the next send replaces it. */
   readonly batch = signal<ReminderBatch | null>(null);
-  readonly historyOpen = signal(false);
-  readonly history = signal<ReminderSummary[]>([]);
-  readonly historyTotal = signal<number | null>(null);
-  readonly historyBusy = signal(false);
-  readonly historyError = signal('');
+  readonly batchBusy = signal(false);
+  readonly batchError = signal('');
+  readonly view = signal<'clients' | 'last'>('clients');
   readonly eligible = computed(() => this.preview()?.items.filter(x => x.eligible).length ?? 0);
   readonly pending = computed(() => this.batch()?.items.filter(x => x.state === 'Pending').length ?? 0);
   readonly accepted = computed(() => this.batch()?.items.filter(x => x.state === 'Accepted').length ?? 0);
@@ -105,7 +112,7 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
   private dead = false;
   private listTicket = 0;
   private templateTicket = 0;
-  private historyTicket = 0;
+  private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private clientTicket = 0;
   private loadedFilter = '';
   private templateTerm = '';
@@ -130,11 +137,12 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
       if (message !== nextMessage) { this.preview.set(null); this.refreshClientPreview(); }
       previous = next; server = nextServer; message = nextMessage;
     });
-    void this.loadOptions(); void this.loadTemplates(); void this.load();
+    void this.loadOptions(); void this.loadTemplates(); void this.load(); void this.loadLatest();
   }
   ngOnDestroy(): void {
-    this.dead = true; this.stopping.set(true); this.listTicket++; this.templateTicket++; this.historyTicket++; this.clientTicket++;
+    this.dead = true; this.listTicket++; this.templateTicket++; this.clientTicket++;
     if (this.previewTimer !== null) clearTimeout(this.previewTimer);
+    if (this.pollTimer !== null) clearTimeout(this.pollTimer);
     this.changes?.unsubscribe();
   }
   private messageKey(): string {
@@ -182,7 +190,7 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
   }
   selectClients(kind: 'all' | 'sms' | 'whatsapp'): void {
     if (this.busy() || !this.filtersMatch()) return;
-    const rows = this.visible().filter(x => !this.blocked(x) && (kind === 'all' || (kind === 'sms' ? x.smsAllowed : x.whatsAppAllowed)));
+    const rows = this.visible().filter(x => !this.blocked(x) && (kind === 'all' ? sendable(x) : kind === 'sms' ? x.smsAllowed : x.whatsAppAllowed));
     if (rows.length > 5000) { this.error.set('More than 5,000 customers match. Narrow the filters; no partial selection was made.'); return; }
     this.selected.set(new Set(rows.map(x => x.customerId))); this.preview.set(null);
     if (rows[0]) this.focusClient(rows[0]);
@@ -194,6 +202,29 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
     if (!on) return;
     const keep = new Set([...this.selected()].filter(id => { const r = this.rows().find(x => x.customerId === id); return !r || !phoneIssue(r.contact); }));
     if (keep.size !== this.selected().size) { this.selected.set(keep); this.preview.set(null); }
+  }
+  toggleAllShown(checked: boolean): void { if (checked) this.selectClients('all'); else this.clearSelection(); }
+  async exportExcel(): Promise<void> {
+    const rows = this.visible();
+    if (this.busy() || !rows.length) return;
+    const head = ['Client', 'Tel', 'Network check', 'Estate', 'House', 'Status', 'SMS allowed', 'WhatsApp allowed', 'Balance'];
+    const text = (v: string | null | undefined) => excelText(v ?? '');
+    const sheet = {
+      name: 'Clients', freeze: { row: 2, column: 1 },
+      autoFilters: { row: 1, lastRow: rows.length + 1, column: 1, lastColumn: head.length },
+      columns: [28, 16, 14, 22, 10, 10, 12, 16, 14].map((width, i) => ({ index: i + 1, width: width * 7 })),
+      rows: [
+        { index: 1, cells: head.map((value, i) => ({ index: i + 1, value, style: { bold: true, backColor: '#E2E8F0' } })) },
+        ...rows.map((r, n) => ({ index: n + 2, cells: [
+          { index: 1, value: text(r.name) }, { index: 2, value: text(r.contact) }, { index: 3, value: this.smsInScope() ? phoneIssue(r.contact) ?? 'OK' : '' },
+          { index: 4, value: text(r.estateName) }, { index: 5, value: text(r.houseNo) }, { index: 6, value: text(r.status) },
+          { index: 7, value: r.smsAllowed ? 'Yes' : 'No' }, { index: 8, value: r.whatsAppAllowed ? 'Yes' : 'No' },
+          r.balance === null ? { index: 9, value: '' } : { index: 9, value: excelMoney(r.balance), style: { numberFormat: '#,##0.00;[Red]-#,##0.00', hAlign: 'right' as const } }
+        ] }))
+      ]
+    };
+    try { this.excel.download(await this.excel.render({ worksheets: [sheet] }, 'sms-clients-' + new Date().toISOString().slice(0, 10))); }
+    catch (e) { if (!this.dead) this.error.set(e instanceof Error ? e.message : this.message(e)); }
   }
   clearSelection(): void { if (!this.busy()) { this.selected.set(new Set()); this.preview.set(null); this.clearFocus(); } }
   focusClient(row: ReminderCustomer): void {
@@ -228,9 +259,9 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
     }, 180);
   }
   async showPreview(): Promise<void> {
-    if (this.busy() || !this.filtersMatch() || !this.messageReady() || !this.selected().size) return;
+    if (this.busy() || !this.filtersMatch() || !this.messageReady() || !this.selectedRows().length) return;
     this.busy.set(true); this.error.set('');
-    const selection = this.selection([...this.selected()].sort((a, b) => a - b));
+    const selection = this.selection(this.selectedRows().map(x => x.customerId).sort((a, b) => a - b));
     try {
       const value = await this.api.preview(selection); if (this.dead) return;
       this.previewSelection = selection; this.requestId = crypto.randomUUID(); this.preview.set(value);
@@ -243,63 +274,45 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
     if (this.busy() || !this.auth.can('messages.send') || !preview || preview.blockedReason || !this.eligible() || !selection || !id) return;
     this.busy.set(true);
     try {
-      if (!await this.dialogs.confirm('Send SMS messages', `Send the exact previewed messages to ${this.eligible()} eligible recipients for ${preview.year}, using sender ${preview.senderId || '(default)'}? Blocked recipients will be skipped. The provider may charge for each attempt.`, 'Send', 'Cancel') || this.dead) return;
+      if (!await this.dialogs.confirm('Queue SMS messages', `Queue the exact previewed messages to ${this.eligible()} eligible recipients for ${preview.year}, using sender ${preview.senderId || '(default)'}? The server sends them in the background, even if you leave this screen. This list replaces your last send list. Blocked recipients are skipped. The provider may charge for each attempt.`, 'Queue and send', 'Cancel') || this.dead) return;
       const batch = await this.api.create(id, preview.version, selection);
       if (this.dead) return;
-      this.preview.set(null); this.batch.set(batch); this.error.set('');
-      await this.sendLoop();
+      this.preview.set(null); this.previewSelection = null; this.requestId = null; this.error.set('');
+      this.selected.set(new Set()); this.batch.set(batch); this.batchError.set(''); this.view.set('last'); this.schedulePoll();
     } catch (e) { if (!this.dead) this.error.set(this.message(e)); }
     finally { if (!this.dead) this.busy.set(false); }
   }
-  private async sendLoop(): Promise<void> {
-    this.sending.set(true); this.stopping.set(false);
-    try {
-      while (!this.dead && !this.stopping() && this.pending() > 0) {
-        const before = this.batch()!; const next = await this.api.next(before.id);
-        if (this.dead) return;
-        const updates = new Map(next.items.map(item => [item.id, item]));
-        const merged = { ...next, items: before.items.map(item => updates.get(item.id) ?? item) };
-        this.batch.set(merged);
-        if (merged.items.filter(x => x.state === 'Pending').length >= before.items.filter(x => x.state === 'Pending').length) {
-          this.error.set('No pending recipient changed. Sending stopped; refresh the saved result before continuing.'); break;
-        }
-      }
-    } finally { if (!this.dead) this.sending.set(false); }
+  async loadLatest(): Promise<void> {
+    try { const value = await this.api.latest(); if (!this.dead) { this.batch.set(value); this.batchError.set(''); this.schedulePoll(); } }
+    catch (e) { if (!this.dead) this.batchError.set(this.message(e)); }
   }
-  async resume(): Promise<void> {
-    if (this.busy() || !this.batch() || !this.pending() || !this.auth.can('messages.send')) return;
-    this.busy.set(true);
-    try {
-      if (!await this.dialogs.confirm('Continue pending reminders', `Recheck and attempt the ${this.pending()} pending messages? Already attempted or unconfirmed messages cannot be retried. Expired or changed recipients will be blocked.`, 'Continue', 'Cancel') || this.dead) return;
-      this.error.set(''); await this.sendLoop();
-    } catch (e) { if (!this.dead) this.error.set(this.message(e)); }
-    finally { if (!this.dead) this.busy.set(false); }
+  showLast(): void { this.view.set('last'); void this.refreshBatch(); }
+  /** Re-reads the list every 3 seconds while recipients are still pending on the server. */
+  private schedulePoll(): void {
+    if (this.pollTimer !== null) { clearTimeout(this.pollTimer); this.pollTimer = null; }
+    if (this.dead || !this.batch() || !this.pending()) return;
+    this.pollTimer = setTimeout(() => { this.pollTimer = null; void this.refreshBatch(); }, 3000);
   }
-  stop(): void { this.stopping.set(true); }
   async refreshBatch(): Promise<void> {
-    if (this.busy() || !this.batch()) return;
-    this.busy.set(true);
-    try { const value = await this.api.batch(this.batch()!.id); if (!this.dead) { this.batch.set(value); this.error.set(''); } }
-    catch (e) { if (!this.dead) this.error.set(this.message(e)); }
-    finally { if (!this.dead) this.busy.set(false); }
+    const b = this.batch();
+    if (!b || this.batchBusy()) return;
+    this.batchBusy.set(true);
+    try { const value = await this.api.batch(b.id); if (!this.dead) { this.batch.set(value); this.batchError.set(''); } }
+    catch (e) { if (!this.dead) this.batchError.set(this.message(e)); }
+    finally { if (!this.dead) { this.batchBusy.set(false); this.schedulePoll(); } }
   }
-  closeBatch(): void { if (!this.busy()) { this.batch.set(null); this.error.set(''); } }
-  async openHistory(more = false): Promise<void> {
-    if (this.busy() || this.historyBusy()) return;
-    this.historyOpen.set(true); this.historyBusy.set(true); this.historyError.set('');
-    if (!more) { this.history.set([]); this.historyTotal.set(null); }
-    const ticket = ++this.historyTicket;
-    try { const value = await this.api.history(more ? this.history().length : 0); if (!this.dead && ticket === this.historyTicket) { this.history.set(more ? [...this.history(), ...value.items] : value.items); this.historyTotal.set(value.total); } }
-    catch (e) { if (!this.dead && ticket === this.historyTicket) this.historyError.set(this.message(e)); }
-    finally { if (!this.dead && ticket === this.historyTicket) this.historyBusy.set(false); }
-  }
-  closeHistory(): void { if (!this.busy() && !this.historyBusy()) this.historyOpen.set(false); }
-  async viewBatch(id: string): Promise<void> {
-    if (this.busy() || this.historyBusy()) return;
+  async stopSending(): Promise<void> {
+    const b = this.batch();
+    if (!b || this.busy() || !this.pending() || !this.auth.can('messages.send')) return;
+    if (!await this.dialogs.confirm('Stop sending', `Stop the ${this.pending()} messages not sent yet? Messages already sent cannot be recalled.`, 'Stop', 'Keep sending') || this.dead) return;
     this.busy.set(true);
-    try { const value = await this.api.batch(id); if (!this.dead) { this.batch.set(value); this.historyOpen.set(false); this.error.set(''); } }
-    catch (e) { if (!this.dead) this.historyError.set(this.message(e)); }
-    finally { if (!this.dead) this.busy.set(false); }
+    try { const value = await this.api.stop(b.id); if (!this.dead) { this.batch.set(value); this.batchError.set(''); } }
+    catch (e) { if (!this.dead) this.batchError.set(this.message(e)); }
+    finally { if (!this.dead) { this.busy.set(false); this.schedulePoll(); } }
+  }
+  stateClass(state: ReminderState): string {
+    return state === 'Accepted' ? 'bg-green-100 text-green-900' : state === 'Pending' || state === 'Dispatching' ? 'bg-sky-100 text-sky-900'
+      : state === 'Rejected' || state === 'Blocked' ? 'bg-red-100 text-red-900' : state === 'Unknown' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700';
   }
   private message(e: unknown): string { return e instanceof ApiError ? e.detail || e.message : 'The request failed. Refresh the saved results before continuing.'; }
 }
@@ -315,6 +328,8 @@ export function localNumber(contact: string | null | undefined): string {
   if (d.length === 9 && /^[17]/.test(d)) return '0' + d;
   return d;
 }
+/** An SMS can reach the client: SMS allowed and a 10-digit Safaricom number. */
+export function sendable(row: ReminderCustomer): boolean { return row.smsAllowed && phoneIssue(row.contact) === null; }
 /** Why an SMS to this number is likely to fail on the Safaricom gateway, or null. */
 export function phoneIssue(contact: string | null | undefined): string | null {
   const n = localNumber(contact);

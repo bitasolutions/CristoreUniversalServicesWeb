@@ -4,8 +4,10 @@ using System.Text.Json;
 using CristoreServicesManagement.Contracts;
 using CristoreServicesManagement.Domain;
 using CristoreServicesManagement.Infrastructure.SqlServer;
+using CristoreServicesManagement.Api.Messaging;
 using Dapper;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CristoreServicesManagement.Tests;
 
@@ -36,6 +38,9 @@ public sealed class SmsReminderTests(IsolatedTenantDatabases databases)
         public async Task<SmsReminderPreview> Preview(SmsReminderInput? selection = null) => await M12.Read<SmsReminderPreview>(await Client.PostAsJsonAsync("/api/sms-reminders/preview", selection ?? Selection));
         public async Task<SmsReminderBatch> Create() { var p = await Preview(); return await M12.Read<SmsReminderBatch>(await Client.PostAsJsonAsync("/api/sms-reminders/batches", new SmsReminderCreate(Guid.NewGuid(), p.Version, Selection))); }
         public async Task<SmsReminderBatch> Next(Guid id) => await M12.Read<SmsReminderBatch>(await Client.PostAsJsonAsync($"/api/sms-reminders/batches/{id}/send-next", new { }));
+        public async Task<SmsReminderBatch> Read(Guid id) => await M12.Read<SmsReminderBatch>(await Client.GetAsync($"/api/sms-reminders/batches/{id}"));
+        public Task<int> Drain(Guid tenant) => Host.Services.GetRequiredService<SmsReminderQueue>().DrainTenant(tenant, CancellationToken.None);
+        public int Sent(SmsReminderBatch b) { lock (Gateway.Payloads) return Gateway.Payloads.Count(p => b.Items.Any(i => i.Mobile is { } m && p.Contains(m))); }
         public async ValueTask DisposeAsync() { Client.Dispose(); await Host.DisposeAsync(); }
     }
     private async Task<Setup> Start(params string[] grants)
@@ -146,7 +151,8 @@ public sealed class SmsReminderTests(IsolatedTenantDatabases databases)
     [InternalSqlFact]
     public async Task ExpiryAndNairobiNewYearBlockPendingMessages()
     {
-        await using var s = await Start(); var expired = await s.Create(); s.Clock.Instant = s.Clock.Instant.AddMinutes(31);
+        // Queued lists stay valid for the business day (EAT) they were confirmed on; the next day blocks what is left.
+        await using var s = await Start(); var expired = await s.Create(); s.Clock.Instant = new(2026, 8, 29, 21, 1, 0, TimeSpan.Zero); await s.Host.Login(s.Client, await s.Host.Seed("admin")); await TestHost.Csrf(s.Client);
         Assert.Equal("Blocked", Assert.Single((await s.Next(expired.Id)).Items).State);
         s.Clock.Instant = new(2026, 12, 31, 20, 59, 0, TimeSpan.Zero);
         await s.Host.Login(s.Client, await s.Host.Seed("admin")); await TestHost.Csrf(s.Client); var oldYear = await s.Create();
@@ -380,5 +386,52 @@ public sealed class SmsReminderTests(IsolatedTenantDatabases databases)
         await TestHost.Csrf(a);
         var preview = await M12.Read<SmsReminderPreview>(await a.PostAsJsonAsync("/api/sms-reminders/preview", new SmsReminderInput(0, [], "Synthetic notice", [high])));
         var row = Assert.Single(preview.Items); Assert.False(row.Eligible); Assert.Equal("", row.Account); Assert.Contains("no longer exists", row.Reason); Assert.Empty(s.Gateway.Payloads);
+    }
+
+    [InternalSqlFact]
+    public async Task QueuedListSendsOnTheServerWithoutTheBrowserAndLaterTheSameDay()
+    {
+        await using var s = await Start(); var batch = await s.Create();
+        Assert.Equal("Pending", Assert.Single(batch.Items).State);
+        s.Clock.Instant = s.Clock.Instant.AddHours(2); // past the old 30-minute browser window, same EAT business day
+        Assert.True(await s.Drain(databases.TenantAId) >= 1);
+        var done = await s.Read(batch.Id);
+        Assert.Equal("Accepted", Assert.Single(done.Items).State); Assert.Equal(1, s.Sent(done));
+        await s.Drain(databases.TenantAId); Assert.Equal(1, s.Sent(done)); // never resent
+    }
+    [InternalSqlFact]
+    public async Task StopSkipsPendingRecipientsAndNothingIsSent()
+    {
+        await using var s = await Start(); var batch = await s.Create();
+        var stopped = await M12.Read<SmsReminderBatch>(await s.Client.PostAsJsonAsync($"/api/sms-reminders/batches/{batch.Id}/stop", new { }));
+        var item = Assert.Single(stopped.Items); Assert.Equal("Skipped", item.State); Assert.Contains("Stopped", item.Description);
+        await s.Drain(databases.TenantAId); Assert.Equal(0, s.Sent(await s.Read(batch.Id)));
+    }
+    [InternalSqlFact]
+    public async Task NextSendReplacesOnlyTheUsersOwnFinishedListAndLatestReturnsIt()
+    {
+        await using var s = await Start(); await using var other = await Start();
+        var first = await s.Create(); await s.Drain(databases.TenantAId);
+        var others = await other.Create();
+        Assert.Equal(first.Id, (await M12.Read<SmsReminderBatch>(await s.Client.GetAsync("/api/sms-reminders/batches/latest"))).Id);
+        var second = await s.Create();
+        Assert.Equal(HttpStatusCode.NotFound, (await s.Client.GetAsync($"/api/sms-reminders/batches/{first.Id}")).StatusCode);
+        Assert.Equal(second.Id, (await M12.Read<SmsReminderBatch>(await s.Client.GetAsync("/api/sms-reminders/batches/latest"))).Id);
+        await using var db = new SqlConnection(databases.TenantA);
+        Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.sms_reminder_item WHERE batchid=@Id", first));
+        Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.sms_reminder_batch WHERE id=@Id", others));
+    }
+    [InternalSqlFact]
+    public async Task NewSendIsRefusedWhileTheUsersListIsStillSending()
+    {
+        await using var s = await Start(); var running = await s.Create(); var p = await s.Preview();
+        Assert.Equal(HttpStatusCode.Conflict, (await s.Client.PostAsJsonAsync("/api/sms-reminders/batches", new SmsReminderCreate(Guid.NewGuid(), p.Version, s.Selection))).StatusCode);
+        Assert.Equal("Pending", Assert.Single((await s.Read(running.Id)).Items).State);
+    }
+    [InternalSqlFact]
+    public async Task LatestIsEmptyForAUserWithoutLists()
+    {
+        await using var s = await Start();
+        Assert.Equal(HttpStatusCode.NoContent, (await s.Client.GetAsync("/api/sms-reminders/batches/latest")).StatusCode);
     }
 }

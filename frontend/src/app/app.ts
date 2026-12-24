@@ -26,6 +26,7 @@ const NAVIGATION: NavItem[] = [
       { label: 'Month by month', route: '/customers/billing', grant: 'billing.read' },
       { label: 'Payments', route: '/customers/billing/payments', grant: 'billing.read' },
       { label: 'Who owes', route: '/customers/billing/who-owes', grant: 'billing.read' },
+      { label: 'Collections by date', route: '/customers/billing/collections', grant: 'billing.read' },
       { label: 'Estate statements', route: '/customers/billing/estate-statements', grant: 'billing.read' },
       { label: 'Generate a year', route: '/customers/billing/generate', grant: 'billing.read' },
       { label: 'Runs', route: '/customers/billing/runs', grant: 'billing.read' }] },

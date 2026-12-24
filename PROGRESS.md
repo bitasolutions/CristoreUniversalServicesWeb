@@ -1,4 +1,28 @@
-# Latest: M19.1 messaging workspace — ready for owner UI testing (23 December 2026)
+# Latest: M20 Collections by date — ready for owner UI/PDF/Excel testing (24 December 2026)
+
+Ports desktop PaidByDate / ReportPaidByDate (identical in both desktop sources). Menu: Customers › Billing › Collections by date; Home card; permission billing.read. Reads dbo.paidtoday by entry date with From/To, estate, mode and search filters, summary by mode, a By-day list (click to show one day), paged grid, and Print (day sub-totals + grand total) / Excel (Collections + By day sheets) of the complete filtered report (refused over 20,000 rows).
+
+Differences from desktop: rows whose account no longer exists are shown as "Unknown customer" instead of being dropped (KijaniWaste: 250 rows, KES 106,650); reversal rows appear negative; payment mode is normalised (MPESA/Mpesa → MPESA, blank → Not recorded). This is not Billing › Payments, which lists web regular_payment entries.
+
+**Verification:** full backend suite **212/212 passed**, leftover test databases 0; CollectionsTests 4/4; strict TypeScript and Angular development build passed; headless Edge check with a stubbed API only (screen, by-day click, print preview, Excel download). No owner acceptance claimed.
+
+**Migration:** none.
+
+**Handoff:** docs/modules/M20-collections-by-date-handoff.md.
+
+# Previous: M19.2 background SMS sending and last send list (24 December 2026)
+
+Owner requested: queue sends in the background, a status table for the list the user can review afterwards, overwrite the list on the next send, and Select all excluding ineligible clients. Also in this checkpoint: excluded numbers hidden, <Bal> messages limited to clients with a balance, header All checkbox, Export to Excel of the table rows.
+
+Sending now runs on the API server (SmsReminderDispatcher hosted service, woken on create, polls every 15 s; disabled in Testing). Closing the browser does not stop it. The screen has a Last send list tab with per-recipient status, refresh (auto every 3 s while pending) and Stop (pending become Skipped). Each user's new send replaces only their own previous finished/expired list; a new send is refused (409) while their list still has pending items. Lists now expire at the end of the business day (EAT midnight) instead of 30 minutes. Select all ticks only SMS-allowed clients with a Safaricom number.
+
+**Verification:** full backend suite **208/208 passed**, leftover test databases 0; reminder tests 26/26; strict TypeScript and Angular development build passed. Fake gateway only. No browser check or owner acceptance claimed.
+
+**Migration:** tenant **021_sms_reminder_replace.sql** (procedure dbo.sms_reminder_replace, EXECUTE granted to app_runtime), pending on deployed databases; applies on the next Development API restart.
+
+**Handoff:** docs/modules/M19.1-messaging-workspace-handoff.md (M19.2 section).
+
+# Previous: M19.1 messaging workspace — ready for owner UI testing (23 December 2026)
 
 Owner requested options/message preview left and clients right, complete location/system list without client pagination, SMS/WhatsApp eligibility and custom messages without a template. Owner clarified actual sending remains SMS only. Implemented complete canonical customer reads with all statuses/balances/missing-billing cases, estate/road/status/period/search/balance/channel filters, separate saved consent flags and selection helpers. Default chosen template/text preview appears left; clicking/checking a client loads their authoritative personalized preview. Custom text is literal and requires no saved template or annual row. Debt/Paid templates retain current-year financial requirements; missing figures are not invented. Previous-year protection is unchanged.
 

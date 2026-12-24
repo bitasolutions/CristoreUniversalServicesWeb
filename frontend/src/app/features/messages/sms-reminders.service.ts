@@ -45,5 +45,8 @@ export class SmsRemindersService {
   }
   history(skip = 0): Promise<ReminderHistory> { return this.api.request(`/sms-reminders/batches?skip=${skip}&take=15`); }
   batch(id: string): Promise<ReminderBatch> { return this.api.request(`/sms-reminders/batches/${encodeURIComponent(id)}`); }
+  /** The user's last list, or null when they have none. */
+  latest(): Promise<ReminderBatch | null> { return this.api.request('/sms-reminders/batches/latest'); }
+  stop(id: string): Promise<ReminderBatch> { return this.api.request(`/sms-reminders/batches/${encodeURIComponent(id)}/stop`, {}); }
   next(id: string): Promise<ReminderBatch> { return this.api.request(`/sms-reminders/batches/${encodeURIComponent(id)}/send-next?compact=true`, {}); }
 }

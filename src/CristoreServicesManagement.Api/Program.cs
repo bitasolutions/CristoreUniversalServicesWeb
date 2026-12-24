@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Threading.RateLimiting;
 using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Application.Tenancy;
+using CristoreServicesManagement.Api.Messaging;
 using CristoreServicesManagement.Contracts;
 using CristoreServicesManagement.Infrastructure.SqlServer;
 using Microsoft.AspNetCore.Antiforgery;
@@ -49,6 +50,10 @@ builder.Services.AddSingleton<IDesktopSecretProtector>(new DesktopSecretProtecto
 builder.Services.AddHttpClient<ISmsApiSender, SmsApiSender>(client => client.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddScoped<ISmsTestSender, SmsTestSender>();
 builder.Services.AddScoped<ISmsReminderStore, SqlSmsReminderStore>();
+// Confirmed reminder lists send on the server. Tests drain the queue explicitly instead of racing a background loop.
+builder.Services.AddSingleton<SmsReminderQueue>();
+if (builder.Configuration.GetValue("SmsReminders:BackgroundSending", !builder.Environment.IsEnvironment("Testing")))
+    builder.Services.AddHostedService<SmsReminderDispatcher>();
 builder.Services.AddScoped<ISettingsStore>(sp => new SqlSettingsStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IDesktopSecretProtector>()));
 builder.Services.AddSingleton<IPasswordHasher<UserRecord>, PasswordHasher<UserRecord>>();
@@ -217,7 +222,16 @@ app.MapPut("/api/settings/sms", async (SmsSettingsUpdate update, ISettingsStore 
 var reminders = app.MapGroup("/api/sms-reminders").RequireAuthorization("billing.read", "messages.read");
 reminders.MapGet("/customers", async (int? estateId, string? road, string? search, int? period, string? status, ISmsReminderStore store, CancellationToken ct) => Results.Ok(await store.Customers(estateId, road, search, period, status, ct)));
 reminders.MapPost("/preview", async (SmsReminderInput input, ISmsReminderStore store, CancellationToken ct) => Results.Ok(await store.Preview(input, ct)));
-reminders.MapPost("/batches", async (SmsReminderCreate input, ISmsReminderStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.Create(input, GetActor(ctx), ct))).RequireAuthorization("messages.send");
+reminders.MapPost("/batches", async (SmsReminderCreate input, ISmsReminderStore store, SmsReminderQueue queue, HttpContext ctx, CancellationToken ct) =>
+{
+    var batch = await store.Create(input, GetActor(ctx), ct);
+    queue.Wake();
+    return Results.Ok(batch);
+}).RequireAuthorization("messages.send");
+reminders.MapGet("/batches/latest", async (ISmsReminderStore store, HttpContext ctx, CancellationToken ct) =>
+    await store.Latest(GetActor(ctx), ct) is { } batch ? Results.Ok(batch) : Results.NoContent());
+reminders.MapPost("/batches/{id:guid}/stop", async (Guid id, ISmsReminderStore store, HttpContext ctx, CancellationToken ct) =>
+    await store.Stop(id, GetActor(ctx), ct) is { } batch ? Results.Ok(batch) : Results.NotFound()).RequireAuthorization("messages.send");
 reminders.MapGet("/batches", async (int? skip, int? take, ISmsReminderStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.History(skip ?? 0, take ?? 15, GetActor(ctx), ct)));
 reminders.MapGet("/batches/{id:guid}", async (Guid id, ISmsReminderStore store, HttpContext ctx, CancellationToken ct) =>
     await store.Batch(id, GetActor(ctx), ct) is { } batch ? Results.Ok(batch) : Results.NotFound());
@@ -317,6 +331,10 @@ app.MapGet("/api/billing/customers/{account}/months", async (string account, IBi
 app.MapGet("/api/billing/who-owes", async (int year, int? estateId, string? search, string? balance, int? period, int? skip, int? take,
     bool? all, string? sort, bool? descending, bool? groupByEstate, IBillingStore store, CancellationToken ct) =>
     Results.Ok(await store.WhoOwes(new(year, estateId, search, balance, period, skip ?? 0, take ?? 15, all ?? false, sort, descending ?? false, groupByEstate ?? false), ct))).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/collections", async (DateTime? from, DateTime? to, int? estateId, string? search, string? mode, int? skip, int? take, bool? all,
+    IBillingStore store, CancellationToken ct) => from is null || to is null
+        ? Results.Problem(statusCode: 400, title: "Validation failed", detail: "Choose the From and To dates.")
+        : Results.Ok(await store.Collections(new(from.Value, to.Value, estateId, search, mode, skip ?? 0, take ?? 15, all ?? false), ct))).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/estate-statements", async (int estateId, int year, int? skip, int? take, bool? all, IBillingStore store, CancellationToken ct) =>
     await store.EstateStatements(estateId, year, skip ?? 0, take ?? 15, all ?? false, ct) is { } statements ? Results.Ok(statements) : Results.NotFound()).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/statements/{account}/years", async (string account, IBillingStore store, CancellationToken ct) =>

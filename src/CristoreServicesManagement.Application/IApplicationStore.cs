@@ -180,6 +180,7 @@ public interface IExpenseStore
 public interface IBillingStore
 {
     Task<BillingDebtPage> WhoOwes(BillingDebtQuery query, CancellationToken ct);
+    Task<CollectionsPage> Collections(CollectionsQuery query, CancellationToken ct);
     Task<EstateStatementPage?> EstateStatements(int estateId, int year, int skip, int take, bool all, CancellationToken ct);
     Task<IReadOnlyList<int>?> StatementYears(string account, CancellationToken ct);
     Task<CustomerStatementPage?> Statement(string account, int year, int skip, int take, bool all, CancellationToken ct);

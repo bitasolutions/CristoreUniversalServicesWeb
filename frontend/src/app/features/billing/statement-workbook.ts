@@ -14,7 +14,7 @@ const moneyFormat = '#,##0.00;[Red]-#,##0.00';
 const note = 'Saved statement entries only; see Billing for annual carried balances. Dates and identifiers are text.';
 
 // SpreadsheetML escapes preserve literal text and stop the writer treating HTML-like comments as rich text or links.
-function excelText(value: string): string {
+export function excelText(value: string): string {
   return value.replace(/_x[0-9a-f]{4}_/gi, token => `_x005F_${token.slice(1)}`)
     .replace(/[<\r\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,
       character => `_x${character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}_`);

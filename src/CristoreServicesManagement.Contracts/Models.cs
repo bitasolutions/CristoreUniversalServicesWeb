@@ -239,3 +239,11 @@ public sealed record BillingDebtRow(int RowId, string Account, string Name, stri
 public sealed record BillingDebtPage(int Year, int UpToMonth, DateTime AsOf, int? EstateId, string? EstateName, string Search, string BalanceFilter,
     int? PaymentPeriod, IReadOnlyList<BillingDebtRow> Items, int Total, decimal TotalBf, decimal TotalPaid, decimal TotalBalance,
     decimal TotalOwing, decimal TotalCredit, bool Complete);
+/// <summary>M20 Collections by date: every dbo.paidtoday row (desktop and web, reversals negative) whose entry date is in the range.</summary>
+public sealed record CollectionsQuery(DateTime From, DateTime To, int? EstateId, string? Search, string? Mode, int Skip, int Take, bool All = false);
+public sealed record CollectionRow(int Id, DateTime EntryDate, DateTime Date, string? Account, string? Name, string? EstateName, string? PaidMonth,
+    string Mode, string? Reference, string? MpesaDate, decimal Amount, string Username);
+public sealed record CollectionDay(DateTime Date, int Count, decimal Amount);
+public sealed record CollectionMode(string Mode, int Count, decimal Amount);
+public sealed record CollectionsPage(DateTime From, DateTime To, int? EstateId, string? EstateName, string Search, string? Mode,
+    IReadOnlyList<CollectionRow> Items, int Total, decimal TotalAmount, IReadOnlyList<CollectionDay> ByDay, IReadOnlyList<CollectionMode> ByMode, bool Complete);
