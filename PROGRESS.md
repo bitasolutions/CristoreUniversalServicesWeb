@@ -1,4 +1,14 @@
-# Latest: M23 Dashboard — ready for owner UI testing (24 December 2026)
+# Latest: M24 Auto-matching and payment receipts — ready for owner UI testing (25 December 2026)
+
+Part 3 of the M-Pesa automation design. Settings › Payment links › **Match received payments automatically** (off by default): API payments (callback, pull, Equity, Family; never pasted SMS) are posted when exactly one customer matches — Paybill by system account number, then ID number, then phone; Buy Goods by saved M-Pesa name or phone — to the first unpaid billed month of this year (desktop auto clear), username `auto`. Otherwise they stay for manual matching with the reason in the automation log (kind Matching). With "Send payment receipt" on, every M-Pesa match (automatic and manual) queues one SMS from the **PAYMENT RECEIPT** template (new `<Code>` token; `<Bal>` = balance after the payment); unmatched Buy Goods payers get a thank-you from an optional **PAYMENT RECEIVED** template. Receipts go out in the background through the SMS API, once each, logged (kind Receipts).
+
+**Migration:** tenant **024_auto_matching_receipts.sql** (company_details.AutoMatch; payment_inbox matchstate/matchedutc/mpesaid; dbo.payment_receipt_queue). Pending on deployed databases; it applies on the next Development API restart.
+
+**Verification:** full backend suite **303/303 passed** (19 new tests); three leftover isolated test databases were dropped. Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
+
+**Handoff:** docs/modules/M24-auto-matching-receipts-handoff.md.
+
+# Previous: M23 Dashboard — ready for owner UI testing (24 December 2026)
 
 Admin-only **Dashboard** next to Home (Home stays the first page), in the top bar navy. Month and estate filters; tiles for active customers, collected vs billed, outstanding (the Who owes figure) and M-Pesa today with unmatched; billed vs collected by month; a Needs attention list (unmatched M-Pesa today, customers with charges 0, estates with no default charges, users who must change their password — never the protected peter — and a missing SMS key), each opening its screen; collections by estate with rate bars (amber below 85%), totals and Excel. Ordinary users see no menu item and get 403 from the API. Read-only: no migration.
 

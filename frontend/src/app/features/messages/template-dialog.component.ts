@@ -17,7 +17,9 @@ export const PLACEHOLDERS = [
   { token: '<Month>', label: 'Month', example: 'January' },
   // M21 web tokens: the customer's system account number and the company paybill/till (M-Pesa settings).
   { token: '<SysAcc>', label: 'System account no.', example: 'K12' },
-  { token: '<Paybill>', label: 'Paybill / till', example: '600000' }
+  { token: '<Paybill>', label: 'Paybill / till', example: '600000' },
+  // M24: the M-Pesa code, for PAYMENT RECEIPT / PAYMENT RECEIVED templates.
+  { token: '<Code>', label: 'M-Pesa code', example: 'SLK4ABC123' }
 ] as const;
 
 export function preview(text: string): string {

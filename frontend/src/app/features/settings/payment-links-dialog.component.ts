@@ -27,6 +27,10 @@ import { AutomationService } from '../automation/automation.service';
           @if (submitted() && till.invalid) { <p class="field-error" role="alert">Enter 5 to 10 digits.</p> }
         }
         <label class="flex items-center gap-2"><input type="checkbox" class="h-4 w-4" [formControl]="pull" /> Also ask Safaricom every 5 minutes for payments that did not arrive (pull)</label>
+        <div>
+          <label class="flex items-center gap-2"><input type="checkbox" class="h-4 w-4" [formControl]="autoMatch" /> Match received payments automatically</label>
+          <p class="mt-1 text-xs text-slate-500">Only when exactly one customer matches; it pays the first unpaid month of this year. Others stay on M-Pesa › Payments for manual matching.</p>
+        </div>
 
         <fieldset class="grid gap-2 rounded-md border border-slate-200 p-3">
           <legend class="px-1 text-sm font-medium">Equity Bank (optional)</legend>
@@ -90,10 +94,11 @@ export class PaymentLinksDialogComponent {
   readonly mode = new FormControl<'paybill' | 'buygoods'>('paybill', { nonNullable: true });
   readonly till = new FormControl('', { nonNullable: true, validators: [Validators.pattern(/^\s*(\d{5,10})?\s*$/)] });
   readonly pull = new FormControl(false, { nonNullable: true });
+  readonly autoMatch = new FormControl(false, { nonNullable: true });
   readonly equityUser = new FormControl('', { nonNullable: true });
   readonly equityPassword = new FormControl('', { nonNullable: true, validators: [Validators.pattern(/^$|^.{8,}$/)] });
   readonly equityBiller = new FormControl('', { nonNullable: true });
-  private readonly controls = [this.mode, this.till, this.pull, this.equityUser, this.equityPassword, this.equityBiller];
+  private readonly controls = [this.mode, this.till, this.pull, this.autoMatch, this.equityUser, this.equityPassword, this.equityBiller];
 
   constructor() {
     effect(() => { if (this.open()) void this.load(); });
@@ -111,6 +116,7 @@ export class PaymentLinksDialogComponent {
     this.mode.setValue(s.isPaybill ? 'paybill' : 'buygoods');
     this.till.setValue(s.tillNumber ?? '');
     this.pull.setValue(s.pullEnabled);
+    this.autoMatch.setValue(s.autoMatch);
     this.equityUser.setValue(s.equityUsername ?? '');
     this.equityPassword.setValue('');
     this.equityBiller.setValue(s.equityBillerCode ?? '');
@@ -135,7 +141,7 @@ export class PaymentLinksDialogComponent {
       this.apply(await this.automation.savePaymentLinks({
         version: s.version, isPaybill: this.mode.value === 'paybill', tillNumber: this.till.value.trim() || null, pullEnabled: this.pull.value,
         equityUsername: this.equityUser.value.trim() || null, newEquityPassword: this.equityPassword.value || null,
-        equityBillerCode: this.equityBiller.value.trim() || null
+        equityBillerCode: this.equityBiller.value.trim() || null, autoMatch: this.autoMatch.value
       }));
       this.notice.set('Saved.');
     } catch (error) { this.error.set(this.message(error, 'The settings could not be saved.')); }

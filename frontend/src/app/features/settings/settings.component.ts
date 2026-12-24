@@ -131,6 +131,7 @@ import { AutomationService } from '../automation/automation.service';
                 <dt class="text-slate-500">Customers pay by</dt><dd>{{ p.isPaybill ? 'Paybill' : 'Buy Goods' }}@if (!p.isPaybill && p.tillNumber) { · till {{ p.tillNumber }}}</dd>
                 <dt class="text-slate-500">Links</dt><dd>{{ p.linkSet ? 'Generated' : 'Not generated' }}</dd>
                 <dt class="text-slate-500">Pull</dt><dd>{{ p.pullEnabled ? 'Every 5 minutes' : 'Off' }}</dd>
+                <dt class="text-slate-500">Auto matching</dt><dd>{{ p.autoMatch ? 'On' : 'Off' }}</dd>
                 <dt class="text-slate-500">Equity Bank</dt><dd>{{ p.equityUsername ? 'Login set' : 'Not set' }}</dd>
               </dl>
             } @else { <p class="text-sm text-slate-500">{{ paymentLinksError() || 'Not loaded.' }}</p> }

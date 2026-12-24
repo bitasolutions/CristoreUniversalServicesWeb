@@ -152,10 +152,12 @@ export interface AutomationSettingsInput { accountPrefix: string | null; require
 export interface PaymentLinkSettings {
   isPaybill: boolean; tillNumber: string | null; pullEnabled: boolean; linkSet: boolean; equityUsername: string | null;
   equityPasswordSet: boolean; equityBillerCode: string | null; version: string;
+  /** M24 Enable auto matching. */
+  autoMatch: boolean;
 }
 export interface PaymentLinkSettingsUpdate {
   version: string; isPaybill: boolean; tillNumber: string | null; pullEnabled: boolean; equityUsername: string | null;
-  newEquityPassword: string | null; equityBillerCode: string | null;
+  newEquityPassword: string | null; equityBillerCode: string | null; autoMatch: boolean;
 }
 /** Shown once when generated. */
 export interface PaymentLinksCreated { c2bValidate: string; c2bConfirm: string; familyNotify: string; equityBase: string }
