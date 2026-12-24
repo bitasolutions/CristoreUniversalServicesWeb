@@ -32,9 +32,31 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
         foreach (var id in ids)
         {
             ct.ThrowIfCancellationRequested();
-            if (await MatchOne(c, id, ct)) tried++;
+            try
+            {
+                if (await MatchOne(c, id, ct)) tried++;
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                // An unexpected error (database error, bad data) must not block every later payment: this one is left for
+                // manual matching and the error is logged. MatchOne's transaction has already rolled back.
+                await GiveUp(c, id, e.Message, ct);
+                tried++;
+            }
         }
         return tried;
+    }
+
+    private async Task GiveUp(SqlConnection c, int inboxId, string error, CancellationToken ct)
+    {
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var reference = await c.ExecuteScalarAsync<string?>(new CommandDefinition("""
+            UPDATE dbo.payment_inbox SET matchstate = 'skipped', matchedutc = @now OUTPUT inserted.transactionid WHERE id = @inboxId AND matchstate = 'pending'
+            """, new { inboxId, now = NowUtc }, tx, cancellationToken: ct));
+        if (reference is not null)
+            await AutomationLogSql.Write(c, tx, new(AutomationKinds.Match, "failed", null, null, null, reference,
+                "Could not match; match it by hand. " + (error.Length > 300 ? error[..300] : error), null), clock, ct);
+        await tx.CommitAsync(ct);
     }
 
     private async Task<bool> MatchOne(SqlConnection c, int inboxId, CancellationToken ct)

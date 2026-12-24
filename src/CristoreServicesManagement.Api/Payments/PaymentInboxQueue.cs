@@ -54,7 +54,13 @@ public sealed class PaymentInboxQueue(IServiceScopeFactory scopes, ILogger<Payme
         using var scope = scopes.CreateScope();
         await scope.ServiceProvider.GetRequiredService<ITenantContextResolver>().ResolveByIdAsync(tenantId, ct);
         var stored = await scope.ServiceProvider.GetRequiredService<IPaymentIntakeStore>().ProcessPending(Batch, ct);
-        var matched = await scope.ServiceProvider.GetRequiredService<IAutoMatchStore>().MatchPending(Batch, ct);
+        var matched = 0;
+        try { matched = await scope.ServiceProvider.GetRequiredService<IAutoMatchStore>().MatchPending(Batch, ct); }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // Intake above has committed; only matching is affected, and the rows stay pending for the next pass.
+            logger.LogWarning(e, "Automatic matching failed for tenant {TenantId}.", tenantId);
+        }
         // Receipts and thank-yous queued by intake or matching go out soon instead of at the next poll.
         if (stored + matched > 0) receipts.Wake();
         return stored + matched;

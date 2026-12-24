@@ -178,6 +178,27 @@ public sealed class PaymentReceiptTests(IsolatedTenantDatabases databases)
     }
 
     [InternalSqlFact]
+    public async Task RefusedPostQueuesNoReceiptButThanks()
+    {
+        await using var r = await Begin(paybill: false, thanksTemplate: true);
+        var name = "YAN" + Random.Shared.Next(1000, 9999);
+        await r.S.Payer(mpesaName: name + " QUUX");
+        var code = Code();
+        await using var db = new SqlConnection(r.S.Tenant);
+        // The code is already used by a desktop payment, so posting is refused inside the match transaction.
+        await db.ExecuteAsync("INSERT dbo.paidtoday([date],amount,payment_id,username,entrydate,paidmode,customer,paidmonth,transactionno) VALUES('20320301',100,'DESK1','desk','20320301','M-Pesa','X','january',@code)", new { code });
+        await r.S.Pay(Body(code, "", Msisdn(NewPhone()), first: name, last: "QUUX", amount: "100.00"));
+        await r.S.Drain();
+        Assert.Equal(0, (await Result(r.S.Tenant, code)).Status);
+        Assert.Equal(("skipped", "This transaction number is already recorded."), await LastLog(r.S.Tenant));
+        Assert.Equal(0, await db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.mpesa_billing_payment b JOIN dbo.mpesa_details m ON m.idvouchermpesa=b.mpesaid WHERE m.transaction_number=@code", new { code }));
+        Assert.Equal("thanks", await db.ExecuteScalarAsync<string>(
+            "SELECT q.kind FROM dbo.payment_receipt_queue q JOIN dbo.mpesa_details m ON m.idvouchermpesa=q.mpesaid WHERE m.transaction_number=@code", new { code }));
+        await db.ExecuteAsync("DELETE dbo.paidtoday WHERE transactionno=@code", new { code });
+    }
+
+    [InternalSqlFact]
     public async Task GatewayDownMarksFailed()
     {
         await using var r = await Begin();

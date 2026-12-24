@@ -36,6 +36,8 @@ Plan: `docs/superpowers/plans/2026-12-24-auto-matching-receipts.md`.
    - `dbo.payment_receipt_queue`.
 
    It applies on the next Development API restart. Deployed databases are not touched.
+
+   **Deploy order for any other environment:** apply 024 to every tenant database **before** this build runs there. Without it, manual M-Pesa matching returns an error and every API payment fails intake and retries until 024 is applied. Production never applies migrations by itself.
 2. Messages › Message templates: create the SMS templates, for example:
    - **PAYMENT RECEIPT:** `Dear <Customer Name>, KSh <Paid> received for <Month>, code <Code>. Balance <Bal>.`
    - **PAYMENT RECEIVED (optional):** `Dear <Customer Name>, we received KSh <Paid>, code <Code>. Thank you.`
@@ -56,6 +58,6 @@ Plan: `docs/superpowers/plans/2026-12-24-auto-matching-receipts.md`.
 
 ## Tests
 
-- `AutoMatchTests` 12, including the migration probe and the setting.
-- `PaymentReceiptTests` 7.
+- `AutoMatchTests` 13, including the migration probe and the setting.
+- `PaymentReceiptTests` 8.
 - Full suite: see PROGRESS.md.

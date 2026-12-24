@@ -298,6 +298,35 @@ public sealed class AutoMatchTests(IsolatedTenantDatabases databases)
     }
 
     [InternalSqlFact]
+    public async Task UnexpectedErrorDoesNotStopOtherPayments()
+    {
+        await using var s = await Start(databases);
+        await using var db = new SqlConnection(s.Tenant);
+        // A database error on one payment (synthetic trigger in the isolated test database only).
+        await db.ExecuteAsync("""
+            CREATE TRIGGER dbo.TST_fail_match ON dbo.mpesa_billing_payment AFTER INSERT AS
+            IF EXISTS (SELECT 1 FROM inserted i JOIN dbo.mpesa_details m ON m.idvouchermpesa = i.mpesaid WHERE m.transaction_number LIKE 'TSTFAIL%')
+                THROW 50001, 'Synthetic failure', 1;
+            """);
+        try
+        {
+            var bad = "TSTFAIL" + Random.Shared.Next(100, 999);
+            var good = Code();
+            await s.Pay(Body(bad, s.SysNo, null));
+            await s.Pay(Body(good, s.SysNo, null));
+            await s.Drain();
+            Assert.Equal(0, (await Result(s.Tenant, bad)).Status);
+            Assert.Equal("skipped", await db.ExecuteScalarAsync<string>("SELECT matchstate FROM dbo.payment_inbox WHERE transactionid=@bad", new { bad }));
+            var log = await db.QuerySingleAsync<(string Status, string Message)>(
+                "SELECT TOP (1) status, message FROM dbo.automation_log WHERE kind='match' AND reference=@bad ORDER BY id DESC", new { bad });
+            Assert.Equal("failed", log.Status);
+            Assert.Contains("Synthetic failure", log.Message);
+            Assert.Equal(1, (await Result(s.Tenant, good)).Status);
+        }
+        finally { await db.ExecuteAsync("DROP TRIGGER dbo.TST_fail_match"); }
+    }
+
+    [InternalSqlFact]
     public async Task SmsPaymentsAreNotMatched()
     {
         await using var s = await Start(databases);

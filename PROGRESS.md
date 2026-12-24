@@ -4,7 +4,7 @@ Part 3 of the M-Pesa automation design. Settings › Payment links › **Match r
 
 **Migration:** tenant **024_auto_matching_receipts.sql** (company_details.AutoMatch; payment_inbox matchstate/matchedutc/mpesaid; dbo.payment_receipt_queue). Pending on deployed databases; it applies on the next Development API restart.
 
-**Verification:** full backend suite **303/303 passed** (19 new tests); three leftover isolated test databases were dropped. Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
+**Verification:** full backend suite **305/305 passed** (21 new tests, including the final review fixes); leftover isolated test databases were dropped. Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
 
 **Handoff:** docs/modules/M24-auto-matching-receipts-handoff.md.
 
