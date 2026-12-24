@@ -50,6 +50,10 @@ builder.Services.AddSingleton<IDesktopSecretProtector>(new DesktopSecretProtecto
 builder.Services.AddHttpClient<ISmsApiSender, SmsApiSender>(client => client.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddScoped<ISmsTestSender, SmsTestSender>();
 builder.Services.AddScoped<ISmsReminderStore, SqlSmsReminderStore>();
+// M21 automation: settings, system account numbers and the automation log (one store serves all three).
+builder.Services.AddScoped<SqlAutomationStore>();
+builder.Services.AddScoped<IAutomationStore>(sp => sp.GetRequiredService<SqlAutomationStore>());
+builder.Services.AddScoped<IAutomationLog>(sp => sp.GetRequiredService<SqlAutomationStore>());
 // Confirmed reminder lists send on the server. Tests drain the queue explicitly instead of racing a background loop.
 builder.Services.AddSingleton<SmsReminderQueue>();
 if (builder.Configuration.GetValue("SmsReminders:BackgroundSending", !builder.Environment.IsEnvironment("Testing")))
@@ -238,6 +242,9 @@ reminders.MapGet("/batches/{id:guid}", async (Guid id, ISmsReminderStore store, 
 reminders.MapPost("/batches/{id:guid}/send-next", async (Guid id, bool? compact, ISmsReminderStore store, HttpContext ctx, CancellationToken ct) =>
     await store.SendNext(id, GetActor(ctx), ct, compact ?? false) is { } batch ? Results.Ok(batch) : Results.NotFound()).RequireAuthorization("messages.send").RequireRateLimiting("sms-reminders");
 app.MapPost("/api/settings/sms/test", async (SmsTestRequest request, ISmsTestSender sender, HttpContext ctx, CancellationToken ct) => Results.Ok(await sender.SendTest(request, GetActor(ctx), ct))).RequireAuthorization("messages.send").RequireRateLimiting("sms-test");
+// M21 automation log: every automatic action, newest first. From/to are EAT business dates.
+app.MapGet("/api/automation-log", async (DateTime? from, DateTime? to, string? kind, string? search, int? skip, int? take, IAutomationStore store, CancellationToken ct) =>
+    Results.Ok(await store.Log(from, to, kind, search, skip ?? 0, take ?? 15, ct))).RequireAuthorization("settings.read");
 // M10 M-Pesa API settings (desktop MpesaApiSettings); secrets are write-only.
 app.MapGet("/api/settings/mpesa-api", async (ISettingsStore store, CancellationToken ct) => await store.MpesaApi(ct) is { } s ? Results.Ok(s) : Results.NoContent()).RequireAuthorization("settings.read");
 app.MapPut("/api/settings/mpesa-api", async (MpesaApiSettingsUpdate update, ISettingsStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.SaveMpesaApi(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
