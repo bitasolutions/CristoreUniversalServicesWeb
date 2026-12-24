@@ -189,3 +189,17 @@ export interface UserAccount {
 }
 export interface UserCreate { username: string; role: string; password: string; extraPermissions: string[] }
 export interface UserChanges { role: string; enabled: boolean; extraPermissions: string[] }
+
+// M23 admin dashboard (GET /api/dashboard). Billed and outstanding match Who owes; collected matches Collections by date.
+export interface DashboardTiles {
+  activeCustomers: number; newThisMonth: number; inactiveCustomers: number; billed: number; collected: number;
+  outstanding: number; owingCustomers: number; mpesaToday: number; mpesaTodayCount: number; mpesaUnmatchedToday: number;
+}
+export interface DashboardMonth { month: number; billed: number; collected: number }
+export type DashboardAttentionKey = 'mpesa-unmatched' | 'zero-charges' | 'estate-no-charges' | 'must-change-password' | 'sms-key';
+export interface DashboardAttention { key: DashboardAttentionKey; count: number; text: string }
+export interface DashboardEstateRow { estateId: number | null; name: string; customers: number; billed: number; collected: number; outstanding: number }
+export interface DashboardView {
+  year: number; month: number; updatedEat: string; estateId: number | null; estateName: string | null; tiles: DashboardTiles;
+  months: DashboardMonth[]; attention: DashboardAttention[]; estates: DashboardEstateRow[]; total: DashboardEstateRow;
+}

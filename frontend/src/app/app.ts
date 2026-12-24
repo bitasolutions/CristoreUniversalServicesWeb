@@ -9,7 +9,7 @@ import { PasswordDialogComponent } from './features/login/password-dialog.compon
 import { IconComponent, IconName } from './shared/icon.component';
 
 /** A screen (route and the permission that shows it) or a group of screens (a submenu). */
-interface NavItem { label: string; icon?: IconName; route?: string; grant?: string; allGrants?: string[]; items?: NavItem[] }
+interface NavItem { label: string; icon?: IconName; route?: string; grant?: string; allGrants?: string[]; items?: NavItem[]; /** Admins only (M23). */ admin?: boolean }
 /** A Syncfusion menu item with the icon the item template draws. */
 type TopMenuItem = MenuItemModel & { icon?: IconName; items?: TopMenuItem[] };
 
@@ -19,6 +19,7 @@ type TopMenuItem = MenuItemModel & { icon?: IconName; items?: TopMenuItem[] };
  */
 const NAVIGATION: NavItem[] = [
   { label: 'Home', icon: 'home', route: '/' },
+  { label: 'Dashboard', icon: 'dashboard', route: '/dashboard', admin: true },
   { label: 'Estates', icon: 'estates', route: '/estates', grant: 'estates.read' },
   { label: 'Customers', icon: 'customers', items: [
     { label: 'Customers', route: '/customers', grant: 'customers.read' },
@@ -92,7 +93,7 @@ export class App {
 
   /** The item as the user may see it: screens they lack the permission for are dropped, and a top heading left with one screen becomes that screen. */
   private allowed(n: NavItem, top = true): TopMenuItem | null {
-    if (n.route) return (!n.grant || this.auth.can(n.grant)) && (!n.allGrants || n.allGrants.every(p => this.auth.can(p))) ? { id: n.route, text: n.label, icon: n.icon } : null;
+    if (n.route) return (!n.admin || this.auth.isAdmin()) && (!n.grant || this.auth.can(n.grant)) && (!n.allGrants || n.allGrants.every(p => this.auth.can(p))) ? { id: n.route, text: n.label, icon: n.icon } : null;
     const items = (n.items ?? []).map(i => this.allowed(i, false)).filter((i): i is TopMenuItem => i !== null);
     if (items.length === 0) return null;
     if (top && items.length === 1 && !items[0].items) return { ...items[0], icon: n.icon };

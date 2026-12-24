@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import { Routes } from '@angular/router';
 import { AuthService } from './core/auth.service';
-import { permissionGuard, sessionGuard } from './core/session.guard';
+import { adminGuard, permissionGuard, sessionGuard } from './core/session.guard';
 
 const invoices = () => import('./features/invoices/invoices-page.component').then(m => m.InvoicesPageComponent);
 const billing = () => import('./features/billing/billing-page.component').then(m => m.BillingPageComponent);
@@ -10,6 +10,7 @@ const mpesa = () => import('./features/mpesa/mpesa.component').then(m => m.Mpesa
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', canActivate: [sessionGuard], loadComponent: () => import('./features/home/home.component').then(m => m.HomeComponent), title: 'Home · Cristore Services Management' },
+  { path: 'dashboard', canActivate: [sessionGuard, adminGuard], loadComponent: () => import('./features/dashboard/dashboard.component').then(m => m.DashboardComponent), title: 'Dashboard · Cristore Services Management' },
   { path: 'estates', canActivate: [sessionGuard, permissionGuard('estates.read')], loadComponent: () => import('./features/estates/estates.component').then(m => m.EstatesComponent), title: 'Estates · Cristore Services Management' },
   { path: 'customers', pathMatch: 'full', canActivate: [sessionGuard, permissionGuard('customers.read')], loadComponent: () => import('./features/customers/customers.component').then(m => m.CustomersComponent), title: 'Customers · Cristore Services Management' },
   // Billing sections are separate screens under the top menu's Customers › Billing submenu (no tabs).

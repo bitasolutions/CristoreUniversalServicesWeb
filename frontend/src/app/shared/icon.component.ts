@@ -1,10 +1,11 @@
 import { Component, input } from '@angular/core';
 
-export type IconName = 'home' | 'estates' | 'customers' | 'balance' | 'access' | 'grid' | 'settings' | 'edit' | 'view' | 'opening' | 'charges' | 'messages' | 'mpesa' | 'delete' | 'download' | 'users' | 'key' | 'supplier' | 'chevron' | 'bank';
+export type IconName = 'home' | 'dashboard' | 'estates' | 'customers' | 'balance' | 'access' | 'grid' | 'settings' | 'edit' | 'view' | 'opening' | 'charges' | 'messages' | 'mpesa' | 'delete' | 'download' | 'users' | 'key' | 'supplier' | 'chevron' | 'bank';
 @Component({
   selector: 'app-icon', host: { class: 'inline-flex shrink-0' },
   template: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-full w-full">
     @switch (name()) {
+      @case ('dashboard') { <path d="M4 20V10m6 10V4m6 16v-7m4 7H2" /> }
       @case ('home') { <path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7" /> }
       @case ('estates') { <path d="M4 21V7h7V3h9v18M2 21h20M7 10h1m-1 4h1m-1 4h1m6-11h3m-3 4h3m-3 4h3m-3 4h3" /> }
       @case ('customers') { <circle cx="9" cy="7" r="3" /><path d="M3 21v-3a6 6 0 0 1 12 0v3zm14-17a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 4v3h-4" /> }
