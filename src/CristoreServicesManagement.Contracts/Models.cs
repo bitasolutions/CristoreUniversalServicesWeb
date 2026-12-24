@@ -61,9 +61,10 @@ public sealed record MpesaApiSettingsInput(string? Shortcode, string? HoCode, st
 public sealed record MpesaApiSettingsUpdate(string? Version, MpesaApiSettingsInput Changes);
 
 /// <summary>M08 desktop SmsTemplate (dbo.TblSms). Placeholders: the tokens the message uses, derived from the text on save.</summary>
-/// <summary>M09 desktop ProcessedMpesa (dbo.mpesa_details). Matched = status 1 (posted to the customer's statement).</summary>
+/// <summary>M09 desktop ProcessedMpesa (dbo.mpesa_details). Matched = status 1 (posted to the customer's statement). FromApi/BillRef (M22): received
+/// through a payment link or pull, and the account the customer typed.</summary>
 public sealed record MpesaPaymentView(int Id, string TransactionNumber, string? CustomerName, DateTime? EntryDate, string? TransactionDate,
-    string? TransactionTime, string? Tel, decimal? Amount, bool Matched, int MatchRevision = 0);
+    string? TransactionTime, string? Tel, decimal? Amount, bool Matched, int MatchRevision = 0, bool FromApi = false, string? BillRef = null);
 public sealed record MpesaPaymentPage(IReadOnlyList<MpesaPaymentView> Items, int Total, decimal TotalAmount);
 public sealed record MpesaPaymentQuery(DateTime? From, DateTime? To, string? Search, bool UnmatchedOnly);
 /// <summary>Owner decision (19 Dec 2026): only unmatched payments can be deleted; a reason is required and audited.</summary>

@@ -62,7 +62,7 @@ public sealed class MpesaTests(IsolatedTenantDatabases databases)
         using var zip = new ZipArchive(await export.Content.ReadAsStreamAsync());
         using var sheet = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
         var xml = await sheet.ReadToEndAsync();
-        foreach (var expected in new[] { prefix + "A", prefix + "B", prefix + "C", "Unmatched", "Matched", ">1500.00<" }) Assert.Contains(expected, xml);
+        foreach (var expected in new[] { prefix + "A", prefix + "B", prefix + "C", "Unmatched", "Matched", ">1500.00<", "Account typed", "Source", ">SMS<" }) Assert.Contains(expected, xml);
         Assert.NotNull(zip.GetEntry("xl/workbook.xml"));
     }
 

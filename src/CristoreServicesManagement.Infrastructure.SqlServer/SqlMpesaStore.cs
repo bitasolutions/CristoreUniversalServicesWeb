@@ -21,7 +21,8 @@ public sealed class SqlMpesaStore(ITenantConnectionFactory connections, TimeProv
     private const string Columns = """
         idvouchermpesa AS Id, transaction_number AS TransactionNumber, customer_name AS CustomerName, entry_date AS EntryDate,
         transaction_date AS TransactionDate, transaction_time AS TransactionTime, tel AS Tel, amount AS Amount, CONVERT(bit, CASE WHEN status=1 THEN 1 ELSE 0 END) AS Matched,
-        (SELECT ISNULL(MAX(m.paymentid),0) FROM dbo.mpesa_billing_payment m WHERE m.mpesaid=mpesa_details.idvouchermpesa) AS MatchRevision
+        (SELECT ISNULL(MAX(m.paymentid),0) FROM dbo.mpesa_billing_payment m WHERE m.mpesaid=mpesa_details.idvouchermpesa) AS MatchRevision,
+        ISNULL(FromApi,0) AS FromApi, BillRefNumber AS BillRef
         """;
     private const string Where = """
         WHERE (@from IS NULL OR entry_date>=@from) AND (@to IS NULL OR entry_date<=@to) AND (@unmatched=0 OR ISNULL(status,0)<>1)

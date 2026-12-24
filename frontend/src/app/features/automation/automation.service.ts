@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { AccountNumberSmsResult, Api, AssignNumbersResult, AutomationLogPage, AutomationSettings, AutomationSettingsInput } from '../../api';
+import { AccountNumberSmsResult, Api, AssignNumbersResult, AutomationLogPage, AutomationSettings, AutomationSettingsInput, PaymentLinkSettings, PaymentLinkSettingsUpdate, PaymentLinksCreated } from '../../api';
 
 export interface AutomationLogQuery { from: string; to: string; kind: string; search: string; skip: number; take: number }
 
@@ -11,6 +11,12 @@ export class AutomationService {
   save(version: string, changes: AutomationSettingsInput): Promise<AutomationSettings> {
     return this.api.request<AutomationSettings>('/settings/automation', { version, changes }, 'PUT');
   }
+  /** M22 payment links. */
+  paymentLinks(): Promise<PaymentLinkSettings> { return this.api.request<PaymentLinkSettings>('/settings/payment-links'); }
+  savePaymentLinks(update: PaymentLinkSettingsUpdate): Promise<PaymentLinkSettings> {
+    return this.api.request<PaymentLinkSettings>('/settings/payment-links', update, 'PUT');
+  }
+  newPaymentLinks(): Promise<PaymentLinksCreated> { return this.api.request<PaymentLinksCreated>('/settings/payment-links/new', {}); }
   assignNumbers(): Promise<AssignNumbersResult> { return this.api.request<AssignNumbersResult>('/settings/automation/assign-numbers', {}); }
   /** A real SMS (messages.send; 5 a minute). */
   sendAccountNumber(customerId: number): Promise<AccountNumberSmsResult> {

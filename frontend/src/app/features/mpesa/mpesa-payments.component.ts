@@ -55,11 +55,11 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMo
             <app-icon name="mpesa" class="h-10 w-10 text-slate-400" /><p>No M-Pesa payments for these dates and filters.</p>
           </div>
         } @else {
-          <table class="w-full min-w-[900px] border-collapse text-sm">
+          <table class="w-full min-w-[1080px] border-collapse text-sm">
             <thead class="sticky top-0 z-[1] bg-slate-100 text-left text-xs font-semibold text-slate-600">
               <tr>
                 <th scope="col" class="px-3 py-2">Trx number</th><th scope="col" class="px-3 py-2">Customer</th><th scope="col" class="px-3 py-2">Entry date</th>
-                <th scope="col" class="px-3 py-2">Trx date</th><th scope="col" class="px-3 py-2">Trx time</th><th scope="col" class="px-3 py-2">Tel</th>
+                <th scope="col" class="px-3 py-2">Trx date</th><th scope="col" class="px-3 py-2">Trx time</th><th scope="col" class="px-3 py-2">Tel</th><th scope="col" class="px-3 py-2">Account typed</th><th scope="col" class="px-3 py-2">Source</th>
                 <th scope="col" class="px-3 py-2 text-right">Amount</th><th scope="col" class="px-3 py-2">Status</th>
                 <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
               </tr>
@@ -73,6 +73,8 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMo
                   <td class="whitespace-nowrap px-3 py-2 tabular-nums">{{ p.transactionDate?.trim() || '-' }}</td>
                   <td class="whitespace-nowrap px-3 py-2 tabular-nums">{{ p.transactionTime || '-' }}</td>
                   <td class="whitespace-nowrap px-3 py-2 tabular-nums">{{ p.tel || '-' }}</td>
+                  <td class="max-w-32 truncate px-3 py-2" [title]="p.billRef ?? ''">{{ p.billRef || '-' }}</td>
+                  <td class="whitespace-nowrap px-3 py-2" [title]="p.fromApi ? 'Received through a payment link or pull' : 'Copied from an M-Pesa SMS'">{{ p.fromApi ? 'API' : 'SMS' }}</td>
                   <td class="px-3 py-2 text-right tabular-nums">{{ p.amount === null ? '-' : (p.amount | number: '1.2-2') }}</td>
                   <td class="px-3 py-2"><span class="rounded-full px-2 py-0.5 text-xs" [class]="p.matched ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-800'">{{ p.matched ? 'Matched' : 'Unmatched' }}</span></td>
                   <td class="px-3 py-1 text-right">

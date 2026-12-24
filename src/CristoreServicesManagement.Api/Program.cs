@@ -308,8 +308,8 @@ app.MapGet("/api/mpesa/payments", async (DateTime? from, DateTime? to, string? s
 app.MapGet("/api/mpesa/payments/export", async (DateTime? from, DateTime? to, string? search, bool? unmatched, IMpesaStore store, CancellationToken ct) =>
 {
     var rows = await store.PaymentsForExport(new MpesaPaymentQuery(from, to, search, unmatched ?? false), ct);
-    var bytes = XlsxWriter.Write("M-Pesa payments", ["Id", "Trx number", "Customer", "Entry date", "Trx date", "Trx time", "Tel", "Amount", "Status"],
-        rows.Select(r => (IReadOnlyList<object?>)[r.Id, r.TransactionNumber.Trim(), r.CustomerName, r.EntryDate, r.TransactionDate?.Trim(), r.TransactionTime, r.Tel, r.Amount, r.Matched ? "Matched" : "Unmatched"]));
+    var bytes = XlsxWriter.Write("M-Pesa payments", ["Id", "Trx number", "Customer", "Entry date", "Trx date", "Trx time", "Tel", "Account typed", "Source", "Amount", "Status"],
+        rows.Select(r => (IReadOnlyList<object?>)[r.Id, r.TransactionNumber.Trim(), r.CustomerName, r.EntryDate, r.TransactionDate?.Trim(), r.TransactionTime, r.Tel, r.BillRef, r.FromApi ? "API" : "SMS", r.Amount, r.Matched ? "Matched" : "Unmatched"]));
     return Results.File(bytes, XlsxWriter.ContentType, $"MpesaPayments-{from:yyyyMMdd}-{to:yyyyMMdd}.xlsx");
 }).RequireAuthorization("mpesa.read");
 app.MapPost("/api/mpesa/payments/{id:int}/delete", async (int id, MpesaDeleteRequest request, IMpesaStore store, HttpContext ctx, CancellationToken ct) =>

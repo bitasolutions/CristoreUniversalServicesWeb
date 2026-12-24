@@ -148,6 +148,17 @@ export interface SmsTestResult { sent: boolean; mobile: string; description: str
 /** M21 automation: company letter for system account numbers, Require ID number, and the automation log (times are UTC). */
 export interface AutomationSettings { accountPrefix: string | null; prefixLocked: boolean; requireIdNo: boolean; nextNumber: number; customersWithoutNumber: number; version: string }
 export interface AutomationSettingsInput { accountPrefix: string | null; requireIdNo: boolean }
+/** M22 payment links settings; secrets are never returned. */
+export interface PaymentLinkSettings {
+  isPaybill: boolean; tillNumber: string | null; pullEnabled: boolean; linkSet: boolean; equityUsername: string | null;
+  equityPasswordSet: boolean; equityBillerCode: string | null; version: string;
+}
+export interface PaymentLinkSettingsUpdate {
+  version: string; isPaybill: boolean; tillNumber: string | null; pullEnabled: boolean; equityUsername: string | null;
+  newEquityPassword: string | null; equityBillerCode: string | null;
+}
+/** Shown once when generated. */
+export interface PaymentLinksCreated { c2bValidate: string; c2bConfirm: string; familyNotify: string; equityBase: string }
 export interface AssignNumbersResult { assigned: number; first: string | null; last: string | null; settings: AutomationSettings }
 export interface AccountNumberSmsResult { sent: boolean; mobile: string | null; message: string; description: string }
 export type AutomationStatus = 'done' | 'skipped' | 'failed';
@@ -161,6 +172,8 @@ export interface AutomationLogPage { items: AutomationLogEntry[]; total: number 
 export interface MpesaPayment {
   id: number; transactionNumber: string; customerName: string | null; entryDate: string | null; transactionDate: string | null;
   transactionTime: string | null; tel: string | null; amount: number | null; matched: boolean; matchRevision: number;
+  /** M22: received through a payment link or pull (not copied from an SMS), and the account the customer typed. */
+  fromApi: boolean; billRef: string | null;
 }
 export interface MpesaPaymentPage { items: MpesaPayment[]; total: number; totalAmount: number }
 /** M09: desktop MpesaFullMessages (dbo.mpesa_message). */

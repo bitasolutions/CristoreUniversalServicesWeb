@@ -1,4 +1,6 @@
 using System.Net;
+using CristoreServicesManagement.Contracts;
+using CristoreServicesManagement.Domain;
 using CristoreServicesManagement.Api.Payments;
 using Dapper;
 using Microsoft.Data.SqlClient;
@@ -107,5 +109,29 @@ public sealed class PaymentInboxProcessingTests(IsolatedTenantDatabases database
         Assert.Equal(("failed", "TST200005"), (failed.Status, failed.Reference));
         Assert.Equal(0, await s.Drain());
         Assert.Empty(await Payments(databases.TenantA));
+    }
+
+    [InternalSqlFact]
+    public async Task ApiPaymentsShowSourceAndAccountTyped()
+    {
+        await using (var s = await Start())
+        {
+            await s.Post("c2b/confirm", M22.C2b("TST200006", bill: "U44"));
+            await s.Drain();
+        }
+        var today = BusinessTime.Today(DateTimeOffset.UtcNow).ToString("yyyy-MM-dd");
+        await using (var db = new SqlConnection(databases.TenantA))
+            await db.ExecuteAsync("INSERT dbo.mpesa_details(transaction_number, customer_name, amount, status, entry_date) VALUES('TST200007', 'SMS COPY', 50, 0, @today)", new { today });
+        var (host, client) = await M12.SignIn(databases);
+        await using (host) using (client)
+        {
+            var page = await M12.Read<MpesaPaymentPage>(await client.GetAsync($"/api/mpesa/payments?from={today}&to={today}&search=TST20000"));
+            var api = Assert.Single(page.Items, p => p.TransactionNumber == "TST200006");
+            Assert.True(api.FromApi);
+            Assert.Equal("U44", api.BillRef);
+            var sms = Assert.Single(page.Items, p => p.TransactionNumber == "TST200007");
+            Assert.False(sms.FromApi);
+            Assert.Null(sms.BillRef);
+        }
     }
 }
