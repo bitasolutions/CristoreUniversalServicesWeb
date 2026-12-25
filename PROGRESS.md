@@ -1,4 +1,14 @@
-# Latest: M25 Monthly balance reminders — ready for owner UI testing (25 December 2026)
+# Latest: M26 Automation simulator — ready for owner UI testing (25 December 2026)
+
+Admin-only **Settings › Automation simulator**. **Payment** tab: enter a made-up M-Pesa payment (Paybill or Buy Goods, amount, phone, payer name, account typed; or fill from a customer) and see what the automatic jobs would do — received, matched (to whom and why, or why not, with candidates), posted (month, owed before/after), acknowledgement (receipt or thank-you text and number) and the exact log lines. It runs the real intake and matching code in a transaction that is always rolled back: nothing is saved or sent. "As if auto matching / receipts were on" and the other mode apply inside the preview only. **Pull now** fetches M-Pesa payments at once. **Reminders** tab: who this month's automatic reminder would go to, with text and grouped skip reasons; nothing written. **Real test run** tab (only when `Simulator:RealRun` is on — default in Development, never in Production — and the company's database is listed in `Simulator:RealRunDatabases`, empty by default): a SIM… test payment through the real path with a real receipt SMS, and Run reminders now (once a month, respects on/off); both audited. Do not list live companies: the Development API is connected to live KijaniWaste.
+
+**Migration:** none.
+
+**Verification:** full backend suite **340/340 passed** (15 new tests); leftover isolated test databases dropped. Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
+
+**Handoff:** docs/modules/M26-automation-simulator-handoff.md.
+
+# Previous: M25 Monthly balance reminders — ready for owner UI testing (25 December 2026)
 
 Part E of the M-Pesa automation design. Settings › Company settings › **Monthly reminders** (off by default): day of the month 1–28, time (EAT, default 09:00) and the SMS template. Only companies that switch it on are touched. A new background scheduler checks every company every 5 minutes; on the set day at or after the set time it queues the balance reminder for every active customer who owes (SMS allowed, valid unshared mobile, current-year billing), once per company per month, and the existing SMS reminder sender sends it in the background through the SMS API. Balances are re-checked just before each send; a missed day catches up the same month only; turning it on or moving the day never sends a backlog; switching it off stops the rest of a list still sending; a blocked run (no SMS API, mobile-app gateway, template gone) retries once a day. Every recipient and a monthly summary are in the automation log (kind Reminders); the card shows the last and next run.
 
