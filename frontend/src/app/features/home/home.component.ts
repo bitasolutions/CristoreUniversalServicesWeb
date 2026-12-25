@@ -25,7 +25,8 @@ const GROUPS: ModuleGroup[] = [
   { title: 'Reports', dot: 'bg-violet-600', modules: [
     { name: 'Collections by date', icon: 'balance', description: 'Every payment recorded between dates, with totals by day and mode.', grants: ['billing.read'], route: '/customers/billing/collections' },
     { name: 'Who owes', icon: 'balance', description: 'Current balances by estate and payment period; print or Excel.', grants: ['billing.read'], route: '/customers/billing/who-owes' },
-    { name: 'Estate statements', icon: 'view', description: 'Yearly statements by estate, printed in one PDF.', grants: ['billing.read'], route: '/customers/billing/estate-statements' }
+    { name: 'Estate statements', icon: 'view', description: 'Yearly statements by estate, printed in one PDF.', grants: ['billing.read'], route: '/customers/billing/estate-statements' },
+    { name: 'Profit & Loss', icon: 'bank', description: 'Money received less expenses by type, for any dates; print or Excel.', grants: ['accounts.read', 'expenses.read'], all: true, route: '/accounts/profit-loss' }
   ] },
   { title: 'Payments & messaging', dot: 'bg-emerald-600', modules: [
     { name: 'M-Pesa', icon: 'mpesa', description: 'Received M-Pesa payments and raw messages, with Excel export.', grants: ['mpesa.read', 'mpesa.delete'], route: '/mpesa/payments' },

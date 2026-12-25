@@ -46,7 +46,8 @@ const NAVIGATION: NavItem[] = [
     { label: 'Expense types', route: '/accounts/expense-types', grant: 'expenses.read' },
     { label: 'Services', route: '/accounts/services', grant: 'services.read' },
     { label: 'Money accounts', route: '/accounts/money', grant: 'accounts.read' },
-    { label: 'Income', route: '/accounts/income', grant: 'accounts.read' }] },
+    { label: 'Income', route: '/accounts/income', grant: 'accounts.read' },
+    { label: 'Profit & Loss', route: '/accounts/profit-loss', allGrants: ['accounts.read', 'expenses.read'] }] },
   { label: 'Suppliers', icon: 'supplier', items: [
     { label: 'Suppliers', route: '/suppliers', grant: 'expenses.read' },
     { label: 'Payables', route: '/suppliers/payables', grant: 'expenses.read' }] },

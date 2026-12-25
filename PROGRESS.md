@@ -1,4 +1,14 @@
-# Latest: M26 Automation simulator — ready for owner UI testing (25 December 2026)
+# Latest: M27 Profit & Loss — ready for owner UI testing (25 December 2026)
+
+Read-only **Accounts › Profit & Loss** (and a Home Reports card) for any dates up to one year, default this month to today (EAT). **Income** = money received: Regular payments (net of reversals and payment corrections) and Invoice payments (net of reversals) — the same total as Accounts › Income. **Expenses** = every expense dated in the range (paid or pay-later bill) by expense type ("No type" for untyped). **Profit** = income − expenses; a negative result shows as **Loss** in red. Print (PDF with company header) and Excel. Visible to users with both accounts.read and expenses.read (Admin always); the print header endpoint also opens to them. The desktop sp_PnL is not used (its profit was always 0). **Income screen fix:** payment corrections (CustomerPaymentEdit) now count as income, Source "Payment correction".
+
+**Migration:** none.
+
+**Verification:** full backend suite **347/347 passed** (5 new tests); leftover isolated test databases dropped. Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
+
+**Handoff:** docs/modules/M27-profit-loss-handoff.md.
+
+# Previous: M26 Automation simulator — ready for owner UI testing (25 December 2026)
 
 Admin-only **Settings › Automation simulator**. **Payment** tab: enter a made-up M-Pesa payment (Paybill or Buy Goods, amount, phone, payer name, account typed; or fill from a customer) and see what the automatic jobs would do — received, matched (to whom and why, or why not, with candidates), posted (month, owed before/after), acknowledgement (receipt or thank-you text and number) and the exact log lines. It runs the real intake and matching code in a transaction that is always rolled back: nothing is saved or sent. "As if auto matching / receipts were on" and the other mode apply inside the preview only. **Pull now** fetches M-Pesa payments at once. **Reminders** tab: who this month's automatic reminder would go to, with text and grouped skip reasons; nothing written. **Real test run** tab (only when `Simulator:RealRun` is on — default in Development, never in Production — and the company's database is listed in `Simulator:RealRunDatabases`, empty by default): a SIM… test payment through the real path with a real receipt SMS, and Run reminders now (once a month, respects on/off); both audited. Do not list live companies: the Development API is connected to live KijaniWaste.
 

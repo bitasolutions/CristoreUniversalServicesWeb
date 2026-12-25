@@ -27,10 +27,14 @@ export function paymentFields(): PaymentFields {
   });
 }
 
-/** M13 income: money received into the accounts (regular and invoice payments, net of reversals). */
-export interface IncomeLine { id: number; date: string; accountName: string; source: 'Regular payment' | 'Invoice payment'; sourceId: number; description: string; amount: number; username: string }
+/** M13 income: money received into the accounts (regular and invoice payments, net of reversals; M27: payment corrections count). */
+export interface IncomeLine { id: number; date: string; accountName: string; source: 'Regular payment' | 'Payment correction' | 'Invoice payment'; sourceId: number; description: string; amount: number; username: string }
 export interface IncomePage { items: IncomeLine[]; total: number; totalAmount: number; byAccount: { accountName: string; amount: number }[] }
 export interface IncomeFilter { from: string; to: string; accountId: number | null; source: '' | 'regular' | 'invoice' }
+
+/** M27 Profit & Loss: income received (as Income), expenses by expense date and type, profit = income - expenses. */
+export interface ProfitLossLine { label: string; amount: number }
+export interface ProfitLossReport { from: string; to: string; income: ProfitLossLine[]; totalIncome: number; expenses: ProfitLossLine[]; totalExpenses: number; profit: number }
 
 @Injectable({ providedIn: 'root' })
 export class MoneyService {
@@ -43,6 +47,9 @@ export class MoneyService {
     if (f.accountId !== null) q.set('accountId', String(f.accountId));
     if (f.source) q.set('source', f.source);
     return this.api.request<IncomePage>(`/money/income?${q}`);
+  }
+  profitLoss(from: string, to: string): Promise<ProfitLossReport> {
+    return this.api.request<ProfitLossReport>(`/reports/profit-loss?${new URLSearchParams({ from, to })}`);
   }
   movements(id: number, skip: number, take: number): Promise<MoneyMovementPage> {
     return this.api.request<MoneyMovementPage>(`/money-accounts/${id}/movements?skip=${skip}&take=${take}`);

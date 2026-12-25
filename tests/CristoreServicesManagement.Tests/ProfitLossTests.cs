@@ -103,6 +103,8 @@ public sealed class ProfitLossTests(IsolatedTenantDatabases databases)
         {
             var (host, client) = await M12.SignIn(databases, perms); await using var _h = host; using var _c = client;
             Assert.Equal(expected, (await client.GetAsync(url)).StatusCode);
+            // The printed P&L carries the company header, so P&L readers may read it without billing.read.
+            Assert.Equal(expected, (await client.GetAsync("/api/billing/print-header")).StatusCode);
         }
         var (ah, ac) = await M12.SignIn(databases); await using var _ah = ah; using var _ac = ac;
         Assert.Equal(HttpStatusCode.OK, (await ac.GetAsync(url)).StatusCode);

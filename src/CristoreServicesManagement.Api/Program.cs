@@ -115,6 +115,9 @@ builder.Services.AddAuthorization(o => { foreach (var p in Permissions.All) o.Ad
     // M07: roles and their default permissions are changed by Admin only (users.manage alone could escalate itself).
     o.AddPolicy("roles.write", policy => policy.RequireAuthenticatedUser().RequireRole("admin"));
     o.AddPolicy("admin", policy => policy.RequireAuthenticatedUser().RequireRole("admin"));
+    // M27: the company header is printed on billing reports and on the Profit & Loss (accounts.read + expenses.read).
+    o.AddPolicy("print-header", policy => policy.RequireAuthenticatedUser().RequireAssertion(context => TenantSession.HasPermission(context.User, "billing.read")
+        || (TenantSession.HasPermission(context.User, "accounts.read") && TenantSession.HasPermission(context.User, "expenses.read"))));
     // M12: the account list (names and balances) is needed by anyone who moves money, not only by money-account readers.
     o.AddPolicy("money-accounts.list", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
         new[] { "accounts.read", "expenses.write", "expenses.pay", "payments.receive", "billing.payments", "billing.edit" }.Any(p => TenantSession.HasPermission(context.User, p)))); });
@@ -459,7 +462,7 @@ app.MapPost("/api/billing/monthly/{rowId:int}/months/{month:int}", async (int ro
 app.MapGet("/api/billing/edits/{id:int}", async (int id, IBillingStore store, CancellationToken ct) => await store.MonthEdit(id, ct) is { } e ? Results.Ok(e) : Results.NotFound()).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/entries", async (string? search, string? account, DateTime? from, DateTime? to, string? mode, string? kind, int? skip, int? take, IBillingStore store, CancellationToken ct) =>
     Results.Ok(await store.Entries(search, from, to, mode, kind, skip ?? 0, take ?? 15, ct, account))).RequireAuthorization("billing.read");
-app.MapGet("/api/billing/print-header", async (IBillingStore store, CancellationToken ct) => Results.Ok(await store.PrintHeader(ct))).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/print-header", async (IBillingStore store, CancellationToken ct) => Results.Ok(await store.PrintHeader(ct))).RequireAuthorization("print-header");
 app.MapGet("/api/billing/customers/{account}/months", async (string account, IBillingStore store, CancellationToken ct) => Results.Ok(await store.OpenMonths(account, ct))).RequireAuthorization("billing.read");
 // M23 admin dashboard (owner: admins only). Read-only; figures match Who owes and Collections by date.
 app.MapGet("/api/dashboard", async (int? year, int? month, int? estateId, IDashboardStore store, CancellationToken ct) =>
