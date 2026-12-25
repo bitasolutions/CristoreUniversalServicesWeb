@@ -1,5 +1,5 @@
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
-import { API_BASE_URL, ApiError, AutomationSettings, CompanySettings, MpesaApiSettings, PaymentLinkSettings, SmsSettings } from '../../api';
+import { API_BASE_URL, ApiError, AutomationSettings, CompanySettings, MonthlyReminderSettings, MpesaApiSettings, PaymentLinkSettings, SmsSettings } from '../../api';
 import { AuthService } from '../../core/auth.service';
 import { IconComponent } from '../../shared/icon.component';
 import { CompanyDialogComponent, CompanySection } from './company-dialog.component';
@@ -9,11 +9,14 @@ import { SmsTestDialogComponent } from './sms-test-dialog.component';
 import { SettingsService } from './settings.service';
 import { AutomationDialogComponent } from './automation-dialog.component';
 import { PaymentLinksDialogComponent } from './payment-links-dialog.component';
+import { MonthlyRemindersDialogComponent } from './monthly-reminders-dialog.component';
 import { AutomationService } from '../automation/automation.service';
 
 /** M06/M10 tenant settings: company header + logo, WhatsApp & payments, SMS, M-Pesa API. Read-only cards; each edit opens a modal. */
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
 @Component({
-  selector: 'app-settings', imports: [IconComponent, CompanyDialogComponent, SmsDialogComponent, MpesaApiDialogComponent, SmsTestDialogComponent, AutomationDialogComponent, PaymentLinksDialogComponent], host: { class: 'workspace-screen' },
+  selector: 'app-settings', imports: [IconComponent, CompanyDialogComponent, SmsDialogComponent, MpesaApiDialogComponent, SmsTestDialogComponent, AutomationDialogComponent, PaymentLinksDialogComponent, MonthlyRemindersDialogComponent], host: { class: 'workspace-screen' },
   template: `
     <header class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 pb-3">
       <h1 class="flex min-w-0 items-center gap-2 text-lg font-semibold"><app-icon name="settings" class="h-6 w-6 text-blue-700" />Company settings</h1>
@@ -136,6 +139,19 @@ import { AutomationService } from '../automation/automation.service';
               </dl>
             } @else { <p class="text-sm text-slate-500">{{ paymentLinksError() || 'Not loaded.' }}</p> }
           </section>
+          <section class="rounded-md border border-slate-300 bg-white p-4" aria-labelledby="monthly-reminders-title">
+            <div class="mb-3 flex items-center gap-2">
+              <h2 id="monthly-reminders-title" class="text-base font-semibold">Monthly reminders</h2>
+              <button type="button" class="secondary ml-auto" (click)="monthlyOpen.set(true)">{{ canWrite() ? 'Edit' : 'View' }}</button>
+            </div>
+            @if (monthly(); as m) {
+              <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                <dt class="text-slate-500">Status</dt><dd>@if (m.enabled) {On — day {{ m.day }} at {{ m.time }}, template {{ m.templateTitle || '(missing)' }}} @else {Off}</dd>
+                <dt class="text-slate-500">Last run</dt><dd>{{ lastRun(m) }}</dd>
+                <dt class="text-slate-500">Next run</dt><dd>{{ m.nextRunEat ? when(m.nextRunEat) : '-' }}</dd>
+              </dl>
+            } @else { <p class="text-sm text-slate-500">{{ monthlyError() || 'Not loaded.' }}</p> }
+          </section>
         </div>
       }
     </div>
@@ -145,6 +161,7 @@ import { AutomationService } from '../automation/automation.service';
     <app-sms-test-dialog [open]="smsTestOpen()" (closed)="smsTestOpen.set(false)" />
     <app-automation-dialog [open]="automationOpen()" [canWrite]="canWrite()" (changed)="automation.set($event)" (closed)="automationOpen.set(false)" />
     <app-payment-links-dialog [open]="paymentLinksOpen()" [canWrite]="canWrite()" [canGenerate]="auth.isAdmin()" (changed)="paymentLinks.set($event)" (closed)="paymentLinksOpen.set(false)" />
+    <app-monthly-reminders-dialog [open]="monthlyOpen()" [canWrite]="canWrite()" (changed)="monthly.set($event)" (closed)="monthlyOpen.set(false)" />
   `
 })
 export class SettingsComponent implements OnInit {
@@ -168,6 +185,9 @@ export class SettingsComponent implements OnInit {
   readonly paymentLinksOpen = signal(false);
   readonly paymentLinks = signal<PaymentLinkSettings | null>(null);
   readonly paymentLinksError = signal('');
+  readonly monthlyOpen = signal(false);
+  readonly monthly = signal<MonthlyReminderSettings | null>(null);
+  readonly monthlyError = signal('');
   private readonly automationApi = inject(AutomationService);
   readonly canSend = computed(() => this.auth.can('messages.send'));
   readonly section = signal<CompanySection>('header');
@@ -188,6 +208,9 @@ export class SettingsComponent implements OnInit {
       this.paymentLinksError.set('');
       try { this.paymentLinks.set(await this.automationApi.paymentLinks()); }
       catch (e) { this.paymentLinks.set(null); this.paymentLinksError.set(e instanceof ApiError ? e.message : 'Payment link settings could not be loaded.'); }
+      this.monthlyError.set('');
+      try { this.monthly.set(await this.automationApi.monthlyReminders()); }
+      catch (e) { this.monthly.set(null); this.monthlyError.set(e instanceof ApiError ? e.message : 'Monthly reminder settings could not be loaded.'); }
     } catch (error) {
       this.error.set(error instanceof ApiError ? error.message : 'Settings could not be loaded.');
     } finally { this.loading.set(false); }
@@ -195,6 +218,20 @@ export class SettingsComponent implements OnInit {
 
   /** Desktop test WhatsApp: opens WhatsApp Web with the test message (the desktop also pressed send for the user). */
   whatsAppTestUrl(number: string): string { return `https://web.whatsapp.com/send?phone=${encodeURIComponent(number)}&text=${encodeURIComponent('This is Test Message')}`; }
+  /** "March 2041 — 120 sent, 15 skipped, 1 failed"; EAT wall-clock values, so no time zone conversion. */
+  lastRun(m: MonthlyReminderSettings): string {
+    const r = m.lastRun;
+    if (!r) return 'None yet';
+    const month = `${MONTHS[r.month - 1]} ${r.year}`;
+    if (r.status === 'blocked') return `${month} — blocked: ${r.message ?? ''}`;
+    if (r.status === 'sending') return `${month} — sending (${r.queued} queued, ${r.skipped} skipped)`;
+    return `${month} — ${r.sent ?? 0} sent, ${r.skipped} skipped, ${r.failed ?? 0} failed`;
+  }
+  when(eat: string): string {
+    const [date, time] = eat.split('T');
+    const [y, mo, d] = date.split('-').map(Number);
+    return `${d} ${MONTHS[mo - 1]} ${y} ${time.slice(0, 5)}`;
+  }
   editCompany(section: CompanySection): void { this.section.set(section); this.companyOpen.set(true); }
   onCompany(company: CompanySettings): void { this.company.set(company); }
 }

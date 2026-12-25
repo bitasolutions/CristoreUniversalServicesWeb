@@ -13,7 +13,7 @@ import { reportSheet } from '../billing/statement-workbook';
 import { AutomationLogQuery, AutomationService } from './automation.service';
 
 const PAGE = 15;
-const KINDS = [{ value: '', label: 'All' }, { value: 'numbers', label: 'Numbers' }, { value: 'account-sms', label: 'Account SMS' },
+const KINDS = [{ value: '', label: 'All' }, { value: 'numbers', label: 'Numbers' }, { value: 'account-sms', label: 'Account SMS' }, { value: 'reminder', label: 'Reminders' },
   { value: 'intake', label: 'Payments received' }, { value: 'pull', label: 'Pull' }, { value: 'match', label: 'Matching' }, { value: 'receipt', label: 'Receipts' }];
 const kindLabel = (kind: string) => KINDS.find(k => k.value === kind)?.label ?? kind;
 /** Times are stored in UTC and shown in EAT. */

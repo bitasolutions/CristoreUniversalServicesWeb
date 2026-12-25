@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { AccountNumberSmsResult, Api, AssignNumbersResult, AutomationLogPage, AutomationSettings, AutomationSettingsInput, PaymentLinkSettings, PaymentLinkSettingsUpdate, PaymentLinksCreated } from '../../api';
+import { AccountNumberSmsResult, Api, AssignNumbersResult, AutomationLogPage, AutomationSettings, AutomationSettingsInput, MonthlyReminderSettings, MonthlyReminderSettingsUpdate, PaymentLinkSettings, PaymentLinkSettingsUpdate, PaymentLinksCreated } from '../../api';
 
 export interface AutomationLogQuery { from: string; to: string; kind: string; search: string; skip: number; take: number }
 
@@ -15,6 +15,11 @@ export class AutomationService {
   paymentLinks(): Promise<PaymentLinkSettings> { return this.api.request<PaymentLinkSettings>('/settings/payment-links'); }
   savePaymentLinks(update: PaymentLinkSettingsUpdate): Promise<PaymentLinkSettings> {
     return this.api.request<PaymentLinkSettings>('/settings/payment-links', update, 'PUT');
+  }
+  /** M25 monthly balance reminders. */
+  monthlyReminders(): Promise<MonthlyReminderSettings> { return this.api.request<MonthlyReminderSettings>('/settings/monthly-reminders'); }
+  saveMonthlyReminders(update: MonthlyReminderSettingsUpdate): Promise<MonthlyReminderSettings> {
+    return this.api.request<MonthlyReminderSettings>('/settings/monthly-reminders', update, 'PUT');
   }
   newPaymentLinks(): Promise<PaymentLinksCreated> { return this.api.request<PaymentLinksCreated>('/settings/payment-links/new', {}); }
   assignNumbers(): Promise<AssignNumbersResult> { return this.api.request<AssignNumbersResult>('/settings/automation/assign-numbers', {}); }

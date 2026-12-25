@@ -159,6 +159,13 @@ export interface PaymentLinkSettingsUpdate {
   version: string; isPaybill: boolean; tillNumber: string | null; pullEnabled: boolean; equityUsername: string | null;
   newEquityPassword: string | null; equityBillerCode: string | null; autoMatch: boolean;
 }
+/** M25 monthly balance reminders. Times are EAT wall-clock (nextRunEat has no zone). */
+export interface MonthlyRunSummary { year: number; month: number; status: 'sending' | 'done' | 'blocked'; queued: number; skipped: number; sent: number | null; failed: number | null; message: string | null }
+export interface MonthlyReminderSettings {
+  enabled: boolean; day: number; time: string; templateId: number | null; templateTitle: string | null;
+  lastRun: MonthlyRunSummary | null; nextRunEat: string | null; version: string;
+}
+export interface MonthlyReminderSettingsUpdate { enabled: boolean; day: number; time: string; templateId: number | null; version: string }
 /** Shown once when generated. */
 export interface PaymentLinksCreated { c2bValidate: string; c2bConfirm: string; familyNotify: string; equityBase: string }
 export interface AssignNumbersResult { assigned: number; first: string | null; last: string | null; settings: AutomationSettings }
