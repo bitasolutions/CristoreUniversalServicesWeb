@@ -4,7 +4,7 @@ Admin-only **Settings › Automation simulator**. **Payment** tab: enter a made-
 
 **Migration:** none.
 
-**Verification:** full backend suite **340/340 passed** (15 new tests); leftover isolated test databases dropped. Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
+**Verification:** full backend suite **342/342 passed** (17 new tests, including the final review fixes); leftover isolated test databases dropped. Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
 
 **Handoff:** docs/modules/M26-automation-simulator-handoff.md.
 

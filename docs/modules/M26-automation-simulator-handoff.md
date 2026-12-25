@@ -79,7 +79,7 @@ Restart the Development API after changing the setting. This also applies pendin
 
 ## Tests
 
-`AutomationSimulatorTests` (7) and `AutomationSimulatorRunTests` (8):
+`AutomationSimulatorTests` (9) and `AutomationSimulatorRunTests` (8); full suite 342/342:
 - the preview leaves nothing behind, even when the rehearsal fails half way;
 - for the same payment, the preview gives the same customer, month, log line and receipt text as the real job, for every Paybill and Buy Goods case, two candidates, and no match;
 - "pretend" settings stay inside the preview;
@@ -87,6 +87,7 @@ Restart the Development API after changing the setting. This also applies pendin
 - the reminder preview writes nothing, and works with no saved template;
 - real runs are refused off the allowlist (database name matched case-insensitively), work on a listed database, and are not mapped by default;
 - Run reminders now queues only once a month, and does nothing when off;
-- Pull now is Admin only.
+- Pull now is Admin only;
+- final review fixes: the preview takes the billing lock before touching settings (so it cannot deadlock a real payment being matched), and shows only its own log lines and SMS.
 
 The existing M22/M24/M25 tests pass unchanged after splitting intake and matching so the simulator can share their transaction.

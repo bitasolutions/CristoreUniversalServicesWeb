@@ -116,6 +116,9 @@ public sealed partial class SqlAutomationSimulator(ITenantConnectionFactory conn
         var tx = await c.BeginTransactionAsync(ct);
         try
         {
+            // The billing lock first, in the same order as the real matcher (lock, then settings rows), so a preview can never
+            // deadlock a real payment that is being matched (final review).
+            await BillingLock.Take(c, tx, ct);
             if (mode is { } p)
                 await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.tblMpesaApiAuth SET IsPaybill = @p", new { p }, tx, cancellationToken: ct));
             if (input.AsIfAutoMatch)
@@ -144,8 +147,8 @@ public sealed partial class SqlAutomationSimulator(ITenantConnectionFactory conn
                 var (status, mpesaId) = await c.QuerySingleAsync<(string, int?)>(new CommandDefinition(
                     "SELECT status, mpesaid FROM dbo.payment_inbox WHERE id = @inboxId", new { inboxId }, tx, cancellationToken: ct));
                 var intakeLine = await c.QueryFirstOrDefaultAsync<string>(new CommandDefinition(
-                    "SELECT TOP (1) message FROM dbo.automation_log WHERE id > @logFrom AND kind = @kind ORDER BY id DESC",
-                    new { logFrom, kind = AutomationKinds.Intake }, tx, cancellationToken: ct)) ?? "";
+                    "SELECT TOP (1) message FROM dbo.automation_log WHERE id > @logFrom AND kind = @kind AND reference = @id ORDER BY id DESC",
+                    new { logFrom, kind = AutomationKinds.Intake, id }, tx, cancellationToken: ct)) ?? "";
                 stored = status == "done" && mpesaId is not null;
                 Add("received", stored ? "done" : "skipped", intakeLine);
             }
@@ -189,12 +192,12 @@ public sealed partial class SqlAutomationSimulator(ITenantConnectionFactory conn
 
             var receipts = (await Safe(() => c.QueryAsync<Queued>(new CommandDefinition("""
                 SELECT kind AS Kind, status AS Status, phone AS Phone, ISNULL(message,'') AS Message, error AS Error
-                FROM dbo.payment_receipt_queue WHERE id > @queueFrom ORDER BY id
-                """, new { queueFrom }, tx, cancellationToken: ct)))).Select(r => new SimulatedReceipt(r.Kind, r.Status, r.Phone, r.Message, r.Error)).ToList();
+                FROM dbo.payment_receipt_queue WHERE id > @queueFrom AND transactionid = @id ORDER BY id
+                """, new { queueFrom, id }, tx, cancellationToken: ct)))).Select(r => new SimulatedReceipt(r.Kind, r.Status, r.Phone, r.Message, r.Error)).ToList();
             var log = (await Safe(() => c.QueryAsync<Logged>(new CommandDefinition("""
                 SELECT kind AS Kind, status AS Status, account AS Account, ISNULL(message,'') AS Message
-                FROM dbo.automation_log WHERE id > @logFrom ORDER BY id
-                """, new { logFrom }, tx, cancellationToken: ct)))).Select(l => new SimulatedLogLine(l.Kind, l.Status, l.Account, l.Message)).ToList();
+                FROM dbo.automation_log WHERE id > @logFrom AND reference = @id ORDER BY id
+                """, new { logFrom, id }, tx, cancellationToken: ct)))).Select(l => new SimulatedLogLine(l.Kind, l.Status, l.Account, l.Message)).ToList();
 
             if (receipts.Count > 0)
             {

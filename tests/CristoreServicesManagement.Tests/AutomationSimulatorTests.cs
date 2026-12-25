@@ -200,4 +200,50 @@ public sealed partial class AutomationSimulatorTests(IsolatedTenantDatabases dat
         Assert.Equal(HttpStatusCode.BadRequest, mode.StatusCode);
         Assert.Contains("Mode: paybill or buygoods.", await mode.Content.ReadAsStringAsync());
     }
+
+    // Final review #1: the preview takes the billing lock before changing settings rows, in the same order as the real matcher.
+    [InternalSqlFact]
+    public async Task PreviewTakesBillingLockBeforeSettings()
+    {
+        await using var s = await Begin(autoMatch: false);
+        await using var holder = new SqlConnection(s.Tenant);
+        await holder.OpenAsync();
+        await using var tx = holder.BeginTransaction();
+        await holder.ExecuteAsync("EXEC sys.sp_getapplock @Resource=N'cristore-billing', @LockMode=N'Exclusive', @LockOwner=N'Transaction'", transaction: tx);
+        var preview = s.Client.PostAsJsonAsync(Url, Input(account: s.SysNo, asIfAutoMatch: true));
+        await Task.Delay(1500);
+        // What MatchOne does while it holds the lock: read the settings row.
+        var autoMatch = await holder.ExecuteScalarAsync<bool>(new CommandDefinition(
+            "SELECT TOP (1) AutoMatch FROM dbo.company_details ORDER BY idcompany", transaction: tx, commandTimeout: 10));
+        Assert.False(autoMatch);
+        tx.Commit();
+        var response = await preview;
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("done", Step(await M12.Read<PaymentSimulation>(response), "matched"));
+    }
+
+    // Final review #2: rows of other payments written meanwhile are never shown as the simulated payment's.
+    [InternalSqlFact]
+    public async Task PreviewShowsOnlyItsOwnRows()
+    {
+        await using var s = await Begin(paybill: false, autoMatch: false, thanks: true);
+        await using var db = new SqlConnection(s.Tenant);
+        await db.ExecuteAsync("""
+            CREATE TRIGGER dbo.tr_sim_other ON dbo.automation_log AFTER INSERT AS
+            IF NOT EXISTS (SELECT 1 FROM inserted WHERE reference = 'TSTOTHER')
+            BEGIN
+                INSERT dbo.automation_log(recordedutc,kind,status,reference,message) VALUES(SYSUTCDATETIME(),'intake','done','TSTOTHER','other payment');
+                INSERT dbo.payment_receipt_queue(mpesaid,transactionid,phone,message,kind,status,createdutc) VALUES(0,'TSTOTHER','254700000009','other payment','thanks','pending',SYSUTCDATETIME());
+            END
+            """);
+        try
+        {
+            var p = await Preview(s, Input(phone: Msisdn(s.Phone), name: "SOME PAYER"));
+            Assert.DoesNotContain(p.Log, l => l.Message == "other payment");
+            Assert.DoesNotContain(p.Receipts, r => r.Message == "other payment");
+            Assert.Equal("thanks", Assert.Single(p.Receipts).Kind);
+            Assert.StartsWith("M-Pesa: KSh", p.Steps.Single(x => x.Key == "received").Message);
+        }
+        finally { await db.ExecuteAsync("DROP TRIGGER dbo.tr_sim_other"); }
+    }
 }
