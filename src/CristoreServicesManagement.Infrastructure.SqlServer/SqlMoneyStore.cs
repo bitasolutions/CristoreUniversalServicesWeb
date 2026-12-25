@@ -106,13 +106,17 @@ public sealed class SqlMoneyStore(ITenantConnectionFactory connections, TimeProv
         return new(items, total, account.OpeningBalance, account.Balance);
     }
 
-    // Income = regular payments (CustomerPayment, reversals negative) and invoice payments (InvoicePayment; their reversals are the only
-    // 'Reversal' movements, written by M12 receipt reversal). Expense movements are not income.
-    private const string IncomeFrom = """
+    // Income = regular payments (CustomerPayment, reversals negative; CustomerPaymentEdit = the +/- difference of a corrected amount, M27)
+    // and invoice payments (InvoicePayment; their reversals are the only 'Reversal' movements, written by M12 receipt reversal).
+    // Expense movements are not income. The P&L (M27) uses the same kinds so both screens agree.
+    internal const string IncomeKinds = "'CustomerPayment','CustomerPaymentEdit','InvoicePayment','Reversal'";
+    internal const string RegularKinds = "'CustomerPayment','CustomerPaymentEdit'";
+
+    private const string IncomeFrom = $"""
         FROM dbo.money_movement m JOIN dbo.money_account a ON a.id=m.accountid
-        WHERE m.sourcekind IN ('CustomerPayment','InvoicePayment','Reversal') AND m.[date] BETWEEN @from AND @to
+        WHERE m.sourcekind IN ({IncomeKinds}) AND m.[date] BETWEEN @from AND @to
           AND (@accountId IS NULL OR m.accountid=@accountId)
-          AND (@source IS NULL OR (@source='regular' AND m.sourcekind='CustomerPayment') OR (@source='invoice' AND m.sourcekind IN ('InvoicePayment','Reversal')))
+          AND (@source IS NULL OR (@source='regular' AND m.sourcekind IN ({RegularKinds})) OR (@source='invoice' AND m.sourcekind IN ('InvoicePayment','Reversal')))
         """;
 
     public async Task<IncomePage> Income(DateTime from, DateTime to, int? accountId, string? source, int skip, int take, CancellationToken ct)
@@ -128,7 +132,7 @@ public sealed class SqlMoneyStore(ITenantConnectionFactory connections, TimeProv
             "SELECT a.name AS AccountName, SUM(m.amount) AS Amount " + IncomeFrom + " GROUP BY a.name ORDER BY a.name", args, cancellationToken: ct));
         var rows = await c.QueryAsync<IncomeLineView>(new CommandDefinition("""
             SELECT m.id AS Id, m.[date] AS [Date], a.name AS AccountName,
-              CASE WHEN m.sourcekind='CustomerPayment' THEN 'Regular payment' ELSE 'Invoice payment' END AS Source,
+              CASE m.sourcekind WHEN 'CustomerPayment' THEN 'Regular payment' WHEN 'CustomerPaymentEdit' THEN 'Payment correction' ELSE 'Invoice payment' END AS Source,
               m.sourceid AS SourceId, m.description AS Description, m.amount AS Amount, m.username AS Username
             """ + " " + IncomeFrom + " ORDER BY m.[date] DESC, m.id DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY", args, cancellationToken: ct));
         return new(rows.ToList(), totals.Total, totals.Amount ?? 0, byAccount.ToList());
