@@ -78,6 +78,19 @@ API: `GET /api/settings/monthly-reminders` (`settings.read`) and `PUT` (`setting
 next run moment (EAT). Saving On requires a template that still exists. Saving writes the audit event
 `MonthlyRemindersSaved` (a real user does this).
 
+### Off means nothing happens (as with auto matching)
+
+The setting is per company (per tenant database) and is **Off by default**, also for every existing and future
+tenant after migration 025. The scheduler reads it first for each tenant on every pass:
+
+- **Off**: nothing is done for that tenant: no run row, no list, no SMS and no log line. A tenant that never
+  switches it on is never touched beyond that one settings read.
+- **Switched off while a month's list is still sending**: the remaining automatic recipients are not sent. At their
+  turn the sender marks each `Skipped` "Monthly reminders are switched off." and writes a `skipped` log line, the way
+  auto matching skips a waiting payment with "Auto matching is off". The run then finishes with its summary.
+- Switching it back on the same month does not resend: that month's run already exists.
+- The setting has no effect on lists sent by hand on the SMS reminders screen.
+
 ### No surprise sends
 
 This month's scheduled moment = day `ReminderDay` at `ReminderTime` EAT. A run for the month starts only when
@@ -137,6 +150,8 @@ items (or whose batch expired) is set to `done` with counts and writes the summa
   `DrainTenant(Guid)` in a tenant scope: `FinishRuns`, then `RunDue`; on "started" it calls `SmsReminderQueue.Wake()`.
   Failures are logged once per outage per tenant, like `SmsReminderQueue`.
 - New `MonthlyReminderDispatcher : BackgroundService` polling every **5 minutes** (first pass at start-up).
+- The hosted service runs for every active tenant, but only acts for tenants whose setting is On (see "Off means
+  nothing happens").
   Registered when `MonthlyReminders:BackgroundScheduling` is true (default: not Testing).
 - The existing `SmsReminderDispatcher` sends the queued items (15 s poll, woken on start).
 

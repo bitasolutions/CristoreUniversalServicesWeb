@@ -30,6 +30,8 @@
 3. Customer pays between queueing and sending → item Blocked, failed log line, no SMS. Test: `PaymentAfterQueueingBlocksThatReminder`.
 4. SMS API not configured on the day → run `blocked`, one failed line, retried once next day and succeeds when fixed. Test: `BlockedRunRetriesNextDay`.
 5. Month rollover: a run never catches up into the next month (on the 1st, last month's missed run is not sent). Test: `MissedMonthIsNotSentNextMonth`.
+6. A tenant that has not switched reminders on (default Off) → the scheduler creates no run row, no batch, no log line and sends nothing, even long after the day. Tests: `OffTenantIsNeverTouched`, `SchedulerSkipsTenantWithRemindersOff`.
+7. Switched off while the month's list is sending → remaining automatic recipients Skipped "Monthly reminders are switched off.", no SMS; manual M19 lists unaffected. Test: `SwitchingOffStopsQueuedAutomaticReminders`.
 
 ---
 
@@ -84,6 +86,8 @@
 
 `RunDue` order: read settings → `NotDue` unless on and `IsDue` → Serializable tx + `BillingLock.Take` → existing run for (year, month): `sending`/`done` → `NotDue`; `blocked` with `attemptdate = today` → `NotDue` → config/template/app-mode check (blocked → upsert row `blocked`, `attemptdate=today`, `message`, one `failed` log "Monthly reminders not sent: {reason}", return `Blocked`) → `OwingRows` → none: insert `done` row, summary log, `NothingOwed` → `Preview(c, tx, new(templateId, rows, null, null), config, ct)` → insert batch (`actorid=0, automatic=1`, `previewversion=preview.Version`) and items as in `Create` → `skipped` log line per ineligible item with its reason → upsert run row `sending` with `batchid`, `queued`, `skipped` → commit → `Started`.
 
+`Dispatch` gate: when `saved.Automatic` and `company_details.ReminderEnabled = 0`, the claimed item is set `Skipped` "Monthly reminders are switched off." (no Preview, no HTTP) with a `skipped` log line. Manual batches never read this setting.
+
 `Dispatch` addition: after the final state is known (blocked before send, or gateway outcome), if `saved.Automatic`, write one log line (`done` "Monthly reminder sent (KSh {balance:N2})" for Accepted, else `failed` with the description), with customer account and mobile. Load account/balance with the pending item.
 
 `FinishRuns`: for each `sending` run whose batch has no `Pending`/`Dispatching` item, or whose `expiresutc ≤ now` (first mark remaining `Pending` items `Blocked` "This batch expired…" with a failed log line each) → count Accepted (sent), Skipped (skipped), others (failed) → `status='done'`, `finishedutc`, summary log line (`done`).
@@ -98,7 +102,9 @@
   - `MissedMonthIsNotSentNextMonth`: enabled since Feb, clock 1 Apr 00:05 with day 28 → NotDue (March missed, no March run created); `Settings().LastRun` null.
   - `NothingOwedWritesDoneSummary`: no owing customers → NothingOwed, run `done`, summary "March 2033: 0 sent, 0 skipped, 0 failed".
   - `ManualListsDoNotWriteAutomationLog`: an M19 manual Create + drain writes no `reminder` log lines.
-- [ ] **Step 2: Run** filter `MonthlyReminderTests` — Expected: the 9 new tests FAIL (NotImplementedException / assertions).
+  - `OffTenantIsNeverTouched`: settings left at default (Off), owing customers, clock 5 Mar 2033 09:00 and again 28 Mar → `RunDue` = NotDue each time; no `monthly_reminder_run` row, no automatic batch, no `reminder` log line, no gateway payload.
+  - `SwitchingOffStopsQueuedAutomaticReminders`: 2 owing, `RunDue` Started, save settings Off, drain → 0 payloads, both items Skipped "Monthly reminders are switched off.", 2 `skipped` log lines; `FinishRuns` → summary "March 2033: 0 sent, 2 skipped, 0 failed"; a manual M19 list created afterwards still sends.
+- [ ] **Step 2: Run** filter `MonthlyReminderTests` — Expected: the 11 new tests FAIL (NotImplementedException / assertions).
 - [ ] **Step 3: Implement** as above.
 - [ ] **Step 4: Run** filter `MonthlyReminderTests|SmsReminder` — Expected: all pass, `leftover=0`.
 - [ ] **Step 5: Commit** `feat(reminders): monthly run queues automatic reminder lists`.
@@ -112,10 +118,11 @@
 
 **Interfaces:**
 - Consumes: `IMonthlyReminderStore.FinishRuns`, `RunDue`; `SmsReminderQueue.Wake()`.
-- Produces: `public sealed class MonthlyReminderScheduler(IServiceScopeFactory scopes, SmsReminderQueue queue, ILogger<MonthlyReminderScheduler> logger)` with `Task DrainAll(CancellationToken)` and `Task<MonthlyRunOutcome> DrainTenant(Guid tenantId, CancellationToken)` (FinishRuns then RunDue; Wake on Started); `MonthlyReminderDispatcher : BackgroundService` polling every `TimeSpan.FromMinutes(5)`, first pass immediately, per-tenant failures logged once per outage (copy the `failing` set pattern of `SmsReminderQueue`).
+- Produces: `public sealed class MonthlyReminderScheduler(IServiceScopeFactory scopes, SmsReminderQueue queue, ILogger<MonthlyReminderScheduler> logger)` with `Task DrainAll(CancellationToken)` and `Task<MonthlyRunOutcome> DrainTenant(Guid tenantId, CancellationToken)` (FinishRuns then RunDue; Wake on Started); `MonthlyReminderDispatcher : BackgroundService` polling every `TimeSpan.FromMinutes(5)`, first pass immediately, per-tenant failures logged once per outage (copy the `failing` set pattern of `SmsReminderQueue`). No Wake and no work for a tenant whose setting is Off.
 
 - [ ] **Step 1: Write failing tests:**
   - `SchedulerStartsRunForTenant`: `Services.GetRequiredService<MonthlyReminderScheduler>().DrainTenant(tenantId)` = Started; then `SmsReminderQueue.DrainTenant` sends 1.
+  - `SchedulerSkipsTenantWithRemindersOff`: tenant A On, tenant B Off (both with owing customers, past the day) → `DrainAll` starts A's run only; tenant B has no run row, batch or log line.
   - `SchedulerDrainAllSurvivesBrokenTenant`: `DrainAll` with the second test tenant unmigrated for 025 (or its database renamed in the registry) still starts the run for tenant A.
 - [ ] **Step 2: Run** filter — Expected: FAIL (type missing).
 - [ ] **Step 3: Implement.**
