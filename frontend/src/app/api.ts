@@ -212,3 +212,27 @@ export interface DashboardView {
   year: number; month: number; updatedEat: string; estateId: number | null; estateName: string | null; tiles: DashboardTiles;
   months: DashboardMonth[]; attention: DashboardAttention[]; estates: DashboardEstateRow[]; total: DashboardEstateRow;
 }
+
+/** M26 automation simulator. mode: 'paybill' | 'buygoods' | null (the company's own). paidAtEat: local EAT 'yyyy-MM-ddTHH:mm'. */
+export interface SimulatedPaymentInput {
+  mode: 'paybill' | 'buygoods' | null; amount: number; phone: string | null; name: string | null; account: string | null;
+  paidAtEat: string | null; asIfAutoMatch: boolean; asIfReceipts: boolean;
+}
+export type SimulationState = 'done' | 'skipped' | 'not-reached' | 'failed';
+export interface SimulationStep { key: 'received' | 'matched' | 'posted' | 'acknowledgement'; state: SimulationState; message: string }
+export interface SimulatedPosting { account: string; name: string; year: number; month: number; amount: number; owedBefore: number | null; owedAfter: number | null }
+export interface SimulatedReceipt { kind: 'receipt' | 'thanks'; status: string; phone: string | null; message: string; error: string | null }
+export interface SimulatedLogLine { kind: string; status: string; account: string | null; message: string }
+export interface PaymentSimulation {
+  transactionId: string; paybill: boolean; steps: SimulationStep[]; matchReason: string | null;
+  candidates: { account: string; name: string }[]; posting: SimulatedPosting | null; receipts: SimulatedReceipt[]; log: SimulatedLogLine[];
+}
+export interface MonthlyReminderPreviewRow { rowId: number | null; account: string; name: string; balance: number | null; mobile: string | null; message: string; eligible: boolean; reason: string | null }
+export interface MonthlyReminderPreview {
+  enabled: boolean; templateId: number | null; templateTitle: string | null; blockedReason: string | null;
+  owing: number; eligible: number; skipped: number; skipReasons: { reason: string; count: number }[]; rows: MonthlyReminderPreviewRow[];
+}
+export interface RealRunStatus { allowed: boolean; reason: string | null }
+export interface TestPaymentQueued { transactionId: string }
+export interface ReminderRunNowResult { outcome: 'started' | 'already-ran' | 'off' | 'blocked' | 'nothing-owed'; message: string }
+export interface PullNowResult { fetched: number }

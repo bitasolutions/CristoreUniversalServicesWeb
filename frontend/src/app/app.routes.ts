@@ -43,5 +43,6 @@ export const routes: Routes = [
   { path: 'users', canActivate: [sessionGuard, permissionGuard('users.manage')], loadComponent: () => import('./features/access/access.component').then(m => m.AccessComponent), title: 'Users and roles · Cristore Services Management' },
   { path: 'settings', canActivate: [sessionGuard, permissionGuard('settings.read')], loadComponent: () => import('./features/settings/settings.component').then(m => m.SettingsComponent), title: 'Company settings · Cristore Services Management' },
   { path: 'automation-log', canActivate: [sessionGuard, permissionGuard('settings.read')], loadComponent: () => import('./features/automation/automation-log.component').then(m => m.AutomationLogComponent), title: 'Automation log · Cristore Services Management' },
+  { path: 'automation-simulator', canActivate: [sessionGuard, adminGuard], loadComponent: () => import('./features/automation/automation-simulator.component').then(m => m.AutomationSimulatorComponent), title: 'Automation simulator · Cristore Services Management' },
   { path: '**', redirectTo: '' }
 ];

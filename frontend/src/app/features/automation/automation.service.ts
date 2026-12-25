@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { AccountNumberSmsResult, Api, AssignNumbersResult, AutomationLogPage, AutomationSettings, AutomationSettingsInput, MonthlyReminderSettings, MonthlyReminderSettingsUpdate, PaymentLinkSettings, PaymentLinkSettingsUpdate, PaymentLinksCreated } from '../../api';
+import { AccountNumberSmsResult, Api, AssignNumbersResult, AutomationLogPage, AutomationSettings, AutomationSettingsInput, MonthlyReminderPreview, MonthlyReminderSettings, MonthlyReminderSettingsUpdate, PaymentLinkSettings, PaymentLinkSettingsUpdate, PaymentLinksCreated, PaymentSimulation, PullNowResult, RealRunStatus, ReminderRunNowResult, SimulatedPaymentInput, TestPaymentQueued } from '../../api';
 
 export interface AutomationLogQuery { from: string; to: string; kind: string; search: string; skip: number; take: number }
 
@@ -27,6 +27,16 @@ export class AutomationService {
   sendAccountNumber(customerId: number): Promise<AccountNumberSmsResult> {
     return this.api.request<AccountNumberSmsResult>(`/customers/${customerId}/send-account-number`, {});
   }
+  /** M26 simulator (Admin only). Previews save and send nothing. */
+  previewPayment(input: SimulatedPaymentInput): Promise<PaymentSimulation> { return this.api.request<PaymentSimulation>('/automation/simulate/payment', input); }
+  previewReminders(templateId: number | null): Promise<MonthlyReminderPreview> {
+    return this.api.request<MonthlyReminderPreview>('/automation/simulate/reminders' + (templateId ? `?templateId=${templateId}` : ''));
+  }
+  pullNow(): Promise<PullNowResult> { return this.api.request<PullNowResult>('/automation/pull-now', {}); }
+  realRunStatus(): Promise<RealRunStatus> { return this.api.request<RealRunStatus>('/automation/simulate/real-run'); }
+  /** Real test run: saves the payment and really sends the receipt SMS (allow-listed test databases only). */
+  queueTestPayment(input: SimulatedPaymentInput): Promise<TestPaymentQueued> { return this.api.request<TestPaymentQueued>('/automation/simulate/real-run/payment', input); }
+  runRemindersNow(): Promise<ReminderRunNowResult> { return this.api.request<ReminderRunNowResult>('/automation/simulate/real-run/reminders', {}); }
   log(q: AutomationLogQuery): Promise<AutomationLogPage> {
     const p = new URLSearchParams({ from: q.from, to: q.to, skip: String(q.skip), take: String(q.take) });
     if (q.kind) p.set('kind', q.kind);

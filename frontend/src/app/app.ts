@@ -53,7 +53,8 @@ const NAVIGATION: NavItem[] = [
   { label: 'Users', icon: 'users', route: '/users', grant: 'users.manage' },
   { label: 'Settings', icon: 'settings', items: [
     { label: 'Company settings', route: '/settings', grant: 'settings.read' },
-    { label: 'Automation log', route: '/automation-log', grant: 'settings.read' }] }
+    { label: 'Automation log', route: '/automation-log', grant: 'settings.read' },
+    { label: 'Automation simulator', route: '/automation-simulator', admin: true }] }
 ];
 
 @Component({
