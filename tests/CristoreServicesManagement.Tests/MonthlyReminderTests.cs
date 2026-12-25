@@ -93,7 +93,8 @@ public sealed class MonthlyReminderTests(IsolatedTenantDatabases databases)
             """);
     }
 
-    internal static async Task<H> Begin(IsolatedTenantDatabases databases, HttpMessageHandler? sms = null, bool smsSettings = true, DateTimeOffset? start = null)
+    internal static async Task<H> Begin(IsolatedTenantDatabases databases, HttpMessageHandler? sms = null, bool smsSettings = true, DateTimeOffset? start = null,
+        IReadOnlyDictionary<string, string>? settings = null)
     {
         var tenant = databases.TenantA;
         await Reset(tenant);
@@ -104,7 +105,7 @@ public sealed class MonthlyReminderTests(IsolatedTenantDatabases databases)
             await db.ExecuteAsync("INSERT dbo.tblsmssettings(apiaddress,apikey,senderid,partnerid) VALUES('https://sms.example.test/send',@key,'SENDER','1234')", new { key });
         var templateId = await db.QuerySingleAsync<int>("INSERT dbo.TblSms(templatetype,messagetitle,template) OUTPUT inserted.id VALUES('Sms','TST MONTHLY',@TemplateText)", new { TemplateText });
         var clock = new Clock { Instant = start ?? Eat(2041, 3, 5, 9, 0) };
-        var host = new TenantApiHost(databases) { Clock = clock, SmsGateway = sms };
+        var host = new TenantApiHost(databases) { Clock = clock, SmsGateway = sms, Settings = settings ?? new Dictionary<string, string>() };
         var user = await host.Seed("admin");
         var client = host.Client(); await host.Login(client, user); await TestHost.Csrf(client);
         return new(host, client, clock, tenant, databases.TenantAId, templateId);

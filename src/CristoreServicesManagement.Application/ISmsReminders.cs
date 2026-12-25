@@ -35,7 +35,7 @@ public interface IReceiptStore
 }
 
 /// <summary>What one scheduler pass did for a tenant's monthly balance reminders.</summary>
-public enum MonthlyRunOutcome { NotDue, Started, Blocked, NothingOwed }
+public enum MonthlyRunOutcome { NotDue, Started, Blocked, NothingOwed, AlreadyRan, Off }
 
 /// <summary>
 /// M25 monthly balance reminders for the current tenant: the settings, and the scheduler's two steps. A tenant with the
@@ -47,6 +47,10 @@ public interface IMonthlyReminderStore
     Task<MonthlyReminderSettingsView> SaveSettings(MonthlyReminderSettingsUpdate update, Actor actor, CancellationToken ct);
     /// <summary>Queues this month's automatic reminder list when it is due; Started when recipients are waiting to be sent.</summary>
     Task<MonthlyRunOutcome> RunDue(CancellationToken ct);
+    /// <summary>M26 real test run: queues this month's list now, ignoring the set day and time (Off when switched off, AlreadyRan once done).</summary>
+    Task<MonthlyRunOutcome> RunNow(CancellationToken ct);
+    /// <summary>M26: who this month's run would queue, read-only. <paramref name="templateId"/> overrides the saved template for the preview.</summary>
+    Task<MonthlyReminderPreview> PreviewMonth(int? templateId, CancellationToken ct);
     /// <summary>Closes sending runs whose lists are finished (or expired) and writes their summary line. Returns runs closed.</summary>
     Task<int> FinishRuns(CancellationToken ct);
 }

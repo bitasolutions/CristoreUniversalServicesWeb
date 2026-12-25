@@ -13,7 +13,7 @@ namespace CristoreServicesManagement.Tests;
 [Collection("Internal tenant SQL")]
 public sealed class PaymentPullTests(IsolatedTenantDatabases databases)
 {
-    private sealed class Safaricom : HttpMessageHandler
+    internal sealed class Safaricom : HttpMessageHandler
     {
         public List<(string Path, string? Auth, string Body)> Calls { get; } = [];
         public HttpStatusCode QueryStatus { get; set; } = HttpStatusCode.OK;

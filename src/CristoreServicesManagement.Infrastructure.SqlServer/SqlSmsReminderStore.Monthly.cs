@@ -129,12 +129,18 @@ public sealed partial class SqlSmsReminderStore
               """, args, tx, cancellationToken: ct));
     }
 
-    public async Task<MonthlyRunOutcome> RunDue(CancellationToken ct)
+    public Task<MonthlyRunOutcome> RunDue(CancellationToken ct) => Run(false, ct);
+
+    /// <summary>M26 real test run: as RunDue but ignoring the set day and time; still off when switched off, and once a month.</summary>
+    public Task<MonthlyRunOutcome> RunNow(CancellationToken ct) => Run(true, ct);
+
+    private async Task<MonthlyRunOutcome> Run(bool ignoreSchedule, CancellationToken ct)
     {
         await using var c = await Open(ct);
         // Off (the default) means this tenant is not touched: nothing is written, nothing is queued.
-        bool Due(MonthlySettings s, DateTime at) => s.Enabled && MonthlyReminderRules.IsDue(at, s.DayOrDefault, s.TimeOrDefault, s.SinceEat);
-        if (!Due(await ReadMonthly(c, null, false, ct), NowEat)) return MonthlyRunOutcome.NotDue;
+        bool Due(MonthlySettings s, DateTime at) => s.Enabled && (ignoreSchedule || MonthlyReminderRules.IsDue(at, s.DayOrDefault, s.TimeOrDefault, s.SinceEat));
+        var current = await ReadMonthly(c, null, false, ct);
+        if (!Due(current, NowEat)) return ignoreSchedule ? MonthlyRunOutcome.Off : MonthlyRunOutcome.NotDue;
         var config = await sender.Configuration(ct);
         var now = NowEat;
         var today = now.Date;
@@ -146,10 +152,10 @@ public sealed partial class SqlSmsReminderStore
             FROM dbo.monthly_reminder_run WITH (UPDLOCK, HOLDLOCK) WHERE [year]=@Year AND [month]=@Month
             """, new { today.Year, today.Month }, tx, cancellationToken: ct));
         // A blocked month is tried again once a day until the month ends; a sending or finished month is never run again.
-        if (!Due(settings, now) || (run is not null && (run.Status != "blocked" || run.AttemptDate.Date == today)))
+        if (!Due(settings, now) || (run is not null && (run.Status != "blocked" || (!ignoreSchedule && run.AttemptDate.Date == today))))
         {
             await tx.CommitAsync(ct);
-            return MonthlyRunOutcome.NotDue;
+            return !ignoreSchedule ? MonthlyRunOutcome.NotDue : !settings.Enabled ? MonthlyRunOutcome.Off : MonthlyRunOutcome.AlreadyRan;
         }
 
         string? blocked = settings.TemplateId is null || settings.TemplateTitle is null ? "The saved SMS template is no longer available." : null;
@@ -208,6 +214,48 @@ public sealed partial class SqlSmsReminderStore
         await SaveRun(c, tx, run, today, "sending", id, queued, items.Count - queued, null, null, null, ct);
         await tx.CommitAsync(ct);
         return MonthlyRunOutcome.Started;
+    }
+
+    /// <summary>
+    /// M26 reminder preview: who this month's automatic run would queue, with the same list builder RunDue uses (OwingRows, then
+    /// Preview in parts of 5,000). Read-only and rolled back; no billing lock. Rows: the first 200.
+    /// </summary>
+    public async Task<MonthlyReminderPreview> PreviewMonth(int? templateId, CancellationToken ct)
+    {
+        await using var c = await Open(ct);
+        var settings = await ReadMonthly(c, null, false, ct);
+        var template = templateId ?? settings.TemplateId;
+        await using var tx = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        try
+        {
+            string? title = template == settings.TemplateId ? settings.TemplateTitle : await c.ExecuteScalarAsync<string?>(new CommandDefinition(
+                "SELECT messagetitle FROM dbo.TblSms WHERE id=@template AND templatetype='Sms'", new { template }, tx, cancellationToken: ct));
+            if (template is null || title is null)
+                return new(settings.Enabled, template, null, template is null ? NoTemplate : "The saved SMS template is no longer available.", 0, 0, 0, [], []);
+            var config = await sender.Configuration(ct);
+            var rows = await SqlBillingStore.OwingRows(c, tx, NowEat.Date, ct);
+            var items = new List<SmsReminderRecipient>();
+            string? blocked = null;
+            try
+            {
+                foreach (var chunk in rows.Chunk(5000))
+                {
+                    var preview = await Preview(c, tx, new SmsReminderInput(template.Value, chunk), config, ct);
+                    blocked ??= preview.BlockedReason;
+                    title = preview.TemplateTitle;
+                    items.AddRange(preview.Items);
+                }
+            }
+            catch (ArgumentException e) { blocked = e.Message; }
+            if (blocked is null && rows.Length > 0) blocked = config.Error;
+            var shared = items.Where(x => x.Mobile is not null).GroupBy(x => x.Mobile).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+            items = items.Select(x => x.Eligible && shared.Contains(x.Mobile) ? x with { Eligible = false, Reason = "This number occurs more than once in the selection." } : x).ToList();
+            var reasons = items.Where(x => !x.Eligible).GroupBy(x => x.Reason ?? "Not eligible for a reminder.")
+                .Select(g => new ReasonCount(g.Key, g.Count())).OrderByDescending(r => r.Count).ToList();
+            var eligible = items.Count(x => x.Eligible);
+            return new(settings.Enabled, template, title, blocked, rows.Length, eligible, items.Count - eligible, reasons, items.Take(200).ToList());
+        }
+        finally { await tx.RollbackAsync(CancellationToken.None); }
     }
 
     public async Task<int> FinishRuns(CancellationToken ct)

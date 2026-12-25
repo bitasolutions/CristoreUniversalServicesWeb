@@ -14,3 +14,13 @@ public sealed record SimulatedLogLine(string Kind, string Status, string? Accoun
 public sealed record PaymentSimulation(string TransactionId, bool Paybill, IReadOnlyList<SimulationStep> Steps,
     string? MatchReason, IReadOnlyList<SimulatedCandidate> Candidates, SimulatedPosting? Posting,
     IReadOnlyList<SimulatedReceipt> Receipts, IReadOnlyList<SimulatedLogLine> Log);
+
+public sealed record ReasonCount(string Reason, int Count);
+/// <summary>Rows: the first 200 of the list this month's automatic run would queue.</summary>
+public sealed record MonthlyReminderPreview(bool Enabled, int? TemplateId, string? TemplateTitle, string? BlockedReason,
+    int Owing, int Eligible, int Skipped, IReadOnlyList<ReasonCount> SkipReasons, IReadOnlyList<SmsReminderRecipient> Rows);
+public sealed record RealRunStatus(bool Allowed, string? Reason);
+public sealed record TestPaymentQueued(string TransactionId);
+/// <summary>Outcome: started | already-ran | off | blocked | nothing-owed.</summary>
+public sealed record ReminderRunNowResult(string Outcome, string Message);
+public sealed record PullNowResult(int Fetched);

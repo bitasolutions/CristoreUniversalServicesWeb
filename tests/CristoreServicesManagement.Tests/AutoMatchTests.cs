@@ -98,7 +98,8 @@ public sealed class AutoMatchTests(IsolatedTenantDatabases databases)
             """);
     }
 
-    internal static async Task<S> Start(IsolatedTenantDatabases databases, bool paybill = true, bool autoMatch = true, decimal januaryPaid = 100, HttpMessageHandler? sms = null)
+    internal static async Task<S> Start(IsolatedTenantDatabases databases, bool paybill = true, bool autoMatch = true, decimal januaryPaid = 100, HttpMessageHandler? sms = null,
+        IReadOnlyDictionary<string, string>? settings = null)
     {
         var tenant = databases.TenantA;
         await Reset(tenant);
@@ -108,7 +109,7 @@ public sealed class AutoMatchTests(IsolatedTenantDatabases databases)
                 UPDATE dbo.company_details SET AutoMatch=@autoMatch;
                 """, new { paybill, autoMatch });
         var secret = await M22.SetLink(tenant);
-        var host = new TenantApiHost(databases) { Clock = new Clock(), SmsGateway = sms };
+        var host = new TenantApiHost(databases) { Clock = new Clock(), SmsGateway = sms, Settings = settings ?? new Dictionary<string, string>() };
         var user = await host.Seed("admin");
         var client = host.Client(); await host.Login(client, user); await TestHost.Csrf(client);
         var estate = await M13.Estate(tenant);

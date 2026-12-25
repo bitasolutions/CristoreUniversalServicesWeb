@@ -17,8 +17,43 @@ namespace CristoreServicesManagement.Infrastructure.SqlServer;
 /// only sees committed rows, so nothing is sent.
 /// </summary>
 public sealed partial class SqlAutomationSimulator(ITenantConnectionFactory connections, TimeProvider clock, SqlPaymentIntakeStore intake,
-    SqlBillingStore billing) : IAutomationSimulator
+    SqlBillingStore billing, SimulatorOptions options) : IAutomationSimulator
 {
+    public const string NotTestDatabase = "Real test runs are only allowed on test databases.";
+    public const string RealRunOff = "Real test runs are off on this server.";
+
+    public async Task<RealRunStatus> RealRunStatus(CancellationToken ct)
+    {
+        if (!options.RealRun) return new(false, RealRunOff);
+        await using var c = (SqlConnection)await connections.OpenAsync(ct);
+        var allowed = options.Databases.Any(d => string.Equals(d?.Trim(), c.Database, StringComparison.OrdinalIgnoreCase));
+        return new(allowed, allowed ? null : NotTestDatabase);
+    }
+
+    public async Task<TestPaymentQueued> QueueTestPayment(SimulatedPaymentInput input, Actor actor, CancellationToken ct)
+    {
+        Validate(input with { Mode = null });
+        if (!(await RealRunStatus(ct)).Allowed) throw new UnauthorizedAccessException(NotTestDatabase);
+        var id = NewTransactionId();
+        await using var c = (SqlConnection)await connections.OpenAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var now = clock.GetUtcNow();
+        var shortCode = await StoreSql.Paybill(c, tx, ct);
+        var inboxId = await InsertInbox(c, tx, id, shortCode, Payload(input, id, shortCode, BusinessTime.Now(now)), now.UtcDateTime, ct);
+        await StoreSql.Audit(c, tx, clock, actor, "SimulatedPayment", "PaymentInbox", inboxId,
+            new { transactionId = id, input.Amount, input.Phone, input.Name, input.Account }, ct);
+        await tx.CommitAsync(ct);
+        return new(id);
+    }
+
+    public async Task AuditReminderRun(string outcome, Actor actor, CancellationToken ct)
+    {
+        await using var c = (SqlConnection)await connections.OpenAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        await StoreSql.Audit(c, tx, clock, actor, "SimulatedReminderRun", "MonthlyReminders", 0, new { outcome }, ct);
+        await tx.CommitAsync(ct);
+    }
+
     private const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
     internal static string NewTransactionId() =>

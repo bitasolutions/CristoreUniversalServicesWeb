@@ -68,6 +68,10 @@ builder.Services.AddScoped<IPaymentLinkSettingsStore>(sp => sp.GetRequiredServic
 builder.Services.AddScoped<SqlBillingStore>(sp => new SqlBillingStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IAutomationSimulator, SqlAutomationSimulator>();
+var simulatorOptions = new SimulatorOptions(
+    !builder.Environment.IsProduction() && builder.Configuration.GetValue("Simulator:RealRun", builder.Environment.IsDevelopment()),
+    builder.Configuration.GetSection("Simulator:RealRunDatabases").Get<string[]>() ?? []);
+builder.Services.AddSingleton(simulatorOptions);
 builder.Services.AddSingleton<IPasswordHasher<EquityCredential>, PasswordHasher<EquityCredential>>();
 builder.Services.AddSingleton<PaymentInboxQueue>();
 builder.Services.AddSingleton<IPaymentInboxSignal>(sp => sp.GetRequiredService<PaymentInboxQueue>());
@@ -287,6 +291,44 @@ app.MapPost("/api/settings/sms/test", async (SmsTestRequest request, ISmsTestSen
 // M21 automation log: every automatic action, newest first. From/to are EAT business dates.
 app.MapPost("/api/automation/simulate/payment", async (SimulatedPaymentInput input, IAutomationSimulator simulator, CancellationToken ct) =>
     Results.Ok(await simulator.PreviewPayment(input, ct))).RequireAuthorization("admin");
+app.MapGet("/api/automation/simulate/reminders", async (int? templateId, IMonthlyReminderStore store, CancellationToken ct) =>
+    Results.Ok(await store.PreviewMonth(templateId, ct))).RequireAuthorization("admin");
+app.MapPost("/api/automation/pull-now", async (PaymentPull pull, IPaymentInboxSignal inbox, ITenantContextAccessor tenant, CancellationToken ct) =>
+{
+    var fetched = await pull.RunTenant(tenant.Current!.Id, ct);
+    inbox.Signal();
+    return Results.Ok(new PullNowResult(fetched));
+}).RequireAuthorization("admin");
+app.MapGet("/api/automation/simulate/real-run", async (IAutomationSimulator simulator, CancellationToken ct) =>
+    Results.Ok(await simulator.RealRunStatus(ct))).RequireAuthorization("admin");
+if (simulatorOptions.RealRun)
+{
+    // Mapped only where real runs are on (never in Production); each call also checks the company's database is allow-listed.
+    app.MapPost("/api/automation/simulate/real-run/payment", async (SimulatedPaymentInput input, IAutomationSimulator simulator, IPaymentInboxSignal inbox,
+        HttpContext ctx, CancellationToken ct) =>
+    {
+        if (!(await simulator.RealRunStatus(ct)).Allowed) return Results.Json(new { error = SqlAutomationSimulator.NotTestDatabase }, statusCode: 403);
+        var queued = await simulator.QueueTestPayment(input, GetActor(ctx), ct);
+        inbox.Signal();
+        return Results.Ok(queued);
+    }).RequireAuthorization("admin");
+    app.MapPost("/api/automation/simulate/real-run/reminders", async (IAutomationSimulator simulator, IMonthlyReminderStore store, SmsReminderQueue queue,
+        HttpContext ctx, CancellationToken ct) =>
+    {
+        if (!(await simulator.RealRunStatus(ct)).Allowed) return Results.Json(new { error = SqlAutomationSimulator.NotTestDatabase }, statusCode: 403);
+        var result = await store.RunNow(ct) switch
+        {
+            MonthlyRunOutcome.Started => new ReminderRunNowResult("started", "Monthly reminders queued."),
+            MonthlyRunOutcome.AlreadyRan => new ReminderRunNowResult("already-ran", "This month's reminders already ran."),
+            MonthlyRunOutcome.Off => new ReminderRunNowResult("off", "Monthly reminders are off."),
+            MonthlyRunOutcome.Blocked => new ReminderRunNowResult("blocked", "Monthly reminders not sent: see the Automation log."),
+            _ => new ReminderRunNowResult("nothing-owed", "Nobody owes this month.")
+        };
+        if (result.Outcome == "started") queue.Wake();
+        await simulator.AuditReminderRun(result.Outcome, GetActor(ctx), ct);
+        return Results.Ok(result);
+    }).RequireAuthorization("admin");
+}
 app.MapGet("/api/automation-log", async (DateTime? from, DateTime? to, string? kind, string? search, int? skip, int? take, IAutomationStore store, CancellationToken ct) =>
     Results.Ok(await store.Log(from, to, kind, search, skip ?? 0, take ?? 15, ct))).RequireAuthorization("settings.read");
 // M21 company letter (K1, K2...), Require ID number, and numbering existing customers.
