@@ -225,6 +225,11 @@ public sealed record PaymentEntryPage(IReadOnlyList<PaymentEntryView> Items, int
 public sealed record IncomeLineView(int Id, DateTime Date, string AccountName, string Source, int SourceId, string Description, decimal Amount, string Username);
 public sealed record IncomeAccountTotal(string AccountName, decimal Amount);
 public sealed record IncomePage(IReadOnlyList<IncomeLineView> Items, int Total, decimal TotalAmount, IReadOnlyList<IncomeAccountTotal> ByAccount);
+/// <summary>M27 Profit & Loss line: an income source or an expense type with its total for the dates.</summary>
+public sealed record ProfitLossLine(string Label, decimal Amount);
+/// <summary>M27 Profit & Loss: income = money received (as the Income screen), expenses by expense date and type, profit = income - expenses.</summary>
+public sealed record ProfitLossReport(DateTime From, DateTime To, IReadOnlyList<ProfitLossLine> Income, decimal TotalIncome,
+    IReadOnlyList<ProfitLossLine> Expenses, decimal TotalExpenses, decimal Profit);
 
 // M15: saved canonical statement entries only; totals do not synthesize annual B/F.
 public sealed record CustomerStatementLine(int Id, string Number, DateTime Date, DateTime? EntryDate, decimal Amount, decimal Paid,

@@ -134,6 +134,7 @@ public interface IMoneyStore
     Task<MoneyMovementPage?> Movements(int id, int skip, int take, CancellationToken ct);
     /// <summary>M13 income between two dates (inclusive); source: null, "regular" or "invoice". Newest first.</summary>
     Task<IncomePage> Income(DateTime from, DateTime to, int? accountId, string? source, int skip, int take, CancellationToken ct);
+    Task<ProfitLossReport> ProfitLoss(DateTime from, DateTime to, CancellationToken ct);
 }
 
 /// <summary>M12 invoices for credit customers, payments received against them and invoice receivables. No deletes: invoices are cancelled, payments reversed.</summary>

@@ -138,6 +138,30 @@ public sealed class SqlMoneyStore(ITenantConnectionFactory connections, TimeProv
         return new(rows.ToList(), totals.Total, totals.Amount ?? 0, byAccount.ToList());
     }
 
+    // M27 Profit & Loss. Income uses the Income screen's movement kinds (IncomeKinds) so the totals agree. Expenses = every
+    // monthly_expense dated in range (paid now and pay-later bills alike, as the desktop P&L), grouped by expense type.
+    public async Task<ProfitLossReport> ProfitLoss(DateTime from, DateTime to, CancellationToken ct)
+    {
+        from = from.Date; to = to.Date;
+        if (from > to) throw new ArgumentException("Choose a from date on or before the to date.");
+        if ((to - from).TotalDays > 366) throw new ArgumentException("Choose at most one year.");
+        await using var c = await Open(ct);
+        var sums = await c.QuerySingleAsync<(decimal? Regular, decimal? Invoice)>(new CommandDefinition($"""
+            SELECT SUM(CASE WHEN m.sourcekind IN ({RegularKinds}) THEN m.amount END), SUM(CASE WHEN m.sourcekind IN ('InvoicePayment','Reversal') THEN m.amount END)
+            FROM dbo.money_movement m WHERE m.sourcekind IN ({IncomeKinds}) AND m.[date] BETWEEN @from AND @to
+            """, new { from, to }, cancellationToken: ct));
+        var expenses = (await c.QueryAsync<ProfitLossLine>(new CommandDefinition("""
+            SELECT x.Label, SUM(x.amount) AS Amount FROM (
+              SELECT ISNULL(t.expenses_category, 'No type') AS Label, e.amount
+              FROM dbo.monthly_expense e LEFT JOIN dbo.expenses_category t ON t.id=e.expenseid
+              WHERE e.[date] >= @from AND e.[date] < DATEADD(day, 1, @to)) x
+            GROUP BY x.Label ORDER BY x.Label
+            """, new { from, to }, cancellationToken: ct))).ToList();
+        var income = new List<ProfitLossLine> { new("Regular payments", sums.Regular ?? 0), new("Invoice payments", sums.Invoice ?? 0) };
+        decimal totalIncome = income.Sum(l => l.Amount), totalExpenses = expenses.Sum(l => l.Amount);
+        return new(from, to, income, totalIncome, expenses, totalExpenses, totalIncome - totalExpenses);
+    }
+
     private MoneyAccountInput Values(MoneyAccountInput? input)
     {
         if (input is null) throw new ArgumentException("Account details are required.");

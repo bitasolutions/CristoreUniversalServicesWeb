@@ -494,6 +494,12 @@ app.MapPost("/api/billing/payments/{id:int}/reverse", async (int id, RegularPaym
     await store.ReversePayment(id, input, GetActor(ctx), ct) is { } p ? Results.Ok(p) : Results.NotFound()).RequireAuthorization("billing.payments").RequireAuthorization("billing.reverse");
 app.MapGet("/api/money/income", async (DateTime? from, DateTime? to, int? accountId, string? source, int? skip, int? take, IMoneyStore store, CancellationToken ct) =>
     Results.Ok(await store.Income(from ?? BusinessTime.Today(TimeProvider.System.GetUtcNow()).AddMonths(-1), to ?? BusinessTime.Today(TimeProvider.System.GetUtcNow()), accountId, source, skip ?? 0, take ?? 15, ct))).RequireAuthorization("accounts.read");
+// M27 Profit & Loss: needs both income (accounts.read) and expenses (expenses.read); Admin holds every permission. Defaults: this month to today (EAT).
+app.MapGet("/api/reports/profit-loss", async (DateTime? from, DateTime? to, IMoneyStore store, CancellationToken ct) =>
+{
+    var today = BusinessTime.Today(TimeProvider.System.GetUtcNow());
+    return Results.Ok(await store.ProfitLoss(from ?? new DateTime(today.Year, today.Month, 1), to ?? today, ct));
+}).RequireAuthorization("accounts.read").RequireAuthorization("expenses.read");
 
 app.Run();
 
