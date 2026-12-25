@@ -350,6 +350,62 @@ public sealed class MonthlyReminderTests(IsolatedTenantDatabases databases)
         Assert.Empty(gateway.Payloads);
     }
 
+    private static async Task OwingIn(string tenant)
+    {
+        var account = await M13.Customer(tenant, await M13.Estate(tenant), 100);
+        await using var db = new SqlConnection(tenant);
+        await db.ExecuteAsync("UPDATE dbo.customer SET smsallowed=1 WHERE account=@account", new { account });
+        await M13.Row(tenant, account, 2041, 100, 0, 0);
+    }
+
+    [InternalSqlFact]
+    public async Task SchedulerStartsRunForTenant()
+    {
+        var gateway = new Gateway();
+        await using var h = await Begin(databases, gateway);
+        await h.Save();
+        await h.Customer();
+        var scheduler = h.Host.Services.GetRequiredService<MonthlyReminderScheduler>();
+        Assert.Equal(MonthlyRunOutcome.Started, await scheduler.DrainTenant(h.TenantId, CancellationToken.None));
+        Assert.Equal(1, await h.Send());
+        Assert.Single(gateway.Payloads);
+        Assert.Equal(MonthlyRunOutcome.NotDue, await scheduler.DrainTenant(h.TenantId, CancellationToken.None));
+        Assert.Equal("done", (await h.Get()).LastRun!.Status);
+    }
+
+    [InternalSqlFact]
+    public async Task SchedulerSkipsTenantWithRemindersOff()
+    {
+        await using var h = await Begin(databases, new Gateway());
+        await h.Save();
+        await h.Customer();
+        await Reset(databases.TenantB);
+        await OwingIn(databases.TenantB);
+        await h.Host.Services.GetRequiredService<MonthlyReminderScheduler>().DrainAll(CancellationToken.None);
+        Assert.Equal(1, await h.Count("SELECT COUNT(*) FROM dbo.monthly_reminder_run"));
+        await using var b = new SqlConnection(databases.TenantB);
+        Assert.Equal(0, await b.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.monthly_reminder_run"));
+        Assert.Equal(0, await b.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.sms_reminder_batch WHERE automatic=1"));
+        Assert.Equal(0, await b.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.automation_log WHERE kind='reminder'"));
+    }
+
+    [InternalSqlFact]
+    public async Task SchedulerDrainAllSurvivesBrokenTenant()
+    {
+        await using var h = await Begin(databases, new Gateway());
+        await h.Save();
+        await h.Customer();
+        await Reset(databases.TenantB);
+        await using (var b = new SqlConnection(databases.TenantB))
+            await b.ExecuteAsync("UPDATE dbo.company_details SET ReminderEnabled=1, ReminderDay=1, ReminderTime='xx:yy'");
+        try
+        {
+            await h.Host.Services.GetRequiredService<MonthlyReminderScheduler>().DrainAll(CancellationToken.None);
+            Assert.Equal(1, await h.Count("SELECT COUNT(*) FROM dbo.monthly_reminder_run"));
+        }
+        finally { await Reset(databases.TenantB); }
+    }
+
     [InternalSqlFact]
     public async Task SwitchingOffStopsQueuedAutomaticReminders()
     {

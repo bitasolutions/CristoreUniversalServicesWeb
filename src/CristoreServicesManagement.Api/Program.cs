@@ -80,6 +80,10 @@ if (builder.Configuration.GetValue("PaymentIntake:BackgroundPull", !builder.Envi
 builder.Services.AddSingleton<SmsReminderQueue>();
 if (builder.Configuration.GetValue("SmsReminders:BackgroundSending", !builder.Environment.IsEnvironment("Testing")))
     builder.Services.AddHostedService<SmsReminderDispatcher>();
+// M25: the monthly balance reminder scheduler (every 5 minutes; acts only for tenants that switched it on).
+builder.Services.AddSingleton<MonthlyReminderScheduler>();
+if (builder.Configuration.GetValue("MonthlyReminders:BackgroundScheduling", !builder.Environment.IsEnvironment("Testing")))
+    builder.Services.AddHostedService<MonthlyReminderDispatcher>();
 // M24 payment receipts: queued with each M-Pesa match, sent in the background. Tests drain the queue explicitly.
 builder.Services.AddScoped<IReceiptStore>(sp => new SqlReceiptStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ISmsApiSender>()));
