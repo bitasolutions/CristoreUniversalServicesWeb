@@ -2,8 +2,13 @@ using System.Net;
 using System.Net.Http.Json;
 using CristoreServicesManagement.Contracts;
 using CristoreServicesManagement.Domain;
+using System.Text.Json;
+using CristoreServicesManagement.Api.Messaging;
+using CristoreServicesManagement.Application;
+using CristoreServicesManagement.Application.Tenancy;
 using Dapper;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CristoreServicesManagement.Tests;
 
@@ -21,6 +26,19 @@ public sealed class MonthlyReminderTests(IsolatedTenantDatabases databases)
     /// <summary>An EAT wall-clock moment as an instant.</summary>
     internal static DateTimeOffset Eat(int y, int m, int d, int h, int min) => new(y, m, d, h, min, 0, TimeSpan.FromHours(3));
 
+    internal sealed class Gateway : HttpMessageHandler
+    {
+        public List<string> Payloads { get; } = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var json = await request.Content!.ReadAsStringAsync(ct);
+            lock (Payloads) Payloads.Add(json);
+            return new(HttpStatusCode.OK) { Content = new StringContent("""{"responses":[{"response-code":200,"response-description":"Success"}]}""") };
+        }
+        public List<(string Mobile, string Message)> Sent() =>
+            Payloads.Select(p => JsonDocument.Parse(p).RootElement).Select(e => (e.GetProperty("mobile").GetString()!, e.GetProperty("message").GetString()!)).ToList();
+    }
+
     internal const string TemplateText = "Dear <Customer Name>, balance <Bal>.";
 
     internal sealed record H(TenantApiHost Host, HttpClient Client, Clock Clock, string Tenant, Guid TenantId, int TemplateId) : IAsyncDisposable
@@ -30,6 +48,35 @@ public sealed class MonthlyReminderTests(IsolatedTenantDatabases databases)
             Client.PutAsJsonAsync("/api/settings/monthly-reminders", new MonthlyReminderSettingsUpdate(enabled, day, time, templateId, version));
         public async Task<MonthlyReminderSettingsView> Save(bool enabled = true, int day = 5, string time = "09:00", int? templateId = null) =>
             await M12.Read<MonthlyReminderSettingsView>(await Put(enabled, day, time, templateId ?? TemplateId, (await Get()).Version));
+        public async Task<T> Store<T>(Func<IMonthlyReminderStore, Task<T>> work)
+        {
+            using var scope = Host.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<ITenantContextResolver>().ResolveByIdAsync(TenantId, CancellationToken.None);
+            return await work(scope.ServiceProvider.GetRequiredService<IMonthlyReminderStore>());
+        }
+        public Task<MonthlyRunOutcome> RunDue() => Store(s => s.RunDue(CancellationToken.None));
+        public Task<int> FinishRuns() => Store(s => s.FinishRuns(CancellationToken.None));
+        public Task<int> Send() => Host.Services.GetRequiredService<SmsReminderQueue>().DrainTenant(TenantId, CancellationToken.None);
+
+        /// <summary>A 2041 customer billed 100 a month from January; January..March paid in full when <paramref name="paidUp"/>.</summary>
+        public async Task<(string Account, int RowId, string Phone)> Customer(bool smsAllowed = true, bool paidUp = false)
+        {
+            var estate = await M13.Estate(Tenant);
+            var account = await M13.Customer(Tenant, estate, 100);
+            await using var db = new SqlConnection(Tenant);
+            await db.ExecuteAsync("UPDATE dbo.customer SET smsallowed=@smsAllowed WHERE account=@account", new { smsAllowed, account });
+            var row = await M13.Row(Tenant, account, 2041, 100, 0, paidUp ? 300 : 0);
+            return (account, row, await db.QuerySingleAsync<string>("SELECT contact1 FROM dbo.customer WHERE account=@account", new { account }));
+        }
+
+        public async Task<List<(string Status, string Account, string Message)>> Log()
+        {
+            await using var db = new SqlConnection(Tenant);
+            return (await db.QueryAsync<(string, string, string)>("SELECT status, ISNULL(account,''), message FROM dbo.automation_log WHERE kind='reminder' ORDER BY id")).AsList();
+        }
+
+        public async Task<int> Count(string sql) { await using var db = new SqlConnection(Tenant); return await db.ExecuteScalarAsync<int>(sql); }
+
         public async ValueTask DisposeAsync() { Client.Dispose(); await Host.DisposeAsync(); }
     }
 
@@ -46,7 +93,7 @@ public sealed class MonthlyReminderTests(IsolatedTenantDatabases databases)
             """);
     }
 
-    internal static async Task<H> Begin(IsolatedTenantDatabases databases, HttpMessageHandler? sms = null, bool smsSettings = true)
+    internal static async Task<H> Begin(IsolatedTenantDatabases databases, HttpMessageHandler? sms = null, bool smsSettings = true, DateTimeOffset? start = null)
     {
         var tenant = databases.TenantA;
         await Reset(tenant);
@@ -56,7 +103,7 @@ public sealed class MonthlyReminderTests(IsolatedTenantDatabases databases)
         if (smsSettings)
             await db.ExecuteAsync("INSERT dbo.tblsmssettings(apiaddress,apikey,senderid,partnerid) VALUES('https://sms.example.test/send',@key,'SENDER','1234')", new { key });
         var templateId = await db.QuerySingleAsync<int>("INSERT dbo.TblSms(templatetype,messagetitle,template) OUTPUT inserted.id VALUES('Sms','TST MONTHLY',@TemplateText)", new { TemplateText });
-        var clock = new Clock();
+        var clock = new Clock { Instant = start ?? Eat(2041, 3, 5, 9, 0) };
         var host = new TenantApiHost(databases) { Clock = clock, SmsGateway = sms };
         var user = await host.Seed("admin");
         var client = host.Client(); await host.Login(client, user); await TestHost.Csrf(client);
@@ -125,5 +172,202 @@ public sealed class MonthlyReminderTests(IsolatedTenantDatabases databases)
         Assert.Equal(h.Clock.Instant.AddHours(-1).UtcDateTime, await Since());
         await h.Save(enabled: true, day: 6);
         Assert.Equal(h.Clock.Instant.UtcDateTime, await Since());
+    }
+
+    private const string SkippedSms = "The customer has not allowed SMS messages.";
+    private const string AutomaticItems = "SELECT COUNT(*) FROM dbo.sms_reminder_item i JOIN dbo.sms_reminder_batch b ON b.id=i.batchid WHERE b.automatic=1";
+
+    private static async Task CreateManualList(H h, int rowId)
+    {
+        var input = new SmsReminderInput(h.TemplateId, [rowId]);
+        var preview = await M12.Read<SmsReminderPreview>(await h.Client.PostAsJsonAsync("/api/sms-reminders/preview", input));
+        await M12.Read<SmsReminderBatch>(await h.Client.PostAsJsonAsync("/api/sms-reminders/batches", new SmsReminderCreate(Guid.NewGuid(), preview.Version, input)));
+    }
+
+    [InternalSqlFact]
+    public async Task RunQueuesOwingCustomersAndSends()
+    {
+        var gateway = new Gateway();
+        await using var h = await Begin(databases, gateway);
+        await h.Save();
+        var owing = await h.Customer();
+        var noSms = await h.Customer(smsAllowed: false);
+        var paid = await h.Customer(paidUp: true);
+        Assert.Equal(MonthlyRunOutcome.Started, await h.RunDue());
+        Assert.Equal(1, await h.Count("SELECT COUNT(*) FROM dbo.sms_reminder_batch WHERE automatic=1 AND actorid=0"));
+        Assert.Equal(1, await h.Count(AutomaticItems + " AND i.state='Pending'"));
+        Assert.Equal(1, await h.Count(AutomaticItems + " AND i.state='Skipped'"));
+        Assert.Equal(2, await h.Count(AutomaticItems));
+        Assert.Equal(1, await h.Send());
+        var sent = Assert.Single(gateway.Sent());
+        Assert.Equal("254" + owing.Phone[1..], sent.Mobile);
+        Assert.Contains("300", sent.Message);
+        Assert.Equal(1, await h.FinishRuns());
+        var log = await h.Log();
+        Assert.Contains(log, l => l is { Status: "skipped", Message: SkippedSms } && l.Account == noSms.Account);
+        Assert.Contains(log, l => l.Status == "done" && l.Account == owing.Account && l.Message == "Monthly reminder sent (KSh 300.00)");
+        Assert.DoesNotContain(log, l => l.Account == paid.Account);
+        Assert.Equal(("done", "March 2041: 1 sent, 1 skipped, 0 failed"), (log[^1].Status, log[^1].Message));
+        var last = (await h.Get()).LastRun!;
+        Assert.Equal((2041, 3, "done", 1, 1, (int?)1, (int?)0), (last.Year, last.Month, last.Status, last.Queued, last.Skipped, last.Sent, last.Failed));
+        Assert.Equal(0, await h.FinishRuns());
+    }
+
+    [InternalSqlFact]
+    public async Task RunDueTwiceQueuesOnce()
+    {
+        await using var h = await Begin(databases, new Gateway());
+        await h.Save();
+        await h.Customer();
+        var both = await Task.WhenAll(h.RunDue(), h.RunDue());
+        Assert.Single(both, o => o == MonthlyRunOutcome.Started);
+        Assert.Equal(MonthlyRunOutcome.NotDue, await h.RunDue());
+        Assert.Equal(1, await h.Count("SELECT COUNT(*) FROM dbo.monthly_reminder_run"));
+        Assert.Equal(1, await h.Count("SELECT COUNT(*) FROM dbo.sms_reminder_batch WHERE automatic=1"));
+    }
+
+    [InternalSqlFact]
+    public async Task EnablingAfterTheDayWaitsForNextMonth()
+    {
+        await using var h = await Begin(databases, new Gateway(), start: Eat(2041, 3, 20, 10, 0));
+        var view = await h.Save(day: 5);
+        Assert.Equal(new DateTime(2041, 4, 5, 9, 0, 0), view.NextRunEat);
+        await h.Customer();
+        Assert.Equal(MonthlyRunOutcome.NotDue, await h.RunDue());
+        Assert.Equal(0, await h.Count("SELECT COUNT(*) FROM dbo.monthly_reminder_run"));
+        h.Clock.Instant = Eat(2041, 4, 5, 9, 0);
+        Assert.Equal(MonthlyRunOutcome.Started, await h.RunDue());
+    }
+
+    [InternalSqlFact]
+    public async Task NotDueBeforeTime()
+    {
+        await using var h = await Begin(databases, new Gateway());
+        h.Clock.Instant = Eat(2041, 3, 1, 8, 0);
+        await h.Save();
+        await h.Customer();
+        h.Clock.Instant = Eat(2041, 3, 5, 8, 59);
+        Assert.Equal(MonthlyRunOutcome.NotDue, await h.RunDue());
+        Assert.Equal(0, await h.Count("SELECT COUNT(*) FROM dbo.monthly_reminder_run"));
+        h.Clock.Instant = Eat(2041, 3, 5, 9, 0);
+        Assert.Equal(MonthlyRunOutcome.Started, await h.RunDue());
+    }
+
+    [InternalSqlFact]
+    public async Task PaymentAfterQueueingBlocksThatReminder()
+    {
+        var gateway = new Gateway();
+        await using var h = await Begin(databases, gateway);
+        await h.Save();
+        var c = await h.Customer();
+        Assert.Equal(MonthlyRunOutcome.Started, await h.RunDue());
+        await using (var db = new SqlConnection(h.Tenant))
+            await db.ExecuteAsync($"UPDATE dbo.balance SET {BillingRules.MonthColumn(1)}=300 WHERE idbalance=@RowId", new { c.RowId });
+        await h.Send();
+        Assert.Empty(gateway.Payloads);
+        Assert.Equal(1, await h.Count(AutomaticItems + " AND i.state='Blocked'"));
+        Assert.Contains(await h.Log(), l => l.Status == "failed" && l.Account == c.Account);
+        await h.FinishRuns();
+        Assert.Equal("March 2041: 0 sent, 0 skipped, 1 failed", (await h.Log())[^1].Message);
+    }
+
+    [InternalSqlFact]
+    public async Task BlockedRunRetriesNextDay()
+    {
+        var gateway = new Gateway();
+        await using var h = await Begin(databases, gateway, smsSettings: false);
+        await h.Save();
+        await h.Customer();
+        Assert.Equal(MonthlyRunOutcome.Blocked, await h.RunDue());
+        var log = Assert.Single(await h.Log());
+        Assert.Equal("failed", log.Status);
+        Assert.StartsWith("Monthly reminders not sent: ", log.Message);
+        Assert.Equal("blocked", (await h.Get()).LastRun!.Status);
+        Assert.Equal(MonthlyRunOutcome.NotDue, await h.RunDue());
+        Assert.Single(await h.Log());
+        var key = new CristoreServicesManagement.Infrastructure.SqlServer.DesktopSecretProtector(TenantApiHost.SyntheticCipherKey, TenantApiHost.SyntheticCipherIv).Protect("synthetic-monthly-key");
+        await using (var db = new SqlConnection(h.Tenant))
+            await db.ExecuteAsync("INSERT dbo.tblsmssettings(apiaddress,apikey,senderid,partnerid) VALUES('https://sms.example.test/send',@key,'SENDER','1234')", new { key });
+        h.Clock.Instant = h.Clock.Instant.AddDays(1);
+        Assert.Equal(MonthlyRunOutcome.Started, await h.RunDue());
+        Assert.Equal(1, await h.Send());
+        Assert.Single(gateway.Payloads);
+        Assert.Equal(1, await h.Count("SELECT COUNT(*) FROM dbo.monthly_reminder_run"));
+    }
+
+    [InternalSqlFact]
+    public async Task MissedMonthIsNotSentNextMonth()
+    {
+        await using var h = await Begin(databases, new Gateway(), start: Eat(2041, 2, 1, 8, 0));
+        await h.Save(day: 28);
+        await h.Customer();
+        h.Clock.Instant = Eat(2041, 4, 1, 0, 5);
+        Assert.Equal(MonthlyRunOutcome.NotDue, await h.RunDue());
+        Assert.Equal(0, await h.Count("SELECT COUNT(*) FROM dbo.monthly_reminder_run"));
+        Assert.Null((await h.Store(s => s.Settings(CancellationToken.None))).LastRun);
+    }
+
+    [InternalSqlFact]
+    public async Task NothingOwedWritesDoneSummary()
+    {
+        await using var h = await Begin(databases, new Gateway());
+        await h.Save();
+        Assert.Equal(MonthlyRunOutcome.NothingOwed, await h.RunDue());
+        var last = (await h.Log())[^1];
+        Assert.Equal(("done", "March 2041: 0 sent, 0 skipped, 0 failed"), (last.Status, last.Message));
+        Assert.Equal("done", (await h.Get()).LastRun!.Status);
+        Assert.Equal(MonthlyRunOutcome.NotDue, await h.RunDue());
+    }
+
+    [InternalSqlFact]
+    public async Task ManualListsDoNotWriteAutomationLog()
+    {
+        var gateway = new Gateway();
+        await using var h = await Begin(databases, gateway);
+        var c = await h.Customer();
+        await CreateManualList(h, c.RowId);
+        Assert.Equal(1, await h.Send());
+        Assert.Single(gateway.Payloads);
+        Assert.Empty(await h.Log());
+    }
+
+    [InternalSqlFact]
+    public async Task OffTenantIsNeverTouched()
+    {
+        var gateway = new Gateway();
+        await using var h = await Begin(databases, gateway);
+        await h.Customer();
+        foreach (var day in new[] { 5, 28 })
+        {
+            h.Clock.Instant = Eat(2041, 3, day, 9, 0);
+            Assert.Equal(MonthlyRunOutcome.NotDue, await h.RunDue());
+            Assert.Equal(0, await h.FinishRuns());
+        }
+        await h.Send();
+        Assert.Equal(0, await h.Count("SELECT COUNT(*) FROM dbo.monthly_reminder_run"));
+        Assert.Equal(0, await h.Count("SELECT COUNT(*) FROM dbo.sms_reminder_batch WHERE automatic=1"));
+        Assert.Empty(await h.Log());
+        Assert.Empty(gateway.Payloads);
+    }
+
+    [InternalSqlFact]
+    public async Task SwitchingOffStopsQueuedAutomaticReminders()
+    {
+        var gateway = new Gateway();
+        await using var h = await Begin(databases, gateway);
+        await h.Save();
+        var a = await h.Customer();
+        await h.Customer();
+        Assert.Equal(MonthlyRunOutcome.Started, await h.RunDue());
+        await h.Save(enabled: false);
+        await h.Send();
+        Assert.Empty(gateway.Payloads);
+        Assert.Equal(2, await h.Count(AutomaticItems + " AND i.state='Skipped' AND i.description=N'Monthly reminders are switched off.'"));
+        Assert.Equal(2, (await h.Log()).Count(l => l is { Status: "skipped", Message: "Monthly reminders are switched off." }));
+        Assert.Equal(1, await h.FinishRuns());
+        Assert.Equal("March 2041: 0 sent, 2 skipped, 0 failed", (await h.Log())[^1].Message);
+        await CreateManualList(h, a.RowId);
+        Assert.Equal(1, await h.Send());
+        Assert.Single(gateway.Payloads);
     }
 }

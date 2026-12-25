@@ -30,6 +30,12 @@ public sealed partial class SqlBillingStore
             """, new { idsXml = IdsXml(ids), year = today.Year, currentYear = today.Year, upTo = today.Month,
                 estateId = (int?)null, period = (int?)null, pattern = StoreSql.Search(null) }, tx, cancellationToken: ct, commandTimeout: 120))).AsList();
 
+    /// <summary>M25: current-year billing rows of Active customers who owe today, oldest row first.</summary>
+    internal static async Task<int[]> OwingRows(SqlConnection c, DbTransaction tx, DateTime today, CancellationToken ct) =>
+        (await c.QueryAsync<int>(new CommandDefinition(MonthlyCte + Environment.NewLine + "SELECT x.RowId FROM x WHERE x.Balance > 0 ORDER BY x.RowId",
+            new { year = today.Year, currentYear = today.Year, upTo = today.Month, estateId = (int?)null, period = (int?)null, pattern = StoreSql.Search(null) },
+            tx, cancellationToken: ct, commandTimeout: 120))).ToArray();
+
     internal static string IdsXml(int[] ids) => "<ids>" + string.Concat(ids.Select(id => "<i>" + id.ToString(System.Globalization.CultureInfo.InvariantCulture) + "</i>")) + "</ids>";
 
     internal static async Task<IReadOnlyList<ReminderCustomerSource>> ReminderCustomers(SqlConnection c, DbTransaction tx,

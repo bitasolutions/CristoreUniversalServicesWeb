@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using System.Data.Common;
 using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Contracts;
@@ -92,6 +93,158 @@ public sealed partial class SqlSmsReminderStore
         return view;
     }
 
-    public Task<MonthlyRunOutcome> RunDue(CancellationToken ct) => throw new NotImplementedException();
-    public Task<int> FinishRuns(CancellationToken ct) => throw new NotImplementedException();
+    private const string MonthlyOff = "Monthly reminders are switched off.";
+    private const string NotSentInTime = "Not sent by the end of the reminder day.";
+    private static string SentLine(decimal balance) => "Monthly reminder sent (KSh " + balance.ToString("N2", CultureInfo.InvariantCulture) + ")";
+    private static string Summary(int year, int month, int sent, int skipped, int failed) =>
+        $"{new DateTime(year, month, 1).ToString("MMMM yyyy", CultureInfo.InvariantCulture)}: {sent} sent, {skipped} skipped, {failed} failed";
+
+    private sealed record MonthRun(int Id, string Status, Guid? BatchId, DateTime AttemptDate);
+
+    private static async Task<bool> MonthlyEnabled(SqlConnection c, DbTransaction tx, CancellationToken ct) =>
+        await c.ExecuteScalarAsync<bool?>(new CommandDefinition("SELECT TOP (1) ReminderEnabled FROM dbo.company_details ORDER BY idcompany",
+            transaction: tx, cancellationToken: ct)) == true;
+
+    private Task LogReminder(SqlConnection c, DbTransaction? tx, Pending item, string status, string message, CancellationToken ct) =>
+        AutomationLogSql.Write(c, tx, new(AutomationKinds.Reminder, status, item.CustomerId, item.Account, item.Mobile, null, message, null), clock, ct);
+
+    private Task LogRun(SqlConnection c, DbTransaction tx, string status, string message, CancellationToken ct) =>
+        AutomationLogSql.Write(c, tx, new(AutomationKinds.Reminder, status, null, null, null, null, message, null), clock, ct);
+
+    /// <summary>Writes this month's run row (the unique year/month key is what keeps a month to one run).</summary>
+    private async Task SaveRun(SqlConnection c, DbTransaction tx, MonthRun? run, DateTime today, string status, Guid? batchId,
+        int queued, int skipped, int? sent, int? failed, string? message, CancellationToken ct)
+    {
+        var args = new { run?.Id, year = today.Year, month = today.Month, status, batchId, now = Now, today, queued, skipped, sent, failed,
+            message = message is { Length: > 200 } ? message[..200] : message, finished = status == "done" ? Now : (DateTime?)null };
+        await c.ExecuteAsync(new CommandDefinition(run is null
+            ? """
+              INSERT dbo.monthly_reminder_run([year],[month],status,batchid,startedutc,attemptdate,finishedutc,queued,skipped,sent,failed,message)
+              VALUES(@year,@month,@status,@batchId,@now,@today,@finished,@queued,@skipped,@sent,@failed,@message)
+              """
+            : """
+              UPDATE dbo.monthly_reminder_run SET status=@status,batchid=@batchId,startedutc=@now,attemptdate=@today,finishedutc=@finished,
+                  queued=@queued,skipped=@skipped,sent=@sent,failed=@failed,message=@message WHERE id=@Id
+              """, args, tx, cancellationToken: ct));
+    }
+
+    public async Task<MonthlyRunOutcome> RunDue(CancellationToken ct)
+    {
+        await using var c = await Open(ct);
+        // Off (the default) means this tenant is not touched: nothing is written, nothing is queued.
+        bool Due(MonthlySettings s, DateTime at) => s.Enabled && MonthlyReminderRules.IsDue(at, s.DayOrDefault, s.TimeOrDefault, s.SinceEat);
+        if (!Due(await ReadMonthly(c, null, false, ct), NowEat)) return MonthlyRunOutcome.NotDue;
+        var config = await sender.Configuration(ct);
+        var now = NowEat;
+        var today = now.Date;
+        await using var tx = await c.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await BillingLock.Take(c, tx, ct);
+        var settings = await ReadMonthly(c, tx, false, ct);
+        var run = await c.QuerySingleOrDefaultAsync<MonthRun>(new CommandDefinition("""
+            SELECT id AS Id, status AS Status, batchid AS BatchId, CONVERT(datetime2, attemptdate) AS AttemptDate
+            FROM dbo.monthly_reminder_run WITH (UPDLOCK, HOLDLOCK) WHERE [year]=@Year AND [month]=@Month
+            """, new { today.Year, today.Month }, tx, cancellationToken: ct));
+        // A blocked month is tried again once a day until the month ends; a sending or finished month is never run again.
+        if (!Due(settings, now) || (run is not null && (run.Status != "blocked" || run.AttemptDate.Date == today)))
+        {
+            await tx.CommitAsync(ct);
+            return MonthlyRunOutcome.NotDue;
+        }
+
+        string? blocked = settings.TemplateId is null || settings.TemplateTitle is null ? "The saved SMS template is no longer available." : null;
+        var rows = blocked is null ? await SqlBillingStore.OwingRows(c, tx, today, ct) : [];
+        var items = new List<SmsReminderRecipient>();
+        string? previewVersion = null; var title = settings.TemplateTitle ?? ""; var senderId = "";
+        if (blocked is null)
+            try
+            {
+                foreach (var chunk in rows.Chunk(5000))
+                {
+                    var preview = await Preview(c, tx, new SmsReminderInput(settings.TemplateId!.Value, chunk), config, ct);
+                    blocked ??= preview.BlockedReason;
+                    previewVersion ??= preview.Version; title = preview.TemplateTitle; senderId = preview.SenderId ?? "";
+                    items.AddRange(preview.Items);
+                }
+            }
+            catch (ArgumentException e) { blocked = e.Message; }
+        if (blocked is null && rows.Length > 0) blocked = config.Error;
+        if (blocked is not null)
+        {
+            await SaveRun(c, tx, run, today, "blocked", null, 0, 0, null, null, blocked, ct);
+            await LogRun(c, tx, "failed", "Monthly reminders not sent: " + blocked, ct);
+            await tx.CommitAsync(ct);
+            return MonthlyRunOutcome.Blocked;
+        }
+        if (rows.Length == 0)
+        {
+            await SaveRun(c, tx, run, today, "done", null, 0, 0, 0, 0, null, ct);
+            await LogRun(c, tx, "done", Summary(today.Year, today.Month, 0, 0, 0), ct);
+            await tx.CommitAsync(ct);
+            return MonthlyRunOutcome.NothingOwed;
+        }
+
+        // Lists over 5,000 rows are previewed in parts; a number shared across parts is still sent only once (to nobody).
+        var shared = items.Where(x => x.Mobile is not null).GroupBy(x => x.Mobile).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        items = items.Select(x => x.Eligible && shared.Contains(x.Mobile) ? x with { Eligible = false, Reason = "This number occurs more than once in the selection." } : x).ToList();
+        var id = Guid.NewGuid();
+        await c.ExecuteAsync(new CommandDefinition("""
+            INSERT dbo.sms_reminder_batch(id,actorid,[year],businessdate,templateid,templatetitle,previewversion,configversion,senderid,createdutc,expiresutc,custommessage,customerselection,automatic)
+            VALUES(@id,0,@Year,@today,@templateId,@title,@previewVersion,@configVersion,@senderId,@now,@expires,NULL,0,1)
+            """, new { id, today.Year, today, templateId = settings.TemplateId, title, previewVersion, configVersion = config.Version ?? "",
+                senderId, now = Now, expires = EndOfBusinessDay() }, tx, cancellationToken: ct));
+        foreach (var item in items)
+        {
+            await c.ExecuteAsync(new CommandDefinition("""
+                INSERT dbo.sms_reminder_item(batchid,rowid,account,name,balance,mobile,message,sourceversion,state,description,customerid)
+                VALUES(@id,@RowId,@Account,@Name,@Balance,@Mobile,@Message,@Version,@state,@Reason,@CustomerId)
+                """, new { id, item.RowId, item.Account, item.Name, Balance = item.Balance ?? 0, item.Mobile, item.Message, item.Version, item.CustomerId,
+                    state = item.Eligible ? "Pending" : "Skipped", item.Reason }, tx, cancellationToken: ct));
+            if (!item.Eligible)
+                await AutomationLogSql.Write(c, tx, new(AutomationKinds.Reminder, "skipped", item.CustomerId, item.Account, item.Mobile, null,
+                    item.Reason ?? "Not eligible for a reminder.", null), clock, ct);
+        }
+        var queued = items.Count(x => x.Eligible);
+        await SaveRun(c, tx, run, today, "sending", id, queued, items.Count - queued, null, null, null, ct);
+        await tx.CommitAsync(ct);
+        return MonthlyRunOutcome.Started;
+    }
+
+    public async Task<int> FinishRuns(CancellationToken ct)
+    {
+        await using var c = await Open(ct);
+        var ids = (await c.QueryAsync<int>(new CommandDefinition("SELECT id FROM dbo.monthly_reminder_run WHERE status='sending' ORDER BY id", cancellationToken: ct))).AsList();
+        var closed = 0;
+        foreach (var runId in ids)
+        {
+            await using var tx = await c.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            await BillingLock.Take(c, tx, ct);
+            var run = await c.QuerySingleOrDefaultAsync<(int Year, int Month, Guid? BatchId, DateTime? Expires)>(new CommandDefinition("""
+                SELECT r.[year], CONVERT(int, r.[month]), r.batchid, b.expiresutc
+                FROM dbo.monthly_reminder_run r LEFT JOIN dbo.sms_reminder_batch b ON b.id=r.batchid WHERE r.id=@runId AND r.status='sending'
+                """, new { runId }, tx, cancellationToken: ct));
+            if (run == default) { await tx.CommitAsync(ct); continue; }
+            var expired = run.Expires is null || run.Expires <= Now;
+            if (expired)
+                foreach (var item in await c.QueryAsync<Pending>(new CommandDefinition("""
+                    SELECT id AS Id,rowid AS RowId,mobile AS Mobile,message AS Message,sourceversion AS SourceVersion,customerid AS CustomerId,account AS Account,balance AS Balance
+                    FROM dbo.sms_reminder_item WITH (UPDLOCK, HOLDLOCK) WHERE batchid=@BatchId AND state='Pending' ORDER BY id
+                    """, new { run.BatchId }, tx, cancellationToken: ct)))
+                {
+                    await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.sms_reminder_item SET state='Blocked',description=@NotSentInTime,finishedutc=@now WHERE id=@Id AND state='Pending'",
+                        new { NotSentInTime, now = Now, item.Id }, tx, cancellationToken: ct));
+                    await LogReminder(c, tx, item, "failed", NotSentInTime, ct);
+                }
+            var states = (await c.QueryAsync<(string State, int Count)>(new CommandDefinition(
+                "SELECT state, COUNT(*) FROM dbo.sms_reminder_item WHERE batchid=@BatchId GROUP BY state", new { run.BatchId }, tx, cancellationToken: ct))).ToDictionary(x => x.State, x => x.Count);
+            int Of(string s) => states.GetValueOrDefault(s);
+            if (!expired && Of("Pending") + Of("Dispatching") > 0) { await tx.CommitAsync(ct); continue; }
+            var sent = Of("Accepted"); var skipped = Of("Skipped"); var failed = states.Values.Sum() - sent - skipped;
+            await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.monthly_reminder_run SET status='done',finishedutc=@now,sent=@sent,skipped=@skipped,failed=@failed WHERE id=@runId",
+                new { now = Now, sent, skipped, failed, runId }, tx, cancellationToken: ct));
+            await LogRun(c, tx, "done", Summary(run.Year, run.Month, sent, skipped, failed), ct);
+            await tx.CommitAsync(ct);
+            closed++;
+        }
+        return closed;
+    }
 }

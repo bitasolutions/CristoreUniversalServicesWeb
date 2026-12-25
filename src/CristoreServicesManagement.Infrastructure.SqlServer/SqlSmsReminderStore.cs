@@ -15,8 +15,8 @@ public sealed partial class SqlSmsReminderStore(ITenantConnectionFactory connect
     private sealed record Template(int Id, string Title, string Text);
     private sealed record Company(string Name, string Tel, bool AppMode);
     private sealed record Saved(Guid Id, long ActorId, int Year, DateTime BusinessDate, int TemplateId, string TemplateTitle,
-        string PreviewVersion, string ConfigVersion, string SenderId, DateTime CreatedUtc, DateTime ExpiresUtc, string? CustomMessage, bool CustomerSelection);
-    private sealed record Pending(int Id, int? RowId, string? Mobile, string Message, string SourceVersion, int? CustomerId);
+        string PreviewVersion, string ConfigVersion, string SenderId, DateTime CreatedUtc, DateTime ExpiresUtc, string? CustomMessage, bool CustomerSelection, bool Automatic = false);
+    private sealed record Pending(int Id, int? RowId, string? Mobile, string Message, string SourceVersion, int? CustomerId, string Account, decimal Balance);
     private sealed record Source(int? CustomerId, int? RowId, string Account, string Name, string? Contact, string Status, bool SmsAllowed, bool WhatsAppAllowed, int Year, int Copies, decimal? Balance, decimal? Paid, string? SystemAccountNo = null);
     private DateTime Today => BusinessTime.Today(clock.GetUtcNow());
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
@@ -251,10 +251,19 @@ public sealed partial class SqlSmsReminderStore(ITenantConnectionFactory connect
                 : await SavedBatch(c, tx, id, actor, ct);
             if (saved is null) return (false, null);
             next = await c.QueryFirstOrDefaultAsync<Pending>(new CommandDefinition("""
-                SELECT TOP (1) id AS Id,rowid AS RowId,mobile AS Mobile,message AS Message,sourceversion AS SourceVersion,customerid AS CustomerId
+                SELECT TOP (1) id AS Id,rowid AS RowId,mobile AS Mobile,message AS Message,sourceversion AS SourceVersion,customerid AS CustomerId,account AS Account,balance AS Balance
                 FROM dbo.sms_reminder_item WITH(UPDLOCK,HOLDLOCK) WHERE batchid=@id AND state='Pending' ORDER BY id
                 """, new { id }, tx, cancellationToken: ct));
             if (next is null) { await tx.CommitAsync(ct); return (true, null); }
+            if (saved.Automatic && !await MonthlyEnabled(c, tx, ct))
+            {
+                // M25: switching monthly reminders off stops the automatic recipients still waiting (lists sent by hand are unaffected).
+                await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.sms_reminder_item SET state='Skipped',description=@description,claimedutc=@now,finishedutc=@now WHERE id=@itemId AND state='Pending'",
+                    new { description = MonthlyOff, now = Now, itemId = next.Id }, tx, cancellationToken: ct));
+                await LogReminder(c, tx, next, "skipped", MonthlyOff, ct);
+                await tx.CommitAsync(ct);
+                return (true, next.Id);
+            }
             string? blocked = saved.ExpiresUtc <= Now || saved.BusinessDate != Today || saved.Year != Today.Year ? "This batch expired. Make a new preview for the current business date." : null;
             if (blocked is null)
             {
@@ -271,6 +280,7 @@ public sealed partial class SqlSmsReminderStore(ITenantConnectionFactory connect
                 WHERE id=@itemId AND state='Pending'
                 """, new { state = blocked is null ? "Dispatching" : "Blocked", description = blocked, now = Now,
                     finished = blocked is null ? (DateTime?)null : Now, itemId = next.Id }, tx, cancellationToken: ct));
+            if (blocked is not null && saved.Automatic) await LogReminder(c, tx, next, "failed", blocked, ct);
             await tx.CommitAsync(ct); // durable claim BEFORE HTTP; never hold a database transaction over the gateway call
             if (blocked is not null) return (true, next.Id);
         }
@@ -288,6 +298,9 @@ public sealed partial class SqlSmsReminderStore(ITenantConnectionFactory connect
         // Complete after cancellation too. A process/write failure leaves Dispatching, which is never resent.
         await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.sms_reminder_item SET state=@state,description=@description,finishedutc=@now WHERE id=@itemId AND state='Dispatching'",
             new { state, description, now = Now, itemId = next.Id }, cancellationToken: CancellationToken.None));
+        if (saved.Automatic)
+            await LogReminder(c, null, next, state == "Accepted" ? "done" : "failed",
+                state == "Accepted" ? SentLine(next.Balance) : description, CancellationToken.None);
         return (true, next.Id);
     }
 }
