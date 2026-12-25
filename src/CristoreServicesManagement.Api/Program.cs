@@ -64,6 +64,10 @@ builder.Services.AddScoped<IAutomationLog>(sp => sp.GetRequiredService<SqlAutoma
 builder.Services.AddScoped<SqlPaymentIntakeStore>();
 builder.Services.AddScoped<IPaymentIntakeStore>(sp => sp.GetRequiredService<SqlPaymentIntakeStore>());
 builder.Services.AddScoped<IPaymentLinkSettingsStore>(sp => sp.GetRequiredService<SqlPaymentIntakeStore>());
+// M26 automation simulator (Admin only): rehearses the real intake and matching code and rolls back.
+builder.Services.AddScoped<SqlBillingStore>(sp => new SqlBillingStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<IAutomationSimulator, SqlAutomationSimulator>();
 builder.Services.AddSingleton<IPasswordHasher<EquityCredential>, PasswordHasher<EquityCredential>>();
 builder.Services.AddSingleton<PaymentInboxQueue>();
 builder.Services.AddSingleton<IPaymentInboxSignal>(sp => sp.GetRequiredService<PaymentInboxQueue>());
@@ -281,6 +285,8 @@ reminders.MapPost("/batches/{id:guid}/send-next", async (Guid id, bool? compact,
     await store.SendNext(id, GetActor(ctx), ct, compact ?? false) is { } batch ? Results.Ok(batch) : Results.NotFound()).RequireAuthorization("messages.send").RequireRateLimiting("sms-reminders");
 app.MapPost("/api/settings/sms/test", async (SmsTestRequest request, ISmsTestSender sender, HttpContext ctx, CancellationToken ct) => Results.Ok(await sender.SendTest(request, GetActor(ctx), ct))).RequireAuthorization("messages.send").RequireRateLimiting("sms-test");
 // M21 automation log: every automatic action, newest first. From/to are EAT business dates.
+app.MapPost("/api/automation/simulate/payment", async (SimulatedPaymentInput input, IAutomationSimulator simulator, CancellationToken ct) =>
+    Results.Ok(await simulator.PreviewPayment(input, ct))).RequireAuthorization("admin");
 app.MapGet("/api/automation-log", async (DateTime? from, DateTime? to, string? kind, string? search, int? skip, int? take, IAutomationStore store, CancellationToken ct) =>
     Results.Ok(await store.Log(from, to, kind, search, skip ?? 0, take ?? 15, ct))).RequireAuthorization("settings.read");
 // M21 company letter (K1, K2...), Require ID number, and numbering existing customers.

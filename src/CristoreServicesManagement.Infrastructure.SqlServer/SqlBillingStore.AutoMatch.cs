@@ -16,12 +16,12 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
 {
     internal const string AutoUsername = "auto";
 
-    private sealed record PendingMatch(int InboxId, int? MpesaId, string TransactionNumber, decimal? Amount, int? Status, string? Name,
+    internal sealed record PendingMatch(int InboxId, int? MpesaId, string TransactionNumber, decimal? Amount, int? Status, string? Name,
         string? Tel, string? BillRef, string? TransactionDate, bool AutoMatch, bool IsPaybill);
 
-    private sealed record MatchCandidate(int Id, string Account, string Name, string? Contact1, string? Contact2, string? MpesaName);
+    internal sealed record MatchCandidate(int Id, string Account, string Name, string? Contact1, string? Contact2, string? MpesaName);
 
-    private sealed record Found(MatchCandidate? Customer, string Reason, int Count);
+    internal sealed record Found(MatchCandidate? Customer, string Reason, int Count, IReadOnlyList<MatchCandidate> All);
 
     public async Task<int> MatchPending(int max, CancellationToken ct)
     {
@@ -59,9 +59,21 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
         await tx.CommitAsync(ct);
     }
 
+    /// <summary>M26: what one matching attempt decided (the simulator shows it; MatchPending only needs the state and entry).</summary>
+    internal sealed record MatchResult(string State, AutomationLogEntry Entry, string? Account, string? Name, string? Reason, int Year, int? Month,
+        IReadOnlyList<MatchCandidate> Candidates, PendingMatch Row);
+
     private async Task<bool> MatchOne(SqlConnection c, int inboxId, CancellationToken ct)
     {
         await using var tx = await c.BeginTransactionAsync(ct);
+        if (await MatchInTransaction(c, tx, inboxId, ct) is null) return false;
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    /// <summary>M26: one matching attempt inside the caller's transaction (billing lock, decision, thanks, inbox update, log); null when not pending.</summary>
+    internal async Task<MatchResult?> MatchInTransaction(SqlConnection c, DbTransaction tx, int inboxId, CancellationToken ct)
+    {
         await BillingLock.Take(c, tx, ct);
         var row = await c.QuerySingleOrDefaultAsync<PendingMatch>(new CommandDefinition("""
             SELECT i.id AS InboxId, m.idvouchermpesa AS MpesaId, i.transactionid AS TransactionNumber, m.amount AS Amount, m.status AS Status,
@@ -73,32 +85,36 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
             LEFT JOIN dbo.mpesa_details m WITH (UPDLOCK) ON m.idvouchermpesa = i.mpesaid
             WHERE i.id = @inboxId AND i.matchstate = 'pending'
             """, new { inboxId }, tx, cancellationToken: ct));
-        if (row is null) return false;
+        if (row is null) return null;
 
-        var (state, entry) = await Decide(c, tx, row, ct);
+        var result = await Decide(c, tx, row, ct);
+        var (state, entry) = (result.State, result.Entry);
         // Left unmatched (and not matched by hand meanwhile): a Buy Goods payer may still be thanked.
         if (state == "skipped" && row.MpesaId is { } mpesaId && row.Status != 1)
             await ReceiptSql.EnqueueThanks(c, tx, clock, mpesaId, false, ct);
         await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.payment_inbox SET matchstate = @state, matchedutc = @now WHERE id = @inboxId",
             new { state, now = NowUtc, inboxId }, tx, cancellationToken: ct));
         await AutomationLogSql.Write(c, tx, entry, clock, ct);
-        await tx.CommitAsync(ct);
-        return true;
+        return result;
     }
 
-    private async Task<(string State, AutomationLogEntry Entry)> Decide(SqlConnection c, DbTransaction tx, PendingMatch row, CancellationToken ct)
+    private async Task<MatchResult> Decide(SqlConnection c, DbTransaction tx, PendingMatch row, CancellationToken ct)
     {
-        AutomationLogEntry Skip(string message, MatchCandidate? who = null) =>
-            new(AutomationKinds.Match, "skipped", who?.Id, who?.Account ?? row.BillRef, row.Tel, row.TransactionNumber, message, null);
+        var year = Today.Year;
+        var reason = (string?)null; IReadOnlyList<MatchCandidate> candidates = [];
+        MatchResult Skip(string message, MatchCandidate? who = null) =>
+            new("skipped", new(AutomationKinds.Match, "skipped", who?.Id, who?.Account ?? row.BillRef, row.Tel, row.TransactionNumber, message, null),
+                who?.Account, who?.Name, reason, year, null, candidates, row);
 
-        if (!row.AutoMatch) return ("skipped", Skip("Auto matching is off"));
-        if (row.MpesaId is null) return ("skipped", Skip("The payment is no longer in the M-Pesa list"));
-        if (row.Status == 1) return ("skipped", Skip("Already matched"));
-        if (row.Amount is null) return ("skipped", Skip("The payment has no amount"));
+        if (!row.AutoMatch) return Skip("Auto matching is off");
+        if (row.MpesaId is null) return Skip("The payment is no longer in the M-Pesa list");
+        if (row.Status == 1) return Skip("Already matched");
+        if (row.Amount is null) return Skip("The payment has no amount");
 
         var found = await FindCustomer(c, tx, row, ct);
+        reason = found.Reason.Length > 0 ? found.Reason : null; candidates = found.All;
         if (found.Customer is not { } customer)
-            return ("skipped", Skip(found.Count == 0 ? "No match" : $"{found.Count} candidates"));
+            return Skip(found.Count == 0 ? "No match" : $"{found.Count} candidates");
 
         var today = Today;
         var balance = await c.QueryFirstOrDefaultAsync<(int StartingMonth, decimal M1, decimal M2, decimal M3, decimal M4, decimal M5, decimal M6,
@@ -108,9 +124,9 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
                    ISNULL(july,0), ISNULL(august,0), ISNULL(september,0), ISNULL(october,0), ISNULL(november,0), ISNULL(december,0)
             FROM dbo.balance WHERE account = @account AND [year] = @year ORDER BY idbalance
             """, new { account = StoreSql.Ansi(customer.Account, 45), year = today.Year }, tx, cancellationToken: ct));
-        if (balance is not { } b) return ("skipped", Skip($"No {today.Year} billing", customer));
+        if (balance is not { } b) return Skip($"No {today.Year} billing", customer);
         var month = AutoMatchRules.FirstOpenMonth(b.StartingMonth, [b.M1, b.M2, b.M3, b.M4, b.M5, b.M6, b.M7, b.M8, b.M9, b.M10, b.M11, b.M12]);
-        if (month is null) return ("skipped", Skip($"No unpaid billed month in {today.Year}", customer));
+        if (month is null) return Skip($"No unpaid billed month in {today.Year}", customer);
 
         await tx.SaveAsync("automatch", ct);
         try
@@ -121,13 +137,14 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
         catch (Exception e) when (e is ArgumentException or ConcurrencyConflictException)
         {
             await tx.RollbackAsync("automatch", ct);
-            return ("skipped", Skip(e.Message, customer));
+            return Skip(e.Message, customer);
         }
-        return ("done", new(AutomationKinds.Match, "done", customer.Id, customer.Account, row.Tel, row.TransactionNumber,
-            $"Matched to {customer.Account} {customer.Name} for {BillingRules.MonthName(month.Value)} {today.Year} by {found.Reason}", null));
+        return new("done", new(AutomationKinds.Match, "done", customer.Id, customer.Account, row.Tel, row.TransactionNumber,
+            $"Matched to {customer.Account} {customer.Name} for {BillingRules.MonthName(month.Value)} {today.Year} by {found.Reason}", null),
+            customer.Account, customer.Name, found.Reason, today.Year, month.Value, found.All, row);
     }
 
-    private static async Task<Found> FindCustomer(SqlConnection c, DbTransaction tx, PendingMatch row, CancellationToken ct)
+    internal static async Task<Found> FindCustomer(SqlConnection c, DbTransaction tx, PendingMatch row, CancellationToken ct)
     {
         const string select = "SELECT idcustomer AS Id, account AS Account, ISNULL(name,'') AS Name, contact1 AS Contact1, contact2 AS Contact2, mpesaname AS MpesaName FROM dbo.customer ";
         async Task<List<MatchCandidate>> Query(string where, object args) =>
@@ -143,7 +160,7 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
         }
 
         static Found Decided(List<MatchCandidate> list, string reason) =>
-            list.Count == 1 ? new(list[0], reason, 1) : new(null, reason, list.Count);
+            list.Count == 1 ? new(list[0], reason, 1, list) : new(null, reason, list.Count, list);
 
         if (row.IsPaybill)
         {
@@ -161,8 +178,8 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
         // Buy Goods: the M14 suggestion rule (saved M-Pesa name, or tel number), distinct customers.
         var byName = row.Name is null ? [] : await Query("WHERE mpesaname = @name", new { name = row.Name });
         var all = byName.Concat(await ByPhone()).DistinctBy(x => x.Id).ToList();
-        if (all.Count != 1) return new(null, "", all.Count);
-        return new(all[0], byName.Any(x => x.Id == all[0].Id) ? "M-Pesa name" : "phone", 1);
+        if (all.Count != 1) return new(null, "", all.Count, all);
+        return new(all[0], byName.Any(x => x.Id == all[0].Id) ? "M-Pesa name" : "phone", 1, all);
     }
 
     /// <summary>M24: the receipt is queued in the matching transaction, so a match that rolls back queues nothing.</summary>

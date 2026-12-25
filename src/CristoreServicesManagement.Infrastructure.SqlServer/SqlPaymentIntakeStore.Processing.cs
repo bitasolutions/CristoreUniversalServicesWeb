@@ -43,30 +43,11 @@ public sealed partial class SqlPaymentIntakeStore
         InboxItem? item;
         await using (var tx = await c.BeginTransactionAsync(ct))
         {
-            item = await c.QuerySingleOrDefaultAsync<InboxItem>(new CommandDefinition("""
-                SELECT id, source, transactionid AS TransactionId, payload, CONVERT(int, attempts) AS Attempts
-                FROM dbo.payment_inbox WITH (UPDLOCK, ROWLOCK, READPAST)
-                WHERE id = @id AND status = 'pending' AND (nextattemptutc IS NULL OR nextattemptutc <= @now)
-                """, new { id, now = clock.GetUtcNow().UtcDateTime }, tx, cancellationToken: ct));
+            item = await ReadPending(c, tx, id, ct);
             if (item is null) return false;
             try
             {
-                var now = clock.GetUtcNow();
-                var payment = Parse(item, BusinessTime.Now(now));
-                var (outcome, mpesaId) = await InsertPayment(c, tx, payment, BusinessTime.Today(now), ct);
-                await Finish(c, tx, id, outcome == Outcome.Stored ? "done" : "duplicate", null, item.Attempts, ct);
-                if (outcome == Outcome.Stored)
-                {
-                    await MarkForMatching(c, tx, id, mpesaId!.Value, ct);
-                    // M24: auto matching will not try it, so an unmatched Buy Goods payer is thanked now.
-                    await ReceiptSql.EnqueueThanks(c, tx, clock, mpesaId.Value, true, ct);
-                }
-                await AutomationLogSql.Write(c, tx, outcome == Outcome.Stored
-                    ? new AutomationLogEntry(AutomationKinds.Intake, "done", null, payment.BillRef, payment.Phone, payment.TransactionId,
-                        $"{Label(payment.Source)}: KSh {payment.Amount.ToString("N2", CultureInfo.InvariantCulture)} from {payment.Name ?? payment.Phone ?? "unknown"}", null)
-                    : new AutomationLogEntry(AutomationKinds.Intake, "skipped", null, payment.BillRef, payment.Phone, payment.TransactionId,
-                        outcome == Outcome.Deleted ? "Deleted earlier" : "Already recorded", null),
-                    clock, ct);
+                await Store(c, tx, item, ct);
                 await tx.CommitAsync(ct);
                 return true;
             }
@@ -78,6 +59,44 @@ public sealed partial class SqlPaymentIntakeStore
         }
         await RecordFailure(c, item, failure, ct);
         return true;
+    }
+
+    private Task<InboxItem?> ReadPending(SqlConnection c, System.Data.Common.DbTransaction tx, int id, CancellationToken ct) =>
+        c.QuerySingleOrDefaultAsync<InboxItem>(new CommandDefinition("""
+            SELECT id, source, transactionid AS TransactionId, payload, CONVERT(int, attempts) AS Attempts
+            FROM dbo.payment_inbox WITH (UPDLOCK, ROWLOCK, READPAST)
+            WHERE id = @id AND status = 'pending' AND (nextattemptutc IS NULL OR nextattemptutc <= @now)
+            """, new { id, now = clock.GetUtcNow().UtcDateTime }, tx, cancellationToken: ct));
+
+    /// <summary>
+    /// M26: the intake step inside the caller's transaction (the simulator rehearses it and rolls back). False when the row is not
+    /// pending; throws what ProcessOne treats as a failure (ArgumentException, SqlException, FormatException).
+    /// </summary>
+    internal async Task<bool> StoreInTransaction(SqlConnection c, System.Data.Common.DbTransaction tx, int id, CancellationToken ct)
+    {
+        if (await ReadPending(c, tx, id, ct) is not { } item) return false;
+        await Store(c, tx, item, ct);
+        return true;
+    }
+
+    private async Task Store(SqlConnection c, System.Data.Common.DbTransaction tx, InboxItem item, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var payment = Parse(item, BusinessTime.Now(now));
+        var (outcome, mpesaId) = await InsertPayment(c, tx, payment, BusinessTime.Today(now), ct);
+        await Finish(c, tx, item.Id, outcome == Outcome.Stored ? "done" : "duplicate", null, item.Attempts, ct);
+        if (outcome == Outcome.Stored)
+        {
+            await MarkForMatching(c, tx, item.Id, mpesaId!.Value, ct);
+            // M24: auto matching will not try it, so an unmatched Buy Goods payer is thanked now.
+            await ReceiptSql.EnqueueThanks(c, tx, clock, mpesaId.Value, true, ct);
+        }
+        await AutomationLogSql.Write(c, tx, outcome == Outcome.Stored
+            ? new AutomationLogEntry(AutomationKinds.Intake, "done", null, payment.BillRef, payment.Phone, payment.TransactionId,
+                $"{Label(payment.Source)}: KSh {payment.Amount.ToString("N2", CultureInfo.InvariantCulture)} from {payment.Name ?? payment.Phone ?? "unknown"}", null)
+            : new AutomationLogEntry(AutomationKinds.Intake, "skipped", null, payment.BillRef, payment.Phone, payment.TransactionId,
+                outcome == Outcome.Deleted ? "Deleted earlier" : "Already recorded", null),
+            clock, ct);
     }
 
     private static IncomingPayment Parse(InboxItem item, DateTime nowEat) => item.Source == PaymentSources.Equity
