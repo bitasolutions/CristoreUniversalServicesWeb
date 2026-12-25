@@ -2,9 +2,9 @@
 
 Part E of the M-Pesa automation design. Settings › Company settings › **Monthly reminders** (off by default): day of the month 1–28, time (EAT, default 09:00) and the SMS template. Only companies that switch it on are touched. A new background scheduler checks every company every 5 minutes; on the set day at or after the set time it queues the balance reminder for every active customer who owes (SMS allowed, valid unshared mobile, current-year billing), once per company per month, and the existing SMS reminder sender sends it in the background through the SMS API. Balances are re-checked just before each send; a missed day catches up the same month only; turning it on or moving the day never sends a backlog; switching it off stops the rest of a list still sending; a blocked run (no SMS API, mobile-app gateway, template gone) retries once a day. Every recipient and a monthly summary are in the automation log (kind Reminders); the card shows the last and next run.
 
-**Migration:** tenant **025_monthly_reminders.sql** (company_details Reminder* settings; sms_reminder_batch.automatic; dbo.monthly_reminder_run). Pending on deployed databases; it applies on the next Development API restart. Apply it before deploying this build elsewhere: the SMS reminders screen reads the new column.
+**Migration:** tenant **025_monthly_reminders.sql** (company_details Reminder* settings; sms_reminder_batch.automatic; dbo.monthly_reminder_run). Pending on deployed databases; it applies on the next Development API restart. Apply it before deploying this build elsewhere.
 
-**Verification:** full backend suite **323/323 passed** (18 new tests); leftover isolated test databases 0. Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
+**Verification:** full backend suite **325/325 passed** (20 new tests, including the final review fixes); leftover isolated test databases 0. Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
 
 **Handoff:** docs/modules/M25-monthly-reminders-handoff.md.
 

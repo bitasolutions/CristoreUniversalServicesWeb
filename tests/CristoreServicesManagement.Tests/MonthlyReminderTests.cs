@@ -125,6 +125,10 @@ public sealed class MonthlyReminderTests(IsolatedTenantDatabases databases)
         Assert.Equal("Day: 1 to 28.", Assert.Throws<ArgumentException>(() => MonthlyReminderRules.Validate(29, "09:00")).Message);
         Assert.Equal("Time: HH:mm, 00:00 to 23:59.", Assert.Throws<ArgumentException>(() => MonthlyReminderRules.Validate(5, "24:00")).Message);
         Assert.Equal((5, "07:30"), MonthlyReminderRules.Validate(5, "07:30"));
+        // Catch-ups and retries on later days still wait for the set time (never a midnight send).
+        Assert.False(MonthlyReminderRules.IsDue(At(3, 6, 0, 5), 5, "09:00", null));
+        Assert.True(MonthlyReminderRules.IsDue(At(3, 6, 9, 0), 5, "09:00", null));
+        Assert.Equal(At(3, 6, 9, 0), MonthlyReminderRules.NextRunEat(At(3, 6, 0, 5), 5, "09:00", null, false));
     }
 
     [InternalSqlFact]
@@ -285,6 +289,10 @@ public sealed class MonthlyReminderTests(IsolatedTenantDatabases databases)
         Assert.Equal("blocked", (await h.Get()).LastRun!.Status);
         Assert.Equal(MonthlyRunOutcome.NotDue, await h.RunDue());
         Assert.Single(await h.Log());
+        h.Clock.Instant = Eat(2041, 3, 6, 0, 5);
+        Assert.Equal(MonthlyRunOutcome.NotDue, await h.RunDue());
+        Assert.Single(await h.Log());
+        h.Clock.Instant = Eat(2041, 3, 5, 9, 0);
         var key = new CristoreServicesManagement.Infrastructure.SqlServer.DesktopSecretProtector(TenantApiHost.SyntheticCipherKey, TenantApiHost.SyntheticCipherIv).Protect("synthetic-monthly-key");
         await using (var db = new SqlConnection(h.Tenant))
             await db.ExecuteAsync("INSERT dbo.tblsmssettings(apiaddress,apikey,senderid,partnerid) VALUES('https://sms.example.test/send',@key,'SENDER','1234')", new { key });
@@ -356,6 +364,40 @@ public sealed class MonthlyReminderTests(IsolatedTenantDatabases databases)
         await using var db = new SqlConnection(tenant);
         await db.ExecuteAsync("UPDATE dbo.customer SET smsallowed=1 WHERE account=@account", new { account });
         await M13.Row(tenant, account, 2041, 100, 0, 0);
+    }
+
+    [InternalSqlFact]
+    public async Task SwitchingOffWorksWhenTheTemplateWasDeleted()
+    {
+        await using var h = await Begin(databases);
+        await h.Save();
+        await using (var db = new SqlConnection(h.Tenant))
+            await db.ExecuteAsync("DELETE dbo.TblSms WHERE id=@TemplateId", new { h.TemplateId });
+        var off = await h.Put(false, 5, "09:00", h.TemplateId, (await h.Get()).Version);
+        Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+        Assert.False((await h.Get()).Enabled);
+        Assert.Equal(HttpStatusCode.BadRequest, (await h.Put(true, 5, "09:00", h.TemplateId, (await h.Get()).Version)).StatusCode);
+    }
+
+    [InternalSqlFact]
+    public async Task ManualListsWorkWithoutMigration025Column()
+    {
+        var gateway = new Gateway();
+        await using var h = await Begin(databases, gateway);
+        var c = await h.Customer();
+        await using var db = new SqlConnection(h.Tenant);
+        await db.ExecuteAsync("ALTER TABLE dbo.sms_reminder_batch DROP CONSTRAINT DF_sms_reminder_batch_automatic; ALTER TABLE dbo.sms_reminder_batch DROP COLUMN automatic;");
+        try
+        {
+            await CreateManualList(h, c.RowId);
+            Assert.Equal(1, await h.Send());
+            Assert.Single(gateway.Payloads);
+            Assert.Equal(HttpStatusCode.OK, (await h.Client.GetAsync("/api/sms-reminders/batches/latest")).StatusCode);
+        }
+        finally
+        {
+            await db.ExecuteAsync("IF COL_LENGTH(N'dbo.sms_reminder_batch', N'automatic') IS NULL ALTER TABLE dbo.sms_reminder_batch ADD automatic bit NOT NULL CONSTRAINT DF_sms_reminder_batch_automatic DEFAULT (0);");
+        }
     }
 
     [InternalSqlFact]

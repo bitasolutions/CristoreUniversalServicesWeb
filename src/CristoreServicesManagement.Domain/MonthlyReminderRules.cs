@@ -28,14 +28,20 @@ public static class MonthlyReminderRules
     public static bool IsDue(DateTime nowEat, int day, string time, DateTime? sinceEat)
     {
         var scheduled = ScheduledEat(nowEat.Year, nowEat.Month, day, time);
-        return nowEat >= scheduled && (sinceEat is null || scheduled >= sinceEat);
+        // On a later day (catch-up or a blocked run's retry) it still waits for the set time: never a midnight send.
+        return nowEat >= scheduled && nowEat.TimeOfDay >= scheduled.TimeOfDay && (sinceEat is null || scheduled >= sinceEat);
     }
 
     /// <summary>The next moment a run would start: this month's if it is still to come (and allowed), else next month's.</summary>
     public static DateTime NextRunEat(DateTime nowEat, int day, string time, DateTime? sinceEat, bool ranThisMonth)
     {
         var scheduled = ScheduledEat(nowEat.Year, nowEat.Month, day, time);
-        if (!ranThisMonth && (sinceEat is null || scheduled >= sinceEat)) return nowEat <= scheduled ? scheduled : nowEat;
+        if (!ranThisMonth && (sinceEat is null || scheduled >= sinceEat))
+        {
+            if (nowEat <= scheduled) return scheduled;
+            var todayAtTime = nowEat.Date + scheduled.TimeOfDay;
+            return nowEat <= todayAtTime ? todayAtTime : nowEat;
+        }
         var next = nowEat.AddMonths(1);
         return ScheduledEat(next.Year, next.Month, day, time);
     }

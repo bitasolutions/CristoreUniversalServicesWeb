@@ -19,11 +19,11 @@ Plan: `docs/superpowers/plans/2026-12-25-monthly-balance-reminders.md`.
 - **Who gets it:** active customers with a current-year billing row and a balance, SMS allowed, a valid mobile that no
   other listed customer shares. Customers who do not owe are not listed.
 - **Fresh balances:** just before each message, the customer's balance is checked again. Anyone who paid since the
-  list was built is not messaged (logged as failed with the reason).
+  list was built (even partly) is not messaged this month (logged as failed with the reason).
 - **Switching off while a month's list is still sending** stops the rest: each one is logged as skipped,
   "Monthly reminders are switched off."
 - **SMS not set up on the day** (no SMS API, mobile-app gateway selected, template deleted): the run is "blocked", one
-  failed log line says why, and it is tried again once a day for the rest of the month.
+  failed log line says why, and it is tried again once a day, at the set time, for the rest of the month.
 - Messages not sent by the end of the reminder day are not sent the next day ("Not sent by the end of the reminder
   day.").
 - **Automation log** filter: new kind **Reminders**. One line per customer (sent / skipped with reason / failed) and one
@@ -41,7 +41,7 @@ Plan: `docs/superpowers/plans/2026-12-25-monthly-balance-reminders.md`.
    It applies on the next Development API restart. Deployed databases are not touched.
 
    **Deploy order for any other environment:** apply 025 to every tenant database **before** this build runs there.
-   This build reads the new `sms_reminder_batch.automatic` column, so without 025 the SMS reminders screen fails.
+   Without 025 the SMS reminders screen still works, but the monthly settings and scheduler fail for that tenant.
    Production never applies migrations by itself.
 2. Settings › SMS: the SMS API must be complete (sender, key) and the mobile-app gateway not selected.
 3. Messages › Message templates: an SMS template for the reminder, for example
@@ -60,8 +60,8 @@ Plan: `docs/superpowers/plans/2026-12-25-monthly-balance-reminders.md`.
 
 ## Tests
 
-- `MonthlyReminderTests` 18:
-  - rules and settings (4);
+- `MonthlyReminderTests` 20:
+  - rules and settings (4), switching off with a deleted template, the SMS reminders screen on a database without 025;
   - the run: queueing, sending and summary; twice at once; no backlog; before the time; paid after queueing; blocked
     then retried; missed month; nothing owed; manual lists; tenant switched off; switched off while sending;
   - the scheduler: starts a run, skips a tenant that is off, survives a broken tenant.

@@ -67,7 +67,8 @@ public sealed partial class SqlSmsReminderStore
         await using var tx = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var before = await ReadMonthly(c, tx, true, ct);
         if (update.Version != MonthlyVersion(before)) throw new ConcurrencyConflictException(StaleMonthly);
-        if (update.TemplateId is { } templateId)
+        // Only switching on needs a template that still exists; switching off always works (spec).
+        if (update.Enabled && update.TemplateId is { } templateId)
         {
             var exists = await c.ExecuteScalarAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM dbo.TblSms WHERE id=@templateId AND templatetype='Sms'",
                 new { templateId }, tx, cancellationToken: ct));

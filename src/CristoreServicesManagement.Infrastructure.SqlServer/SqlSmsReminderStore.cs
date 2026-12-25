@@ -14,8 +14,14 @@ public sealed partial class SqlSmsReminderStore(ITenantConnectionFactory connect
 {
     private sealed record Template(int Id, string Title, string Text);
     private sealed record Company(string Name, string Tel, bool AppMode);
-    private sealed record Saved(Guid Id, long ActorId, int Year, DateTime BusinessDate, int TemplateId, string TemplateTitle,
-        string PreviewVersion, string ConfigVersion, string SenderId, DateTime CreatedUtc, DateTime ExpiresUtc, string? CustomMessage, bool CustomerSelection, bool Automatic = false);
+    /// <summary>Mapped by property name (not constructor), so SELECT * works with or without migration 025's automatic column.</summary>
+    private sealed class Saved
+    {
+        public Guid Id { get; set; } public long ActorId { get; set; } public int Year { get; set; } public DateTime BusinessDate { get; set; }
+        public int TemplateId { get; set; } public string TemplateTitle { get; set; } = ""; public string PreviewVersion { get; set; } = "";
+        public string ConfigVersion { get; set; } = ""; public string SenderId { get; set; } = ""; public DateTime CreatedUtc { get; set; }
+        public DateTime ExpiresUtc { get; set; } public string? CustomMessage { get; set; } public bool CustomerSelection { get; set; } public bool Automatic { get; set; }
+    }
     private sealed record Pending(int Id, int? RowId, string? Mobile, string Message, string SourceVersion, int? CustomerId, string Account, decimal Balance);
     private sealed record Source(int? CustomerId, int? RowId, string Account, string Name, string? Contact, string Status, bool SmsAllowed, bool WhatsAppAllowed, int Year, int Copies, decimal? Balance, decimal? Paid, string? SystemAccountNo = null);
     private DateTime Today => BusinessTime.Today(clock.GetUtcNow());
