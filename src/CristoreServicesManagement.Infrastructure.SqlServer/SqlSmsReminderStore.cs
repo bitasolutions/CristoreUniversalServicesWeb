@@ -10,7 +10,7 @@ using static CristoreServicesManagement.Infrastructure.SqlServer.StoreSql;
 
 namespace CristoreServicesManagement.Infrastructure.SqlServer;
 
-public sealed class SqlSmsReminderStore(ITenantConnectionFactory connections, ISmsApiSender sender, TimeProvider clock) : ISmsReminderStore
+public sealed partial class SqlSmsReminderStore(ITenantConnectionFactory connections, ISmsApiSender sender, TimeProvider clock) : ISmsReminderStore, IMonthlyReminderStore
 {
     private sealed record Template(int Id, string Title, string Text);
     private sealed record Company(string Name, string Tel, bool AppMode);

@@ -13,6 +13,8 @@ public static class AutomationKinds
     public const string Match = "match";
     /// <summary>M24: one payment receipt or thank-you SMS.</summary>
     public const string Receipt = "receipt";
+    /// <summary>M25: one monthly balance reminder (per customer) or one monthly run summary.</summary>
+    public const string Reminder = "reminder";
 }
 
 /// <summary>One automatic action: Status is done, skipped or failed.</summary>

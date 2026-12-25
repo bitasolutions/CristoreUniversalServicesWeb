@@ -33,3 +33,20 @@ public interface IReceiptStore
 {
     Task<int> SendPending(int max, CancellationToken ct);
 }
+
+/// <summary>What one scheduler pass did for a tenant's monthly balance reminders.</summary>
+public enum MonthlyRunOutcome { NotDue, Started, Blocked, NothingOwed }
+
+/// <summary>
+/// M25 monthly balance reminders for the current tenant: the settings, and the scheduler's two steps. A tenant with the
+/// setting off is never touched: RunDue returns NotDue without writing anything.
+/// </summary>
+public interface IMonthlyReminderStore
+{
+    Task<MonthlyReminderSettingsView> Settings(CancellationToken ct);
+    Task<MonthlyReminderSettingsView> SaveSettings(MonthlyReminderSettingsUpdate update, Actor actor, CancellationToken ct);
+    /// <summary>Queues this month's automatic reminder list when it is due; Started when recipients are waiting to be sent.</summary>
+    Task<MonthlyRunOutcome> RunDue(CancellationToken ct);
+    /// <summary>Closes sending runs whose lists are finished (or expired) and writes their summary line. Returns runs closed.</summary>
+    Task<int> FinishRuns(CancellationToken ct);
+}

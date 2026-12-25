@@ -55,6 +55,7 @@ builder.Services.AddSingleton<IDesktopSecretProtector>(new DesktopSecretProtecto
 builder.Services.AddHttpClient<ISmsApiSender, SmsApiSender>(client => client.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddScoped<ISmsTestSender, SmsTestSender>();
 builder.Services.AddScoped<ISmsReminderStore, SqlSmsReminderStore>();
+builder.Services.AddScoped<IMonthlyReminderStore, SqlSmsReminderStore>();
 // M21 automation: settings, system account numbers and the automation log (one store serves all three).
 builder.Services.AddScoped<SqlAutomationStore>();
 builder.Services.AddScoped<IAutomationStore>(sp => sp.GetRequiredService<SqlAutomationStore>());
@@ -284,6 +285,10 @@ app.MapPut("/api/settings/automation", async (AutomationSettingsUpdate update, I
     Results.Ok(await store.SaveSettings(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
 app.MapPost("/api/settings/automation/assign-numbers", async (IAutomationStore store, HttpContext ctx, CancellationToken ct) =>
     Results.Ok(await store.AssignNumbers(GetActor(ctx), ct))).RequireAuthorization("settings.write");
+// M25 monthly balance reminders: on/off, day 1-28, time (EAT) and the SMS template; sent by the background scheduler.
+app.MapGet("/api/settings/monthly-reminders", async (IMonthlyReminderStore store, CancellationToken ct) => Results.Ok(await store.Settings(ct))).RequireAuthorization("settings.read");
+app.MapPut("/api/settings/monthly-reminders", async (MonthlyReminderSettingsUpdate update, IMonthlyReminderStore store, HttpContext ctx, CancellationToken ct) =>
+    Results.Ok(await store.SaveSettings(update, GetActor(ctx), ct))).RequireAuthorization("settings.write");
 // M22 payment links: Paybill / Buy Goods, till, pull, Equity login; new links are shown once (only a hash is stored).
 app.MapGet("/api/settings/payment-links", async (IPaymentLinkSettingsStore store, CancellationToken ct) => Results.Ok(await store.PaymentLinkSettings(ct))).RequireAuthorization("settings.read");
 app.MapPut("/api/settings/payment-links", async (PaymentLinkSettingsUpdate update, IPaymentLinkSettingsStore store, IPasswordHasher<EquityCredential> hasher, HttpContext ctx, CancellationToken ct) =>
