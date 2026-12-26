@@ -98,4 +98,27 @@ public class RulesTests
         Assert.Equal("CASH", BillingRules.DesktopPaidMode("Cash"));
         Assert.Equal("Bank", BillingRules.DesktopPaidMode("Bank transfer"));
     }
+
+    [Theory]
+    [InlineData("+254712345678", "0712345678")] [InlineData("254712345678", "0712345678")] [InlineData("712345678", "0712345678")]
+    [InlineData("0712 345 678", "0712345678")] [InlineData("0712-345-678", "0712345678")] [InlineData("0112345678", "0112345678")]
+    [InlineData("0201234567", "0201234567")] [InlineData("+254112345678", "0112345678")]
+    [InlineData("12345", null)] [InlineData("07123456789", null)] [InlineData("abc", null)] [InlineData("", null)] [InlineData(null, null)]
+    public void PhoneKeyReadsCustomerNumbersIn07Form(string? value, string? expected) => Assert.Equal(expected, CustomerRules.PhoneKey(value));
+
+    [Fact]
+    public void NormalizePhoneConvertsRefusesAndKeepsUnchangedLegacy()
+    {
+        Assert.Equal("0712345678", CustomerRules.NormalizePhone("254712345678", "Tel number"));
+        Assert.Equal("Second tel number must be 10 digits starting with 0, for example 0712345678.",
+            Assert.Throws<ArgumentException>(() => CustomerRules.NormalizePhone("12345", "Second tel number")).Message);
+        Assert.Equal("12345", CustomerRules.NormalizePhone("12345", "Tel number", "12345"));
+        Assert.Equal("", CustomerRules.NormalizePhone("", "Second tel number"));
+        Assert.Equal("", CustomerRules.NormalizePhone(null, "Second tel number"));
+    }
+
+    [Fact]
+    public void PhonesComparesNormalizedNumbers() =>
+        Assert.Equal("Second tel number must differ from the tel number.",
+            Assert.Throws<ArgumentException>(() => CustomerRules.Phones("0712345678", "254712345678")).Message);
 }

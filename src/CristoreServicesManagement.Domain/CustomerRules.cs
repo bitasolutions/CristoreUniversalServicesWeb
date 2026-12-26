@@ -52,7 +52,7 @@ public static class CustomerRules
     public static Values Normalize(string? name, string? mpesaName, string? contact1, string? contact2, string? status, DateTime accountDate,
         string? category, int? estateId, string? houseNo, string? road, int paymentPeriod, decimal charges, DateTime? previousPayDate,
         decimal openingBalance, bool smsAllowed, bool whatsAppAllowed, string? firstPaymentMonth,
-        string? existingStatus = null, string? existingCategory = null)
+        string? existingStatus = null, string? existingCategory = null, string? existingContact1 = null, string? existingContact2 = null)
     {
         var n = (name ?? "").Trim().ToUpperInvariant();
         var m = (mpesaName ?? "").Trim();
@@ -66,6 +66,9 @@ public static class CustomerRules
         if (n.Length == 0) throw new ArgumentException("Name is required.");
         if (m.Length == 0) throw new ArgumentException("M-Pesa name is required.");
         if (t1.Length == 0) throw new ArgumentException("Tel number is required.");
+        // Owner (26 Dec 2026): numbers are saved as 0 + 9 digits (07…, 01…), never 254/+254. An unchanged old number is kept.
+        t1 = NormalizePhone(t1, "Tel number", existingContact1);
+        t2 = NormalizePhone(t2, "Second tel number", existingContact2);
         if (!Periods.Contains(paymentPeriod)) throw new ArgumentException("Payment type is not selected.");
         if (!Statuses.Contains(s) && s != existingStatus) throw new ArgumentException("Customer status is not selected.");
         if (!Categories.Contains(c) && c != existingCategory) throw new ArgumentException("Customer type is not selected.");
@@ -92,8 +95,31 @@ public static class CustomerRules
     /// <summary>The tel numbers a customer row would hold: tel, plus second tel when entered. Both must differ.</summary>
     public static IReadOnlyList<string> Phones(string contact1, string contact2)
     {
-        if (contact2.Length > 0 && string.Equals(contact1, contact2, StringComparison.Ordinal)) throw new ArgumentException("Second tel number must differ from the tel number.");
+        if (contact2.Length > 0 && string.Equals(PhoneKey(contact1) ?? contact1, PhoneKey(contact2) ?? contact2, StringComparison.Ordinal)) throw new ArgumentException("Second tel number must differ from the tel number.");
         return contact2.Length > 0 ? [contact1, contact2] : [contact1];
+    }
+
+    /// <summary>
+    /// A customer number in its saved form: 0 + 9 digits. +254/254 + 9 digits and bare 9 digits starting 7 or 1 become 0 + 9 digits;
+    /// spaces and dashes are ignored. Null when the value cannot be read as such a number (used to compare old stored values).
+    /// </summary>
+    public static string? PhoneKey(string? value)
+    {
+        var t = new string((value ?? "").Where(ch => ch is not (' ' or '-')).ToArray());
+        if (t.StartsWith('+')) t = t[1..];
+        if (t.Length == 0 || !t.All(char.IsAsciiDigit)) return null;
+        if (t.Length == 12 && t.StartsWith("254", StringComparison.Ordinal)) t = t[3..];
+        if (t.Length == 9) return t[0] is '7' or '1' ? "0" + t : null;
+        return t.Length == 10 && t[0] == '0' ? t : null;
+    }
+
+    /// <summary>The number to save: empty stays empty; an unchanged old value (<paramref name="existing"/>) is kept; otherwise PhoneKey or refused.</summary>
+    public static string NormalizePhone(string? value, string field, string? existing = null)
+    {
+        var v = (value ?? "").Trim();
+        if (v.Length == 0) return "";
+        if (existing is not null && string.Equals(v, existing.Trim(), StringComparison.Ordinal)) return v;
+        return PhoneKey(v) ?? throw new ArgumentException($"{field} must be 10 digits starting with 0, for example 0712345678.");
     }
 
     private static void Limit(string value, int max, string field)
