@@ -19,31 +19,51 @@ namespace CristoreServicesManagement.Infrastructure.SqlServer;
 public sealed partial class SqlAutomationSimulator(ITenantConnectionFactory connections, TimeProvider clock, SqlPaymentIntakeStore intake,
     SqlBillingStore billing, SimulatorOptions options) : IAutomationSimulator
 {
-    public const string NotTestDatabase = "Real test runs are only allowed on test databases.";
+    public const string NotTestDatabase = "Run reminders now is only allowed on test databases.";
+    public const string SmsNumberRequired = "Enter the number to send the SMS to.";
     public const string RealRunOff = "Real test runs are off on this server.";
 
     public async Task<RealRunStatus> RealRunStatus(CancellationToken ct)
     {
-        if (!options.RealRun) return new(false, RealRunOff);
+        if (!options.Enabled) return new(false, RealRunOff);
         await using var c = (SqlConnection)await connections.OpenAsync(ct);
-        var allowed = options.Databases.Any(d => string.Equals(d?.Trim(), c.Database, StringComparison.OrdinalIgnoreCase));
-        return new(allowed, allowed ? null : NotTestDatabase);
+        var reminders = options.Databases.Any(d => string.Equals(d?.Trim(), c.Database, StringComparison.OrdinalIgnoreCase));
+        return new(true, null, reminders);
     }
 
     public async Task<TestPaymentQueued> QueueTestPayment(SimulatedPaymentInput input, Actor actor, CancellationToken ct)
     {
         Validate(input with { Mode = null });
-        if (!(await RealRunStatus(ct)).Allowed) throw new UnauthorizedAccessException(NotTestDatabase);
-        var id = NewTransactionId();
+        var smsPhone = SmsNumber(input.SmsTo);
+        if (!options.Enabled) throw new UnauthorizedAccessException(RealRunOff);
         await using var c = (SqlConnection)await connections.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
+        var id = await QueueOne(c, tx, input, smsPhone, null, actor, ct);
+        await tx.CommitAsync(ct);
+        return new(id);
+    }
+
+    /// <summary>The number every SMS for a real simulated payment goes to, as 2547XXXXXXXX.</summary>
+    internal static string SmsNumber(string? smsTo)
+    {
+        try { return string.IsNullOrWhiteSpace(smsTo) ? throw new ArgumentException(SmsNumberRequired) : SettingsRules.KenyanMobile(smsTo); }
+        catch (ArgumentException) { throw new ArgumentException(SmsNumberRequired); }
+    }
+
+    /// <summary>Puts one simulated payment in the inbox exactly as the C2B callback does, remembers it (SMS number) and audits it.</summary>
+    private async Task<string> QueueOne(SqlConnection c, DbTransaction tx, SimulatedPaymentInput input, string smsPhone, string? scenario, Actor actor, CancellationToken ct)
+    {
+        var id = NewTransactionId();
         var now = clock.GetUtcNow();
         var shortCode = await StoreSql.Paybill(c, tx, ct);
         var inboxId = await InsertInbox(c, tx, id, shortCode, Payload(input, id, shortCode, BusinessTime.Now(now)), now.UtcDateTime, ct);
+        var username = await c.QuerySingleOrDefaultAsync<string>(new CommandDefinition("SELECT Username FROM app.Users WHERE Id=@Id", actor, tx, cancellationToken: ct)) ?? $"web:{actor.Id}";
+        await c.ExecuteAsync(new CommandDefinition("""
+            INSERT dbo.simulated_payment(transactionid, smsphone, scenario, username, createdutc) VALUES(@id, @smsPhone, @scenario, @username, @now)
+            """, new { id = StoreSql.Ansi(id, 30), smsPhone = StoreSql.Ansi(smsPhone, 20), scenario, username, now = now.UtcDateTime }, tx, cancellationToken: ct));
         await StoreSql.Audit(c, tx, clock, actor, "SimulatedPayment", "PaymentInbox", inboxId,
-            new { transactionId = id, input.Amount, input.Phone, input.Name, input.Account }, ct);
-        await tx.CommitAsync(ct);
-        return new(id);
+            new { transactionId = id, input.Amount, input.Phone, input.Name, input.Account, smsTo = smsPhone, scenario }, ct);
+        return id;
     }
 
     public async Task AuditReminderRun(string outcome, Actor actor, CancellationToken ct)

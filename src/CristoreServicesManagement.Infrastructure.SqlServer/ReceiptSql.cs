@@ -59,7 +59,9 @@ internal static class ReceiptSql
             """, new { account = StoreSql.Ansi(paid.Account, 45) }, tx, cancellationToken: ct));
         if (payment is null || customer is null) return;
 
-        var mobile = (await IsPaybill(c, tx, ct) ? null : Mobile(PaymentIntakeRules.RealPhone(payment.Tel))) ?? Mobile(customer.Contact1);
+        // A simulated payment saved for real (M26) sends its receipt to the number the tester entered, never to the customer.
+        var mobile = await SimulatedSmsTo(c, tx, payment.TransactionNumber, ct)
+            ?? (await IsPaybill(c, tx, ct) ? null : Mobile(PaymentIntakeRules.RealPhone(payment.Tel))) ?? Mobile(customer.Contact1);
         string? skip = null, message = "";
         if (!customer.SmsAllowed) skip = "SMS is not allowed for this customer.";
         else if (await Template(c, tx, MessageTemplateRules.PaymentReceiptTitle, ct) is not { } template || string.IsNullOrWhiteSpace(template))
@@ -90,7 +92,8 @@ internal static class ReceiptSql
     {
         var company = await ReadCompany(c, tx, ct);
         if (company is not { SendPaymentReceipt: true } || (onlyWhenAutoMatchOff && company.AutoMatch) || await IsPaybill(c, tx, ct)) return;
-        if (await ReadPayment(c, tx, mpesaId, ct) is not { } payment || Mobile(PaymentIntakeRules.RealPhone(payment.Tel)) is not { } mobile) return;
+        if (await ReadPayment(c, tx, mpesaId, ct) is not { } payment) return;
+        if ((await SimulatedSmsTo(c, tx, payment.TransactionNumber, ct) ?? Mobile(PaymentIntakeRules.RealPhone(payment.Tel))) is not { } mobile) return;
         if (await Template(c, tx, MessageTemplateRules.PaymentReceivedTitle, ct) is not { } template || string.IsNullOrWhiteSpace(template)) return;
         var message = SmsReminderRules.Render(template, payment.Name ?? "", null, company.Name, company.Tel, payment.Amount, BusinessTime.Today(clock.GetUtcNow()),
             null, await StoreSql.Paybill(c, tx, ct), payment.TransactionNumber);
@@ -102,6 +105,12 @@ internal static class ReceiptSql
         }
         await Insert(c, tx, clock, mpesaId, payment.TransactionNumber, null, null, mobile, message, "thanks", "pending", null, ct);
     }
+
+    /// <summary>The tester's number for a simulated payment saved for real (dbo.simulated_payment), else null.</summary>
+    private static Task<string?> SimulatedSmsTo(SqlConnection c, DbTransaction tx, string? code, CancellationToken ct) =>
+        string.IsNullOrWhiteSpace(code) || !code.Trim().StartsWith("SIM", StringComparison.Ordinal) ? Task.FromResult<string?>(null)
+            : c.ExecuteScalarAsync<string?>(new CommandDefinition("SELECT smsphone FROM dbo.simulated_payment WHERE transactionid = @code",
+                new { code = StoreSql.Ansi(code.Trim(), 30) }, tx, cancellationToken: ct));
 
     private static async Task<bool> Insert(SqlConnection c, DbTransaction tx, TimeProvider clock, int mpesaId, string code, string? account, int? customerId,
         string? phone, string message, string kind, string status, string? error, CancellationToken ct) =>

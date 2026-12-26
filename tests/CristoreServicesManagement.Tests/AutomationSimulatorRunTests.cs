@@ -7,15 +7,15 @@ using Microsoft.Data.SqlClient;
 
 namespace CristoreServicesManagement.Tests;
 
-// M26: reminder preview, Pull now, and real test runs gated by Simulator:RealRun and the Simulator:RealRunDatabases allowlist.
+// M26: reminder preview, Pull now, and real test runs. The simulator exists only in Development (tests: Simulator:Enabled);
+// a real payment needs no allowlist, Run reminders now still needs the database in Simulator:RealRunDatabases.
 [Collection("Internal tenant SQL")]
 public sealed class AutomationSimulatorRunTests(IsolatedTenantDatabases databases)
 {
-    private const string Refused = "Real test runs are only allowed on test databases.";
+    private const string Refused = "Run reminders now is only allowed on test databases.";
 
     private Dictionary<string, string> RealRun(string? database = null) => new()
     {
-        ["Simulator:RealRun"] = "true",
         ["Simulator:RealRunDatabases:0"] = database ?? new SqlConnectionStringBuilder(databases.TenantA).InitialCatalog.ToUpperInvariant()
     };
 
@@ -52,42 +52,58 @@ public sealed class AutomationSimulatorRunTests(IsolatedTenantDatabases database
     }
 
     [InternalSqlFact]
-    public async Task RealRunRefusedOffAllowlist()
+    public async Task RemindersRefusedOffAllowlist()
     {
-        await using var s = await AutoMatchTests.Start(databases, settings: RealRun("OtherDb"));
-        var inbox = await Count(s.Tenant, "SELECT COUNT(*) FROM dbo.payment_inbox");
-        var response = await s.Client.PostAsJsonAsync("/api/automation/simulate/real-run/payment",
-            new SimulatedPaymentInput(null, 1500m, null, null, s.SysNo, null, false, false));
+        await using var h = await MonthlyReminderTests.Begin(databases, settings: RealRun("OtherDb"));
+        await h.Customer();
+        await h.Save(day: 20);
+        var response = await h.Client.PostAsync("/api/automation/simulate/real-run/reminders", null);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Contains(Refused, await response.Content.ReadAsStringAsync());
-        Assert.Equal(inbox, await Count(s.Tenant, "SELECT COUNT(*) FROM dbo.payment_inbox"));
-        var status = await M12.Read<RealRunStatus>(await s.Client.GetAsync("/api/automation/simulate/real-run"));
-        Assert.False(status.Allowed);
-        Assert.Equal(Refused, status.Reason);
+        Assert.Equal(0, await h.Count("SELECT COUNT(*) FROM dbo.sms_reminder_batch WHERE automatic=1"));
+        var status = await M12.Read<RealRunStatus>(await h.Client.GetAsync("/api/automation/simulate/real-run"));
+        Assert.True(status.Allowed);
+        Assert.False(status.RemindersAllowed);
     }
 
     [InternalSqlFact]
-    public async Task RealRunAllowedOnListedDatabase()
+    public async Task RealRunAllowedWithoutAllowlist()
     {
-        await using var s = await AutoMatchTests.Start(databases, settings: RealRun());
-        Assert.True((await M12.Read<RealRunStatus>(await s.Client.GetAsync("/api/automation/simulate/real-run"))).Allowed);
+        await using var s = await AutoMatchTests.Start(databases);
+        var status = await M12.Read<RealRunStatus>(await s.Client.GetAsync("/api/automation/simulate/real-run"));
+        Assert.True(status.Allowed);
+        Assert.False(status.RemindersAllowed);
         var queued = await M12.Read<TestPaymentQueued>(await s.Client.PostAsJsonAsync("/api/automation/simulate/real-run/payment",
-            new SimulatedPaymentInput("buygoods", 1500m, null, null, s.SysNo, new DateTime(2032, 3, 10, 9, 30, 0), true, true)));
+            new SimulatedPaymentInput("buygoods", 1500m, null, null, s.SysNo, new DateTime(2032, 3, 10, 9, 30, 0), true, true, "0711000111")));
         Assert.Matches("^SIM[A-Z0-9]{7}$", queued.TransactionId);
         await s.Drain();
         var real = await AutoMatchTests.Result(s.Tenant, queued.TransactionId);
         Assert.Equal((1, s.Account), (real.Status, real.Account));
         Assert.Equal(1, await Count(s.Tenant, $"SELECT COUNT(*) FROM app.AuditEvents WHERE Action='SimulatedPayment' AND Details LIKE '%{queued.TransactionId}%'"));
+        Assert.Equal(1, await Count(s.Tenant, $"SELECT COUNT(*) FROM dbo.simulated_payment WHERE transactionid='{queued.TransactionId}' AND smsphone='254711000111'"));
     }
 
     [InternalSqlFact]
-    public async Task RealRunNotMappedByDefault()
+    public async Task SimulatorOffMapsNothing()
     {
-        await using var s = await AutoMatchTests.Start(databases);
-        Assert.Equal(HttpStatusCode.NotFound, (await s.Client.PostAsJsonAsync("/api/automation/simulate/real-run/payment",
-            new SimulatedPaymentInput(null, 1500m, null, null, s.SysNo, null, false, false))).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await s.Client.PostAsync("/api/automation/simulate/real-run/reminders", null)).StatusCode);
-        Assert.False((await M12.Read<RealRunStatus>(await s.Client.GetAsync("/api/automation/simulate/real-run"))).Allowed);
+        await using var s = await AutoMatchTests.Start(databases, settings: new Dictionary<string, string> { ["Simulator:Enabled"] = "false" });
+        var input = new SimulatedPaymentInput(null, 1500m, null, null, s.SysNo, null, false, false, "0711000111");
+        var scenario = new ScenarioInput("paybill", false, false, "0711000111");
+        foreach (var response in new[]
+        {
+            await s.Client.GetAsync("/api/automation/simulate/available"),
+            await s.Client.PostAsJsonAsync("/api/automation/simulate/payment", input),
+            await s.Client.PostAsJsonAsync("/api/automation/simulate/scenarios", scenario),
+            await s.Client.GetAsync("/api/automation/simulate/reminders"),
+            await s.Client.PostAsync("/api/automation/pull-now", null),
+            await s.Client.GetAsync("/api/automation/simulate/real-run"),
+            await s.Client.PostAsJsonAsync("/api/automation/simulate/real-run/payment", input),
+            await s.Client.PostAsJsonAsync("/api/automation/simulate/real-run/scenarios", scenario),
+            await s.Client.GetAsync("/api/automation/simulate/real-run/status?ids=SIMAAAAAAA"),
+            await s.Client.PostAsync("/api/automation/simulate/real-run/undo", null),
+            await s.Client.PostAsync("/api/automation/simulate/real-run/reminders", null)
+        })
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [InternalSqlFact]

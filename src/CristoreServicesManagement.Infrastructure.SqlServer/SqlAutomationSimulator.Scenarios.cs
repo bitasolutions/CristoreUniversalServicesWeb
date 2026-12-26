@@ -1,6 +1,8 @@
 using CristoreServicesManagement.Contracts;
 using CristoreServicesManagement.Domain;
 using Dapper;
+using System.Data.Common;
+using CristoreServicesManagement.Application;
 using Microsoft.Data.SqlClient;
 
 namespace CristoreServicesManagement.Infrastructure.SqlServer;
@@ -16,11 +18,41 @@ public sealed partial class SqlAutomationSimulator
 
     private sealed record Pick(string Account, string Name, string? Phone, string? MpesaName, string? Typed, decimal Owed);
 
+    private sealed record Planned(string Case, Pick? Who, SimulatedPaymentInput Input);
+
     public async Task<ScenarioRun> PreviewScenarios(ScenarioInput input, CancellationToken ct)
     {
         var mode = input?.Mode?.Trim().ToLowerInvariant();
         if (mode is not ("paybill" or "buygoods")) throw new ArgumentException("Mode: paybill or buygoods.");
-        var paybill = mode == "paybill";
+        var (plan, note) = await Plan(mode == "paybill", input!.AsIfAutoMatch, input.AsIfReceipts, null, ct);
+        var items = new List<PaymentScenario>();
+        foreach (var p in plan)
+            items.Add(new(p.Case, p.Who?.Account, p.Who?.Name, p.Who?.Owed, p.Input, await PreviewPayment(p.Input, ct)));
+        return new(mode == "paybill", items, note);
+    }
+
+    /// <summary>
+    /// Real random scenarios: the same five cases, built for the company's own Paybill / Buy Goods (the real matcher uses it) and queued
+    /// in one transaction through the real path. The "as if" switches do not apply; every SMS goes to input.SmsTo.
+    /// </summary>
+    public async Task<ScenarioQueued> QueueScenarios(ScenarioInput input, Actor actor, CancellationToken ct)
+    {
+        var smsPhone = SmsNumber(input?.SmsTo);
+        if (!options.Enabled) throw new UnauthorizedAccessException(RealRunOff);
+        await using var c = (SqlConnection)await connections.OpenAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var paybill = await c.ExecuteScalarAsync<bool?>(new CommandDefinition("SELECT TOP (1) IsPaybill FROM dbo.tblMpesaApiAuth ORDER BY Id", transaction: tx, cancellationToken: ct)) ?? true;
+        var (plan, note) = await Plan(paybill, false, false, input!.SmsTo!.Trim(), ct);
+        var items = new List<QueuedScenario>();
+        foreach (var p in plan)
+            items.Add(new(p.Case, p.Who?.Account, p.Who?.Name, p.Who?.Owed, p.Input, await QueueOne(c, tx, p.Input with { Mode = null }, smsPhone, p.Case, actor, ct)));
+        await tx.CommitAsync(ct);
+        return new(paybill, items, note);
+    }
+
+    private async Task<(List<Planned> Plan, string? Note)> Plan(bool paybill, bool asIfAutoMatch, bool asIfReceipts, string? smsTo, CancellationToken ct)
+    {
+        var mode = paybill ? "paybill" : "buygoods";
         var today = BusinessTime.Today(clock.GetUtcNow());
         var (picks, unknownPhone) = await PickCustomers(today, ct);
         if (picks.Count == 0) throw new ArgumentException($"No active customers with {today.Year} billing to pick from.");
@@ -34,26 +66,21 @@ public sealed partial class SqlAutomationSimulator
         }
         static decimal Base(Pick p) => p.Owed > 0 ? p.Owed : NoDebtAmount;
         SimulatedPaymentInput Pay(decimal amount, string? phone, string? name, string? account) =>
-            new(mode, amount, phone, name, account, null, input!.AsIfAutoMatch, input.AsIfReceipts);
+            new(mode, amount, phone, name, account, null, asIfAutoMatch, asIfReceipts, smsTo);
         // Cases 1-3: Paybill types the system account number (ID number if none); Buy Goods sends the saved M-Pesa name and phone.
         SimulatedPaymentInput Normal(Pick p, decimal amount) =>
             paybill ? Pay(amount, p.Phone, p.Name, p.Typed) : Pay(amount, p.Phone, p.MpesaName ?? p.Name, null);
 
-        var plan = new List<(string Case, Pick? Who, SimulatedPaymentInput Input)>();
+        var plan = new List<Planned>();
         bool Ready(Pick p) => paybill ? p.Typed is not null : p.Phone is not null;
-        if (Take(p => Ready(p) && p.Owed > 0) is { } exact) plan.Add(("Exact", exact, Normal(exact, Base(exact))));
-        if (Take(p => Ready(p) && p.Owed > 0) is { } more) plan.Add(("More", more, Normal(more, Base(more) + Extra)));
-        if (Take(p => Ready(p) && p.Owed > 1) is { } less) plan.Add(("Less", less, Normal(less, Math.Max(1m, Math.Floor(Base(less) / 2)))));
+        if (Take(p => Ready(p) && p.Owed > 0) is { } exact) plan.Add(new("Exact", exact, Normal(exact, Base(exact))));
+        if (Take(p => Ready(p) && p.Owed > 0) is { } more) plan.Add(new("More", more, Normal(more, Base(more) + Extra)));
+        if (Take(p => Ready(p) && p.Owed > 1) is { } less) plan.Add(new("Less", less, Normal(less, Math.Max(1m, Math.Floor(Base(less) / 2)))));
         // Another way: Paybill with no account typed (only the phone can match); Buy Goods with the phone and a name nobody saved.
         if (Take(p => p.Phone is not null && p.Owed > 0) is { } other)
-            plan.Add(("Another way", other, Pay(Base(other), other.Phone, paybill ? other.Name : UnknownPayer, null)));
-        plan.Add(("No match", null, Pay(NoDebtAmount, unknownPhone, UnknownPayer, paybill ? "SIMX" + Random.Shared.Next(100000, 999999) : null)));
-
-        var items = new List<PaymentScenario>();
-        foreach (var (name, who, payment) in plan)
-            items.Add(new(name, who?.Account, who?.Name, who?.Owed, payment, await PreviewPayment(payment, ct)));
-        var note = plan.Count < 5 ? $"Only {picks.Count} customer{(picks.Count == 1 ? "" : "s")} with {today.Year} billing; some cases were left out." : null;
-        return new(paybill, items, note);
+            plan.Add(new("Another way", other, Pay(Base(other), other.Phone, paybill ? other.Name : UnknownPayer, null)));
+        plan.Add(new("No match", null, Pay(NoDebtAmount, unknownPhone, UnknownPayer, paybill ? "SIMX" + Random.Shared.Next(100000, 999999) : null)));
+        return (plan, plan.Count < 5 ? $"Only {picks.Count} customer{(picks.Count == 1 ? "" : "s")} with {today.Year} billing; some cases were left out." : null);
     }
 
     /// <summary>Up to 60 random active customers billed this year, those who owe first, and a phone number no customer has.</summary>

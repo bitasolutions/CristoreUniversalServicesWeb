@@ -124,6 +124,8 @@ internal sealed class TenantApiHost(IsolatedTenantDatabases databases) : WebAppl
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         Configure(builder);
+        // The automation simulator exists only in Development; tests run as "Testing" and switch it on (a test can set it back to false).
+        builder.UseSetting("Simulator:Enabled", "true");
         foreach (var (key, value) in Settings) builder.UseSetting(key, value);
     }
 

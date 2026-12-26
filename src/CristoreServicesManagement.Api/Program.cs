@@ -68,8 +68,9 @@ builder.Services.AddScoped<IPaymentLinkSettingsStore>(sp => sp.GetRequiredServic
 builder.Services.AddScoped<SqlBillingStore>(sp => new SqlBillingStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IAutomationSimulator, SqlAutomationSimulator>();
+// Owner, 26 December 2026: the simulator exists only in Development (Simulator:Enabled can switch it on elsewhere for tests, never in Production).
 var simulatorOptions = new SimulatorOptions(
-    !builder.Environment.IsProduction() && builder.Configuration.GetValue("Simulator:RealRun", builder.Environment.IsDevelopment()),
+    !builder.Environment.IsProduction() && builder.Configuration.GetValue("Simulator:Enabled", builder.Environment.IsDevelopment()),
     builder.Configuration.GetSection("Simulator:RealRunDatabases").Get<string[]>() ?? []);
 builder.Services.AddSingleton(simulatorOptions);
 builder.Services.AddSingleton<IPasswordHasher<EquityCredential>, PasswordHasher<EquityCredential>>();
@@ -291,36 +292,48 @@ reminders.MapGet("/batches/{id:guid}", async (Guid id, ISmsReminderStore store, 
 reminders.MapPost("/batches/{id:guid}/send-next", async (Guid id, bool? compact, ISmsReminderStore store, HttpContext ctx, CancellationToken ct) =>
     await store.SendNext(id, GetActor(ctx), ct, compact ?? false) is { } batch ? Results.Ok(batch) : Results.NotFound()).RequireAuthorization("messages.send").RequireRateLimiting("sms-reminders");
 app.MapPost("/api/settings/sms/test", async (SmsTestRequest request, ISmsTestSender sender, HttpContext ctx, CancellationToken ct) => Results.Ok(await sender.SendTest(request, GetActor(ctx), ct))).RequireAuthorization("messages.send").RequireRateLimiting("sms-test");
-// M21 automation log: every automatic action, newest first. From/to are EAT business dates.
-app.MapPost("/api/automation/simulate/payment", async (SimulatedPaymentInput input, IAutomationSimulator simulator, CancellationToken ct) =>
-    Results.Ok(await simulator.PreviewPayment(input, ct))).RequireAuthorization("admin");
-app.MapPost("/api/automation/simulate/scenarios", async (ScenarioInput input, IAutomationSimulator simulator, CancellationToken ct) =>
-    Results.Ok(await simulator.PreviewScenarios(input, ct))).RequireAuthorization("admin");
-app.MapGet("/api/automation/simulate/reminders", async (int? templateId, IMonthlyReminderStore store, CancellationToken ct) =>
-    Results.Ok(await store.PreviewMonth(templateId, ct))).RequireAuthorization("admin");
-app.MapPost("/api/automation/pull-now", async (PaymentPull pull, IPaymentInboxSignal inbox, ITenantContextAccessor tenant, CancellationToken ct) =>
+if (simulatorOptions.Enabled)
 {
-    var fetched = await pull.RunTenant(tenant.Current!.Id, ct);
-    inbox.Signal();
-    return Results.Ok(new PullNowResult(fetched));
-}).RequireAuthorization("admin");
-app.MapGet("/api/automation/simulate/real-run", async (IAutomationSimulator simulator, CancellationToken ct) =>
-    Results.Ok(await simulator.RealRunStatus(ct))).RequireAuthorization("admin");
-if (simulatorOptions.RealRun)
-{
-    // Mapped only where real runs are on (never in Production); each call also checks the company's database is allow-listed.
+    // M26 automation simulator (Admin only). Not mapped at all outside Development.
+    app.MapGet("/api/automation/simulate/available", () => Results.Ok(new { available = true })).RequireAuthorization("admin");
+    app.MapPost("/api/automation/simulate/payment", async (SimulatedPaymentInput input, IAutomationSimulator simulator, CancellationToken ct) =>
+        Results.Ok(await simulator.PreviewPayment(input, ct))).RequireAuthorization("admin");
+    app.MapPost("/api/automation/simulate/scenarios", async (ScenarioInput input, IAutomationSimulator simulator, CancellationToken ct) =>
+        Results.Ok(await simulator.PreviewScenarios(input, ct))).RequireAuthorization("admin");
+    app.MapGet("/api/automation/simulate/reminders", async (int? templateId, IMonthlyReminderStore store, CancellationToken ct) =>
+        Results.Ok(await store.PreviewMonth(templateId, ct))).RequireAuthorization("admin");
+    app.MapPost("/api/automation/pull-now", async (PaymentPull pull, IPaymentInboxSignal inbox, ITenantContextAccessor tenant, CancellationToken ct) =>
+    {
+        var fetched = await pull.RunTenant(tenant.Current!.Id, ct);
+        inbox.Signal();
+        return Results.Ok(new PullNowResult(fetched));
+    }).RequireAuthorization("admin");
+    app.MapGet("/api/automation/simulate/real-run", async (IAutomationSimulator simulator, CancellationToken ct) =>
+        Results.Ok(await simulator.RealRunStatus(ct))).RequireAuthorization("admin");
+    // Real simulated payments: any company (owner decision); every SMS for them goes to the number entered (SmsTo).
     app.MapPost("/api/automation/simulate/real-run/payment", async (SimulatedPaymentInput input, IAutomationSimulator simulator, IPaymentInboxSignal inbox,
         HttpContext ctx, CancellationToken ct) =>
     {
-        if (!(await simulator.RealRunStatus(ct)).Allowed) return Results.Json(new { error = SqlAutomationSimulator.NotTestDatabase }, statusCode: 403);
         var queued = await simulator.QueueTestPayment(input, GetActor(ctx), ct);
         inbox.Signal();
         return Results.Ok(queued);
     }).RequireAuthorization("admin");
+    app.MapPost("/api/automation/simulate/real-run/scenarios", async (ScenarioInput input, IAutomationSimulator simulator, IPaymentInboxSignal inbox,
+        HttpContext ctx, CancellationToken ct) =>
+    {
+        var queued = await simulator.QueueScenarios(input, GetActor(ctx), ct);
+        inbox.Signal();
+        return Results.Ok(queued);
+    }).RequireAuthorization("admin");
+    app.MapGet("/api/automation/simulate/real-run/status", async (string? ids, IAutomationSimulator simulator, CancellationToken ct) =>
+        Results.Ok(await simulator.Status((ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct))).RequireAuthorization("admin");
+    app.MapPost("/api/automation/simulate/real-run/undo", async (IAutomationSimulator simulator, IBillingStore billing, IMpesaStore mpesa, HttpContext ctx, CancellationToken ct) =>
+        Results.Ok(await SimulatorUndo.Run(simulator, billing, mpesa, GetActor(ctx), ct))).RequireAuthorization("admin");
+    // Run reminders now texts every debtor, so it stays limited to allow-listed test databases.
     app.MapPost("/api/automation/simulate/real-run/reminders", async (IAutomationSimulator simulator, IMonthlyReminderStore store, SmsReminderQueue queue,
         HttpContext ctx, CancellationToken ct) =>
     {
-        if (!(await simulator.RealRunStatus(ct)).Allowed) return Results.Json(new { error = SqlAutomationSimulator.NotTestDatabase }, statusCode: 403);
+        if (!(await simulator.RealRunStatus(ct)).RemindersAllowed) return Results.Json(new { error = SqlAutomationSimulator.NotTestDatabase }, statusCode: 403);
         var result = await store.RunNow(ct) switch
         {
             MonthlyRunOutcome.Started => new ReminderRunNowResult("started", "Monthly reminders queued."),
@@ -334,6 +347,7 @@ if (simulatorOptions.RealRun)
         return Results.Ok(result);
     }).RequireAuthorization("admin");
 }
+// M21 automation log: every automatic action, newest first. From/to are EAT business dates.
 app.MapGet("/api/automation-log", async (DateTime? from, DateTime? to, string? kind, string? search, int? skip, int? take, IAutomationStore store, CancellationToken ct) =>
     Results.Ok(await store.Log(from, to, kind, search, skip ?? 0, take ?? 15, ct))).RequireAuthorization("settings.read");
 // M21 company letter (K1, K2...), Require ID number, and numbering existing customers.
