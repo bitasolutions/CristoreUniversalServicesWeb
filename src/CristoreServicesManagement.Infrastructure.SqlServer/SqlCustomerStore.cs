@@ -15,7 +15,7 @@ namespace CristoreServicesManagement.Infrastructure.SqlServer;
 /// CustomerService (UniversalServices; identical in -lic). The desktop ran these steps as separate statements;
 /// here create/update are single transactions with locks on the numbering rows. See docs/modules/M04-customers-plan.md.
 /// </summary>
-public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeProvider clock) : ICustomerStore
+public sealed partial class SqlCustomerStore(ITenantConnectionFactory connections, TimeProvider clock) : ICustomerStore
 {
     private const string Columns = """
         c.idcustomer AS Id, c.account AS Account, c.name AS Name, c.mpesaname AS MpesaName, c.contact1 AS Contact1, c.contact2 AS Contact2,

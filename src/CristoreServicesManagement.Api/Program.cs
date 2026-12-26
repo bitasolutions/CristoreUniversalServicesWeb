@@ -255,6 +255,9 @@ app.MapGet("/api/customers/defaults", async (ICustomerStore store, CancellationT
 // Read access too: the list filters by estate.
 app.MapGet("/api/customers/estate-options", async (IApplicationStore store, CancellationToken ct) => Results.Ok(await store.Estates(ct))).RequireAuthorization("customers.read");
 app.MapGet("/api/customers/phone-check", async (string? number, int? exceptId, ICustomerStore store, CancellationToken ct) => Results.Ok(await store.PhoneInUse(number, exceptId, ct))).RequireAuthorization("customers.write");
+// M28 phone numbers to fix (list: customer editors; convert to 07 form: admin).
+app.MapGet("/api/customers/phone-issues", async (ICustomerStore store, CancellationToken ct) => Results.Ok(await store.PhoneIssues(ct))).RequireAuthorization("customers.write");
+app.MapPost("/api/customers/phone-issues/convert", async (ICustomerStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.ConvertPhones(GetActor(ctx), ct))).RequireAuthorization("admin");
 app.MapGet("/api/customers/{id:int}", async (int id, ICustomerStore store, CancellationToken ct) => await store.Customer(id, ct) is { } customer ? Results.Ok(customer) : Results.NotFound()).RequireAuthorization("customers.read");
 app.MapPost("/api/customers", async (CustomerInput input, ICustomerStore store, HttpContext ctx, CancellationToken ct) => { var customer = await store.Create(input, GetActor(ctx), ct); return Results.Created($"/api/customers/{customer.Id}", customer); }).RequireAuthorization("customers.write");
 app.MapPut("/api/customers/{id:int}", async (int id, CustomerUpdate update, ICustomerStore store, HttpContext ctx, CancellationToken ct) => await store.Update(id, update, GetActor(ctx), ct) is { } customer ? Results.Ok(customer) : Results.NotFound()).RequireAuthorization("customers.write");

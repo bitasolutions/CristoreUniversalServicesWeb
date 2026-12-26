@@ -32,6 +32,10 @@ public interface ICustomerStore
     /// <summary>Sorted by estate, house no., house code. houseNo is a prefix filter on gate_house_no.</summary>
     Task<CustomerPage> Customers(string? search, string? status, int? estateId, string? houseNo, int skip, int take, CancellationToken ct, string? sort = null, bool descending = false, bool groupByEstate = false);
     Task<PhoneCheck> PhoneInUse(string? number, int? exceptId, CancellationToken ct);
+    /// <summary>M28: shared, entered-twice and not-in-07-form numbers.</summary>
+    Task<IReadOnlyList<PhoneIssue>> PhoneIssues(CancellationToken ct);
+    /// <summary>M28 admin: converts readable numbers to 07 form when the 07 form is free; one transaction per customer.</summary>
+    Task<PhoneConvertResult> ConvertPhones(Actor actor, CancellationToken ct);
     Task<CustomerView?> Customer(int id, CancellationToken ct);
     Task<CustomerDefaults> Defaults(CancellationToken ct);
     /// <summary>Desktop parity: customer + account/house numbering + OB statement line + (Cash, Monthly) balance row, in one transaction.</summary>
