@@ -5,7 +5,7 @@
 -- 2. dbo.tblMpesaApiAuth: IsPaybill (Paybill / Buy Goods), TillNumber, PullEnabled.
 -- 3. dbo.company_details.PaymentLinkHash: SHA-256 of the company's link secret (the secret itself is never stored).
 -- 4. dbo.equity_api_auth: Equity Bank login (password hash) and the current token hash.
--- 5. dbo.payment_inbox: raw payments, unique per (source, transaction id); a failed attempt waits until nextattemptutc.
+-- 5. dbo.payment_inbox: raw payments, unique per (source, transaction id).
 SET XACT_ABORT ON;
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
@@ -55,19 +55,15 @@ BEGIN
         attempts tinyint NOT NULL CONSTRAINT DF_payment_inbox_attempts DEFAULT 0,
         receivedutc datetime2 NOT NULL,
         processedutc datetime2 NULL,
-        nextattemptutc datetime2 NULL,
         error nvarchar(400) NULL);
     CREATE UNIQUE INDEX UX_payment_inbox_source_tx ON dbo.payment_inbox(source, transactionid);
     CREATE INDEX IX_payment_inbox_pending ON dbo.payment_inbox(status, id);
 END
 GO
-IF COL_LENGTH(N'dbo.payment_inbox', N'nextattemptutc') IS NULL
-    ALTER TABLE dbo.payment_inbox ADD nextattemptutc datetime2 NULL;
-GO
 IF DATABASE_PRINCIPAL_ID(N'app_runtime') IS NOT NULL
 BEGIN
     GRANT SELECT, INSERT, UPDATE ON dbo.payment_inbox TO app_runtime;
-    GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.equity_api_auth TO app_runtime;
+    GRANT SELECT, INSERT, UPDATE ON dbo.equity_api_auth TO app_runtime;
     IF OBJECT_ID(N'dbo.mpesa_details', N'U') IS NOT NULL
         GRANT INSERT ON dbo.mpesa_details TO app_runtime;
 END

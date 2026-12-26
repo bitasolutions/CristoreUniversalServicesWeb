@@ -86,6 +86,28 @@ public class DevelopmentMigrationTests
         Assert.Equal(1, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM app.Users"));
     }
 
+    // 26 December 2026: 023 was edited after the Development tenants had applied it, so the API refused to start.
+    // 023 must stay exactly as applied (this checksum is in their journals); its later changes live in 026.
+    [InternalSqlFact]
+    public async Task TenantThatAppliedOriginal023UpgradesThrough026()
+    {
+        const string applied023 = "0C6E0067B8DB3F320696D475635C8B4BF8BD35990F027916CBB4BC94D7F7B3F2";
+        Assert.Equal(applied023, SqlMigration.Embedded("Tenant").Single(s => s.Name == "023_payment_intake.sql").Checksum);
+
+        await using var targets = await Targets.Create();
+        await IsolatedTenantDatabases.Script(targets.A, "database/migrations/001_foundation.sql");
+        var original = SqlMigration.Embedded("Legacy").Single();
+        await using var db = new SqlConnection(targets.A); await db.OpenAsync();
+        await db.ExecuteAsync("CREATE TABLE dbo.SchemaJournal(Name nvarchar(255) PRIMARY KEY,Checksum char(64) NOT NULL,AppliedUtc datetime2 NOT NULL); INSERT dbo.SchemaJournal VALUES(@Name,@Checksum,'2020-01-01');", new { original.Name, original.Checksum });
+        await new SqlDatabaseMigrator().ApplyTenantAsync(db);
+        // The Development tenants' state: original 023 applied, nothing after it.
+        await db.ExecuteAsync("IF COL_LENGTH(N'dbo.payment_inbox', N'nextattemptutc') IS NOT NULL ALTER TABLE dbo.payment_inbox DROP COLUMN nextattemptutc; DELETE dbo.SchemaJournal WHERE Name > N'023_payment_intake.sql';");
+
+        await new SqlDatabaseMigrator().ApplyTenantAsync(db);
+        Assert.NotNull(await db.ExecuteScalarAsync<int?>("SELECT COL_LENGTH(N'dbo.payment_inbox', N'nextattemptutc')"));
+        Assert.Equal(1, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM dbo.SchemaJournal WHERE Name=N'026_payment_intake_retry.sql'"));
+    }
+
     private static async Task<string[]> Snapshot(string connection)
     {
         await using var db = new SqlConnection(connection);
