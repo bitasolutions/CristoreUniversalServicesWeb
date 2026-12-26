@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { Api, Customer, CustomerDefaults, CustomerInput, CustomerPage, Estate, PhoneCheck } from '../../api';
+import { Api, Customer, CustomerDefaults, CustomerInput, CustomerPage, Estate, PhoneCheck, PhoneConvertResult, PhoneIssue } from '../../api';
 
 /** M04 customers API (canonical dbo.customer). The server validates, numbers, posts the opening line/balance row and audits. */
 @Injectable({ providedIn: 'root' })
@@ -24,6 +24,10 @@ export class CustomersService {
     if (exceptId !== null) query.set('exceptId', String(exceptId));
     return this.api.request<PhoneCheck>(`/customers/phone-check?${query}`);
   }
+  /** M28: shared, entered-twice and not-in-07-form numbers. */
+  phoneIssues(): Promise<PhoneIssue[]> { return this.api.request<PhoneIssue[]>('/customers/phone-issues'); }
+  /** M28 admin: converts readable numbers to 07 form where the 07 form is free. */
+  convertPhones(): Promise<PhoneConvertResult> { return this.api.request<PhoneConvertResult>('/customers/phone-issues/convert', {}); }
   create(input: CustomerInput): Promise<Customer> { return this.api.request<Customer>('/customers', input); }
   /** original = values as loaded; 409 if the customer changed since. */
   update(id: number, original: CustomerInput, changes: CustomerInput): Promise<Customer> {

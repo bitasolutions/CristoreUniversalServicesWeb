@@ -9,6 +9,7 @@ import { CustomerDialogComponent, PERIODS } from './customer-dialog.component';
 import { CustomerStatementDialogComponent } from '../billing/customer-statement-dialog.component';
 import { CustomersService } from './customers.service';
 import { EstatePickerComponent } from '../../shared/estate-picker.component';
+import { PhoneIssuesDialogComponent } from './phone-issues-dialog.component';
 
 const PAGE = 15;
 
@@ -18,7 +19,7 @@ const PAGE = 15;
  * account column hidden, account date shown; icon row actions.
  */
 @Component({
-  selector: 'app-customers', imports: [DatePipe, IconComponent, RecordsPagerComponent, CustomerDialogComponent, EstatePickerComponent, CustomerStatementDialogComponent, GridComponent, ColumnsDirective, ColumnDirective], providers: [SortService, ReorderService, ResizeService, GroupService], host: { class: 'workspace-screen' },
+  selector: 'app-customers', imports: [DatePipe, IconComponent, RecordsPagerComponent, CustomerDialogComponent, EstatePickerComponent, CustomerStatementDialogComponent, PhoneIssuesDialogComponent, GridComponent, ColumnsDirective, ColumnDirective], providers: [SortService, ReorderService, ResizeService, GroupService], host: { class: 'workspace-screen' },
   template: `
     <header class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 pb-3">
       <h1 class="flex min-w-0 items-center gap-2 text-lg font-semibold"><app-icon name="customers" class="h-6 w-6 text-blue-700" />Customers</h1>
@@ -38,6 +39,7 @@ const PAGE = 15;
         </label>
         <label class="flex items-center gap-2 whitespace-nowrap text-sm"><input type="checkbox" [checked]="grouped()" (change)="groupEstate($any($event.target).checked)" />Group by estate</label>
         <button type="button" class="secondary" [disabled]="loading()" (click)="reload()">Refresh</button>
+        @if (canWrite()) { <button type="button" class="secondary" (click)="phoneIssuesOpen.set(true)">Phone numbers to fix</button> }
         @if (canWrite()) { <button type="button" class="primary" (click)="openNew()">New customer</button> }
       </div>
     </header>
@@ -74,6 +76,7 @@ const PAGE = 15;
       </div>
     </section>
     <app-customer-statement-dialog [open]="statementAccount() !== null" [account]="statementAccount()" (closed)="statementAccount.set(null)" />
+    <app-phone-issues-dialog [open]="phoneIssuesOpen()" [isAdmin]="isAdmin()" (edit)="editFromIssues($event.id)" (closed)="phoneIssuesOpen.set(false)" />
     <app-customer-dialog [open]="dialogOpen()" [customer]="selected()" [canWrite]="canWrite()" [canSend]="canSend()" (saved)="onSaved($event)" (closed)="dialogOpen.set(false)" />
   `
 })
@@ -81,6 +84,8 @@ export class CustomersComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly customers = inject(CustomersService);
   readonly canWrite = computed(() => this.auth.can('customers.write'));
+  readonly isAdmin = computed(() => this.auth.isAdmin());
+  readonly phoneIssuesOpen = signal(false);
   readonly canSend = computed(() => this.auth.can('messages.send'));
   readonly canStatement = computed(() => this.auth.can('billing.read'));
   readonly statementAccount = signal<string | null>(null);
@@ -164,6 +169,11 @@ export class CustomersComponent implements OnInit, OnDestroy {
 
   openNew(): void { this.selected.set(null); this.dialogOpen.set(true); }
   openCustomer(customer: Customer): void { this.selected.set(customer); this.dialogOpen.set(true); }
+  /** M28: a customer chosen on the phone fix list opens in the normal edit dialog; the fix list closes so only one dialog is open. */
+  async editFromIssues(id: number): Promise<void> {
+    try { const customer = await this.customers.get(id); this.phoneIssuesOpen.set(false); this.openCustomer(customer); }
+    catch (error) { this.error.set(error instanceof ApiError ? error.message : 'The customer could not be loaded.'); }
+  }
   onSaved(_customer: Customer): void {
     // An edit can move a customer between filters, estate groups or sorted pages.
     void this.reload();

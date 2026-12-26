@@ -28,6 +28,10 @@ export interface CustomerPage { items: Customer[]; total: number }
 export interface CustomerDefaults { nextAccount: string; today: string; firstPaymentMonth: string }
 /** Another customer already uses the number as tel or second tel; the server refuses it on save. */
 export interface PhoneCheck { inUse: boolean; account: string | null; name: string | null }
+/** M28 phone numbers to fix: kind 'shared' | 'same-twice' | 'format'. */
+export interface PhoneIssueCustomer { id: number; account: string; name: string; contact1: string | null; contact2: string | null }
+export interface PhoneIssue { number: string; kind: 'shared' | 'same-twice' | 'format'; customers: PhoneIssueCustomer[] }
+export interface PhoneConvertResult { converted: number; skipped: { id: number; account: string; number: string; reason: string }[] }
 
 /** M05: one canonical dbo.balance year row (id = idbalance). paid = sum of the twelve month columns. statement* = the OB/{account} line, if any (detail only). */
 export interface BalanceRow {

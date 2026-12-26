@@ -7,6 +7,7 @@ import { DialogService } from '../../shared/dialog.service';
 import { CustomersService } from './customers.service';
 import { EstatePickerComponent } from '../../shared/estate-picker.component';
 import { AutomationService } from '../automation/automation.service';
+import { PHONE_FORMAT, phoneKey } from './phone';
 
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const PERIODS = [{ value: 1, label: 'Monthly' }, { value: 3, label: 'Quarterly' }, { value: 6, label: 'Half yearly' }, { value: 12, label: 'Yearly' }];
@@ -44,14 +45,16 @@ const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
             @for (c of categoryOptions(); track c) { <option [value]="c">{{ c }}</option> }
           </select>
         </label>
-        <label>Tel number<span class="text-red-600" aria-hidden="true"> *</span><input class="mt-1" formControlName="contact1" required aria-required="true" maxlength="10" inputmode="tel" autocomplete="off" (blur)="checkPhone('contact1')"
+        <label>Tel number<span class="text-red-600" aria-hidden="true"> *</span><input class="mt-1" formControlName="contact1" required aria-required="true" maxlength="16" inputmode="tel" autocomplete="off" (blur)="checkPhone('contact1')"
             [attr.aria-invalid]="invalid('contact1') || !!phoneNote().contact1" aria-describedby="customer-tel1-note" />
-          <span id="customer-tel1-note" class="field-error" [class.hidden]="!phoneNote().contact1" role="status">{{ phoneNote().contact1 }}</span>
+          <span id="customer-tel1-note" class="field-error" [class.hidden]="!phoneNote().contact1 && !formatError('contact1')" role="status">{{ phoneNote().contact1 || phoneFormat }}</span>
+          @if (sharedNote().contact1) { <span class="mt-1 block text-xs text-amber-800" role="status">{{ sharedNote().contact1 }}</span> }
         </label>
-        <label>Second tel<input class="mt-1" formControlName="contact2" maxlength="10" inputmode="tel" autocomplete="off" (blur)="checkPhone('contact2')"
+        <label>Second tel<input class="mt-1" formControlName="contact2" maxlength="16" inputmode="tel" autocomplete="off" (blur)="checkPhone('contact2')"
             [attr.aria-invalid]="invalid('contact2') || !!phoneNote().contact2" aria-describedby="customer-tel2-note" />
-          <span id="customer-tel2-note" class="field-error" [class.hidden]="!phoneNote().contact2 && !form.controls.contact2.hasError('same')" role="status">
-            {{ phoneNote().contact2 || 'Must differ from the tel number.' }}</span>
+          <span id="customer-tel2-note" class="field-error" [class.hidden]="!phoneNote().contact2 && !form.controls.contact2.hasError('same') && !formatError('contact2')" role="status">
+            {{ phoneNote().contact2 || (formatError('contact2') ? phoneFormat : 'Must differ from the tel number.') }}</span>
+          @if (sharedNote().contact2) { <span class="mt-1 block text-xs text-amber-800" role="status">{{ sharedNote().contact2 }}</span> }
         </label>
         <label>Account date<span class="text-red-600" aria-hidden="true"> *</span><input class="mt-1" type="date" formControlName="accountDate" [attr.aria-invalid]="invalid('accountDate')"
             [attr.min]="customerId() === null ? dateBounds()?.min : null" [attr.max]="customerId() === null ? dateBounds()?.max : null" aria-describedby="customer-date-note" />
@@ -103,7 +106,7 @@ const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
           @else { Saving creates the customer's opening-balance statement line and, for Cash + Monthly customers, this year's balance row, exactly as the desktop does. }
         </p>
         @if (submitted() && form.invalid) {
-          <p class="field-error sm:col-span-3" role="alert">Complete the highlighted entries: name, M-Pesa name, tel number (up to 10 characters), estate, payment period, charges (0 or more, 2 decimals) and first payment month are required. Tel numbers must be unused, and a new account date must be in the current year, not in the future.</p>
+          <p class="field-error sm:col-span-3" role="alert">Complete the highlighted entries: name, M-Pesa name, tel number (10 digits starting with 0), estate, payment period, charges (0 or more, 2 decimals) and first payment month are required. Tel numbers must be unused, and a new account date must be in the current year, not in the future.</p>
         }
         @if (error()) {
           <div role="alert" class="error-notice flex flex-wrap items-center gap-2 sm:col-span-3">
@@ -152,7 +155,15 @@ export class CustomerDialogComponent {
   /** Server today (Nairobi): an account date must fall in [1 Jan this year, today]; edits only when the date changes. */
   readonly dateBounds = signal<{ min: string; max: string } | null>(null);
   readonly phoneNote = signal<{ contact1: string; contact2: string }>({ contact1: '', contact2: '' });
+  /** M28: a stored number another customer also has; a warning only, saving stays allowed. */
+  readonly sharedNote = signal<{ contact1: string; contact2: string }>({ contact1: '', contact2: '' });
+  readonly phoneFormat = PHONE_FORMAT;
   private originalPhones: string[] = [];
+  /** M28: 0 + 9 digits (07…, 01…); an unchanged stored number is accepted as it is. */
+  private readonly phoneRule = (control: AbstractControl): ValidationErrors | null => {
+    const value = (control.value as string ?? '').trim();
+    return !value || this.originalPhones.includes(value) || phoneKey(value) ? null : { format: true };
+  };
   private readonly accountDateRule = (control: AbstractControl): ValidationErrors | null => {
     const bounds = this.dateBounds(); const value = control.value as string;
     if (!bounds || !value || (this.original && value === this.original.accountDate)) return null;
@@ -160,14 +171,15 @@ export class CustomerDialogComponent {
   };
   private readonly differentPhones = (control: AbstractControl): ValidationErrors | null => {
     const value = (control.value as string ?? '').trim();
-    return value && value === (control.parent?.get('contact1')?.value as string ?? '').trim() ? { same: true } : null;
+    const other = (control.parent?.get('contact1')?.value as string ?? '').trim();
+    return value && (phoneKey(value) ?? value) === (phoneKey(other) ?? other) ? { same: true } : null;
   };
 
   readonly form = new FormGroup({
     name: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(100), Validators.pattern(/\S/)] }),
     mpesaName: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(255), Validators.pattern(/\S/)] }),
-    contact1: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(10), Validators.pattern(/\S/)] }),
-    contact2: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(10), this.differentPhones] }),
+    contact1: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(16), Validators.pattern(/\S/), this.phoneRule] }),
+    contact2: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(16), this.differentPhones, this.phoneRule] }),
     status: new FormControl('Active', { nonNullable: true, validators: [Validators.required] }),
     accountDate: new FormControl('', { nonNullable: true, validators: [Validators.required, this.accountDateRule] }),
     category: new FormControl('Cash', { nonNullable: true, validators: [Validators.required] }),
@@ -219,8 +231,12 @@ export class CustomerDialogComponent {
   /** Owner rule: a tel number used by any other customer (as tel or second tel) is refused. The server checks again on save. */
   async checkPhone(field: 'contact1' | 'contact2'): Promise<void> {
     const control = this.form.controls[field];
+    // M28: numbers are saved in 07 form; +254 / 254 / a missing leading 0 are rewritten on leaving the field.
+    const typed = control.value.trim();
+    const key = phoneKey(typed);
+    if (this.canWrite() && key && key !== typed && !this.originalPhones.includes(typed)) control.setValue(key);
     const number = control.value.trim();
-    if (!this.canWrite() || !number || control.hasError('maxlength') || this.originalPhones.includes(number)) return;
+    if (!this.canWrite() || !number || control.hasError('maxlength') || control.hasError('format') || this.originalPhones.includes(number)) return;
     try {
       const result = await this.customers.phoneCheck(number, this.customerId());
       if (control.value.trim() !== number || !result.inUse) return; // edited meanwhile, or free
@@ -228,6 +244,21 @@ export class CustomerDialogComponent {
       control.setErrors({ ...(control.errors ?? {}), inUse: true });
       control.markAsTouched();
     } catch { /* not decisive: the save is checked by the server */ }
+  }
+
+  formatError(name: 'contact1' | 'contact2'): boolean { const c = this.form.controls[name]; return c.hasError('format') && (c.touched || this.submitted()); }
+
+  /** M28: warn (not block) when a stored number is also on another customer. */
+  private async checkShared(customer: Customer): Promise<void> {
+    for (const field of ['contact1', 'contact2'] as const) {
+      const number = (customer[field] ?? '').trim();
+      if (!number) continue;
+      try {
+        const result = await this.customers.phoneCheck(number, customer.id);
+        if (result.inUse && this.customerId() === customer.id)
+          this.sharedNote.update(n => ({ ...n, [field]: `This number is also on customer ${result.account} (${result.name}). Fix one of them.` }));
+      } catch { /* a warning only */ }
+    }
   }
 
   invalid(name: keyof typeof this.form.controls): boolean {
@@ -245,6 +276,8 @@ export class CustomerDialogComponent {
     this.original = customer ? this.toInput(customer) : null;
     this.originalPhones = customer ? [customer.contact1, customer.contact2].map(p => (p ?? '').trim()).filter(p => p) : [];
     this.phoneNote.set({ contact1: '', contact2: '' });
+    this.sharedNote.set({ contact1: '', contact2: '' });
+    if (customer && this.canWrite()) void this.checkShared(customer);
     if (customer) this.form.reset({
       name: customer.name, mpesaName: customer.mpesaName ?? '', contact1: customer.contact1, contact2: customer.contact2, status: customer.status,
       accountDate: day(customer.accountDate), category: customer.category, estateId: customer.estateId, houseNo: customer.houseNo, road: customer.road ?? '',
