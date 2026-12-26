@@ -403,6 +403,16 @@ app.MapPost("/api/mpesa/payments/{id:int}/match", async (int id, MpesaMatchInput
     return Results.Created($"/api/billing/payments/{payment.Id}", payment);
 })
     .RequireAuthorization("mpesa.read", "billing.read", "billing.payments");
+// M28 Match several: preview (read only), then post the ticked payments; same permissions as matching one payment.
+app.MapPost("/api/mpesa/payments/bulk-match/preview", async (BulkMatchQuery query, IBillingStore store, CancellationToken ct) => Results.Ok(await store.BulkMatchPreview(query, ct)))
+    .RequireAuthorization("mpesa.read", "billing.read", "billing.payments");
+app.MapPost("/api/mpesa/payments/bulk-match", async (BulkMatchRequest request, IBillingStore store, ReceiptQueue receipts, HttpContext ctx, CancellationToken ct) =>
+{
+    var result = await store.BulkMatch(request, GetActor(ctx), ct);
+    if (result.Matched > 0) receipts.Wake();
+    return Results.Ok(result);
+})
+    .RequireAuthorization("mpesa.read", "billing.read", "billing.payments");
 app.MapGet("/api/mpesa/payments", async (DateTime? from, DateTime? to, string? search, bool? unmatched, int? skip, int? take, IMpesaStore store, CancellationToken ct) =>
     Results.Ok(await store.Payments(new MpesaPaymentQuery(from, to, search, unmatched ?? false), skip ?? 0, take ?? 15, ct))).RequireAuthorization("mpesa.read");
 app.MapGet("/api/mpesa/payments/export", async (DateTime? from, DateTime? to, string? search, bool? unmatched, IMpesaStore store, CancellationToken ct) =>

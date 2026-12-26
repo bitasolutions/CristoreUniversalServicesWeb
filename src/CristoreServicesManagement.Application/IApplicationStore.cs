@@ -203,6 +203,10 @@ public interface IBillingStore
     Task<CustomerStatementPage?> Statement(string account, int year, int skip, int take, bool all, CancellationToken ct);
     Task<IReadOnlyList<MpesaMatchCandidate>?> MpesaCandidates(int id, CancellationToken ct);
     Task<RegularPaymentView?> MatchMpesa(int id, MpesaMatchInput input, Actor actor, CancellationToken ct);
+    /// <summary>M28 Match several: one proposed customer per unmatched payment (at most 200), read only.</summary>
+    Task<IReadOnlyList<BulkMatchRow>> BulkMatchPreview(BulkMatchQuery query, CancellationToken ct);
+    /// <summary>M28 Match several: posts each ticked payment in its own transaction; skipped ones carry the reason.</summary>
+    Task<BulkMatchResult> BulkMatch(BulkMatchRequest request, Actor actor, CancellationToken ct);
     /// <summary>flag: one of BillingRules.AllFlags or null.</summary>
     Task<BillingPreview> Preview(int year, int? estateId, string? flag, int skip, int take, CancellationToken ct);
     Task<BillingRunView> Generate(BillingRunInput input, Actor actor, CancellationToken ct);

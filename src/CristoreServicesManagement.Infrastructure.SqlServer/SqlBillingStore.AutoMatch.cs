@@ -156,7 +156,7 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
             if (tel is null) return [];
             var last9 = tel[1..];
             var rows = await Query("WHERE RIGHT(LTRIM(RTRIM(contact1)),9) = @last9 OR RIGHT(LTRIM(RTRIM(contact2)),9) = @last9", new { last9 });
-            return rows.Where(r => PaymentIntakeRules.RealPhone(r.Contact1) == tel || PaymentIntakeRules.RealPhone(r.Contact2) == tel).ToList();
+            return rows.Where(r => CustomerRules.PhoneKey(r.Contact1) == tel || CustomerRules.PhoneKey(r.Contact2) == tel).ToList();
         }
 
         static Found Decided(List<MatchCandidate> list, string reason) =>
