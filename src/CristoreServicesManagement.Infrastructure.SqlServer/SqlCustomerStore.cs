@@ -174,11 +174,13 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
         { await tx.RollbackAsync(ct); throw new ConcurrencyConflictException("This customer was changed since you opened it. Reload it and try again."); }
         var x = update.Changes;
         var v = CustomerRules.Normalize(x.Name, x.MpesaName, x.Contact1, x.Contact2, x.Status, x.AccountDate, x.Category, x.EstateId, x.HouseNo, x.Road,
-            x.PaymentPeriod, x.Charges, x.PreviousPayDate, 0, x.SmsAllowed, x.WhatsAppAllowed, x.FirstPaymentMonth, before.Status, before.Category);
-        // New rules apply to what the edit changes, so existing rows (older account dates, 2 legacy shared second tels) stay editable.
+            x.PaymentPeriod, x.Charges, x.PreviousPayDate, 0, x.SmsAllowed, x.WhatsAppAllowed, x.FirstPaymentMonth, before.Status, before.Category,
+            before.Contact1, before.Contact2);
+        // New rules apply to what the edit changes, so existing rows (older account dates, legacy shared or old-format tels) stay editable.
         if (v.AccountDate.Date != before.AccountDate.Date) CustomerRules.AccountDateInCurrentYear(v.AccountDate, Now());
         var kept = new[] { before.Contact1?.Trim() ?? "", before.Contact2?.Trim() ?? "" };
-        var changed = new[] { v.Contact1, v.Contact2 }.Where(p => p.Length > 0 && !kept.Contains(p)).ToArray();
+        var keptKeys = kept.Select(k => CustomerRules.PhoneKey(k) ?? k).ToArray();
+        var changed = new[] { v.Contact1, v.Contact2 }.Where(p => p.Length > 0 && !keptKeys.Contains(CustomerRules.PhoneKey(p) ?? p)).ToArray();
         if (changed.Length > 0 || v.Contact1 != kept[0] || v.Contact2 != kept[1]) CustomerRules.Phones(v.Contact1, v.Contact2);
         if (changed.Length > 0) await EnsurePhonesFree(c, tx, id, changed, v.Contact1, ct);
         // M21: an ID number left out (older browser copy) keeps the stored one; an empty one clears it. The system number is never edited.
@@ -269,17 +271,32 @@ public sealed class SqlCustomerStore(ITenantConnectionFactory connections, TimeP
         ?? throw new ArgumentException("The selected estate is not available.");
 
     private sealed record PhoneOwner(string Account, string Name);
+    private sealed record PhoneRow(string Account, string Name, string? Contact1, string? Contact2);
 
-    /// <summary>Another customer whose tel or second tel is this number (owner rule: tel numbers are not shared).</summary>
-    private static Task<PhoneOwner?> PhoneOwnerOf(SqlConnection c, DbTransaction? tx, int exceptId, string number, CancellationToken ct, bool locked = false) =>
-        c.QueryFirstOrDefaultAsync<PhoneOwner>(new CommandDefinition(
-            $"SELECT TOP (1) account AS Account, name AS Name FROM dbo.customer {(locked ? "WITH (UPDLOCK, HOLDLOCK)" : "")} WHERE (contact1=@number OR contact2=@number) AND idcustomer<>@exceptId ORDER BY idcustomer",
-            new { number = Ansi(number, 10), exceptId }, tx, cancellationToken: ct));
+    /// <summary>
+    /// Another customer whose tel or second tel is this number (owner rule: tel numbers are not shared). Numbers compare in
+    /// 07 form (CustomerRules.PhoneKey), so a stored 254712345678 is the same number as 0712345678; an unreadable old value
+    /// compares exactly.
+    /// </summary>
+    private static async Task<PhoneOwner?> PhoneOwnerOf(SqlConnection c, DbTransaction? tx, int exceptId, string number, CancellationToken ct, bool locked = false)
+    {
+        var key = CustomerRules.PhoneKey(number);
+        var hint = locked ? "WITH (UPDLOCK, HOLDLOCK)" : "";
+        if (key is null)
+            return await c.QueryFirstOrDefaultAsync<PhoneOwner>(new CommandDefinition(
+                $"SELECT TOP (1) account AS Account, name AS Name FROM dbo.customer {hint} WHERE (contact1=@number OR contact2=@number) AND idcustomer<>@exceptId ORDER BY idcustomer",
+                new { number = Ansi(number.Trim(), 15), exceptId }, tx, cancellationToken: ct));
+        var rows = await c.QueryAsync<PhoneRow>(new CommandDefinition($"""
+            SELECT account AS Account, name AS Name, contact1 AS Contact1, contact2 AS Contact2 FROM dbo.customer {hint}
+            WHERE (RIGHT(LTRIM(RTRIM(contact1)),9)=@last9 OR RIGHT(LTRIM(RTRIM(contact2)),9)=@last9) AND idcustomer<>@exceptId ORDER BY idcustomer
+            """, new { last9 = Ansi(key[1..], 9), exceptId }, tx, cancellationToken: ct));
+        return rows.Where(r => CustomerRules.PhoneKey(r.Contact1) == key || CustomerRules.PhoneKey(r.Contact2) == key).Select(r => new PhoneOwner(r.Account, r.Name)).FirstOrDefault();
+    }
 
     public async Task<PhoneCheck> PhoneInUse(string? number, int? exceptId, CancellationToken ct)
     {
         var n = (number ?? "").Trim();
-        if (n.Length is 0 or > 10) throw new ArgumentException("Enter a tel number of up to 10 characters.");
+        if (n.Length is 0 or > 15) throw new ArgumentException("Enter a tel number.");
         await using var c = await Open(ct);
         var owner = await PhoneOwnerOf(c, null, exceptId ?? 0, n, ct);
         return new(owner is not null, owner?.Account, owner?.Name);

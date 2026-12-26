@@ -112,7 +112,7 @@ public sealed class CustomerTests(IsolatedTenantDatabases databases)
             (ok with { Status = "Closed" }, "Customer status is not selected."),
             (ok with { Category = "Invoice" }, "Customer type is not selected."),
             (ok with { FirstPaymentMonth = "Smarch" }, "first payment month is not selected."),
-            (ok with { Contact1 = "07123456789" }, "at most 10 characters"),
+            (ok with { Contact1 = "07123456789" }, "Tel number must be 10 digits starting with 0, for example 0712345678."),
             (ok with { Contact1 = taken }, $"Tel number {taken} is already used"),
             (ok with { EstateId = null }, "Select an estate."),
             (ok with { EstateId = 2147483000 }, "selected estate is not available"),
@@ -286,6 +286,82 @@ public sealed class CustomerTests(IsolatedTenantDatabases databases)
         await db.ExecuteAsync("UPDATE dbo.customer SET contact2=@p2 WHERE idcustomer=@Id", new { p2, other.Id });
         var legacy = (await client.GetFromJsonAsync<CustomerView>($"/api/customers/{other.Id}"))!;
         Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"/api/customers/{other.Id}", new CustomerUpdate(AsInput(legacy), AsInput(legacy) with { Road = "Thika Rd" }))).StatusCode);
+    }
+
+    private static string Nine() => "7" + Random.Shared.Next(0, 100_000_000).ToString("D8");
+
+    private async Task<int> SeedRaw(int estateId, string estateCode, string contact1, string contact2 = "")
+    {
+        await using var db = new SqlConnection(databases.TenantA);
+        return await db.QuerySingleAsync<int>("""
+            INSERT dbo.customer(account,name,contact1,contact2,status,account_date,category,estate_no,gate_house_no,paymentperiod,charges,mpesaname,estateid)
+            VALUES(@account,'RAW PHONE',@contact1,@contact2,'Active','2022-03-01','Cash',@house,'',1,300,'RAW PHONE',@estateId); SELECT CONVERT(int,SCOPE_IDENTITY());
+            """, new { account = "PH" + Code(), contact1, contact2, house = estateCode, estateId });
+    }
+
+    private async Task<(string, string)> Stored(int id)
+    {
+        await using var db = new SqlConnection(databases.TenantA);
+        return await db.QuerySingleAsync<(string, string)>("SELECT contact1, ISNULL(contact2,'') FROM dbo.customer WHERE idcustomer=@id", new { id });
+    }
+
+    [InternalSqlFact]
+    public async Task CreateSavesNumbersIn07Form()
+    {
+        var (host, client) = await Admin(); await using var _h = host; using var _c = client;
+        var estate = await Estate();
+        var (a, b) = (Nine(), "1" + Random.Shared.Next(0, 100_000_000).ToString("D8"));
+        var created = (await (await client.PostAsJsonAsync("/api/customers", Input(estate.Id, "+254" + a) with { Contact2 = "254" + b })).Content.ReadFromJsonAsync<CustomerView>())!;
+        Assert.Equal(("0" + a, "0" + b), await Stored(created.Id));
+    }
+
+    [InternalSqlFact]
+    public async Task CreateRefusesANumberStoredByAnotherCustomerWithoutTheLeading0()
+    {
+        var (host, client) = await Admin(); await using var _h = host; using var _c = client;
+        var estate = await Estate();
+        var n = Nine();
+        await SeedRaw(estate.Id, estate.Code, n);
+        var response = await client.PostAsJsonAsync("/api/customers", Input(estate.Id, "0" + n));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("already used by customer", await Detail(response));
+        Assert.True((await client.GetFromJsonAsync<PhoneCheck>($"/api/customers/phone-check?number=0{n}"))!.InUse);
+        Assert.True((await client.GetFromJsonAsync<PhoneCheck>($"/api/customers/phone-check?number=%2B254{n}"))!.InUse);
+    }
+
+    [InternalSqlFact]
+    public async Task CreateRefusesBadFormat()
+    {
+        var (host, client) = await Admin(); await using var _h = host; using var _c = client;
+        var estate = await Estate();
+        var response = await client.PostAsJsonAsync("/api/customers", Input(estate.Id, "12345"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Tel number must be 10 digits starting with 0, for example 0712345678.", await Detail(response));
+    }
+
+    [InternalSqlFact]
+    public async Task EditKeepsUnchangedLegacyNumber()
+    {
+        var (host, client) = await Admin(); await using var _h = host; using var _c = client;
+        var estate = await Estate();
+        var legacyNumber = Random.Shared.Next(10_000_000, 99_999_999).ToString();
+        var id = await SeedRaw(estate.Id, estate.Code, legacyNumber, Nine());
+        var view = (await client.GetFromJsonAsync<CustomerView>($"/api/customers/{id}"))!;
+        var response = await client.PutAsJsonAsync($"/api/customers/{id}", new CustomerUpdate(AsInput(view), AsInput(view) with { Name = "RENAMED" }));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal((view.Contact1, view.Contact2 ?? ""), await Stored(id));
+    }
+
+    [InternalSqlFact]
+    public async Task EditNormalizesAChangedNumber()
+    {
+        var (host, client) = await Admin(); await using var _h = host; using var _c = client;
+        var estate = await Estate();
+        var created = (await (await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone()))).Content.ReadFromJsonAsync<CustomerView>())!;
+        var n = Nine();
+        var response = await client.PutAsJsonAsync($"/api/customers/{created.Id}", new CustomerUpdate(AsInput(created), AsInput(created) with { Contact1 = "254" + n }));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("0" + n, (await Stored(created.Id)).Item1);
     }
 
     [InternalSqlFact]
