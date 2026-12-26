@@ -217,6 +217,8 @@ export interface DashboardView {
 export interface SimulatedPaymentInput {
   mode: 'paybill' | 'buygoods' | null; amount: number; phone: string | null; name: string | null; account: string | null;
   paidAtEat: string | null; asIfAutoMatch: boolean; asIfReceipts: boolean;
+  /** Real runs only (required there): every SMS for the payment goes to this number. */
+  smsTo?: string | null;
 }
 export type SimulationState = 'done' | 'skipped' | 'not-reached' | 'failed';
 export interface SimulationStep { key: 'received' | 'matched' | 'posted' | 'acknowledgement'; state: SimulationState; message: string }
@@ -224,7 +226,7 @@ export interface SimulatedPosting { account: string; name: string; year: number;
 export interface SimulatedReceipt { kind: 'receipt' | 'thanks'; status: string; phone: string | null; message: string; error: string | null }
 export interface SimulatedLogLine { kind: string; status: string; account: string | null; message: string }
 /** Random scenarios: 5 previews for random customers. Case: Exact | More | Less | Another way | No match. */
-export interface ScenarioInput { mode: 'paybill' | 'buygoods'; asIfAutoMatch: boolean; asIfReceipts: boolean }
+export interface ScenarioInput { mode: 'paybill' | 'buygoods'; asIfAutoMatch: boolean; asIfReceipts: boolean; smsTo?: string | null }
 export interface PaymentScenario { case: string; account: string | null; name: string | null; owed: number | null; input: SimulatedPaymentInput; result: PaymentSimulation }
 export interface ScenarioRun { paybill: boolean; items: PaymentScenario[]; note: string | null }
 export interface PaymentSimulation {
@@ -236,7 +238,14 @@ export interface MonthlyReminderPreview {
   enabled: boolean; templateId: number | null; templateTitle: string | null; blockedReason: string | null;
   owing: number; eligible: number; skipped: number; skipReasons: { reason: string; count: number }[]; rows: MonthlyReminderPreviewRow[];
 }
-export interface RealRunStatus { allowed: boolean; reason: string | null }
+export interface RealRunStatus { allowed: boolean; reason: string | null; remindersAllowed: boolean }
+/** Real simulated payments (Development only): queued through the real path; every SMS goes to smsTo. */
+export interface QueuedScenario { case: string; account: string | null; name: string | null; owed: number | null; input: SimulatedPaymentInput; transactionId: string }
+export interface ScenarioQueued { paybill: boolean; items: QueuedScenario[]; note: string | null }
+export type SimulatedStage = 'waiting' | 'unmatched' | 'matched' | 'failed' | 'undone';
+export interface SimulatedPaymentStatus { transactionId: string; stage: SimulatedStage; account: string | null; year: number | null; month: number | null;
+  receiptStatus: string | null; receiptPhone: string | null; receiptError: string | null; lastLog: string | null }
+export interface UndoResult { undone: number; failed: { transactionId: string; reason: string }[]; pending: number }
 export interface TestPaymentQueued { transactionId: string }
 export interface ReminderRunNowResult { outcome: 'started' | 'already-ran' | 'off' | 'blocked' | 'nothing-owed'; message: string }
 export interface PullNowResult { fetched: number }

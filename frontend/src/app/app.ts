@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, signal, viewChild } from '@angular
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { AppBarComponent, MenuComponent, MenuEventArgs, MenuItemModel } from '@syncfusion/ej2-angular-navigations';
 import { AuthService } from './core/auth.service';
+import { AutomationService } from './features/automation/automation.service';
 import { LoginComponent } from './features/login/login.component';
 import { DialogHostComponent } from './shared/dialog-host.component';
 import { DialogService } from './shared/dialog.service';
@@ -9,7 +10,7 @@ import { PasswordDialogComponent } from './features/login/password-dialog.compon
 import { IconComponent, IconName } from './shared/icon.component';
 
 /** A screen (route and the permission that shows it) or a group of screens (a submenu). */
-interface NavItem { label: string; icon?: IconName; route?: string; grant?: string; allGrants?: string[]; items?: NavItem[]; /** Admins only (M23). */ admin?: boolean }
+interface NavItem { label: string; icon?: IconName; route?: string; grant?: string; allGrants?: string[]; items?: NavItem[]; /** Admins only (M23). */ admin?: boolean; /** Only when the API runs the simulator (Development). */ simulator?: boolean }
 /** A Syncfusion menu item with the icon the item template draws. */
 type TopMenuItem = MenuItemModel & { icon?: IconName; items?: TopMenuItem[] };
 
@@ -55,7 +56,7 @@ const NAVIGATION: NavItem[] = [
   { label: 'Settings', icon: 'settings', items: [
     { label: 'Company settings', route: '/settings', grant: 'settings.read' },
     { label: 'Automation log', route: '/automation-log', grant: 'settings.read' },
-    { label: 'Automation simulator', route: '/automation-simulator', admin: true }] }
+    { label: 'Automation simulator', route: '/automation-simulator', admin: true, simulator: true }] }
 ];
 
 @Component({
@@ -74,8 +75,11 @@ export class App {
   /** Small screens get the menu folded behind one button (Syncfusion hamburger mode). */
   private readonly narrowQuery = window.matchMedia('(max-width: 1200px)');
   readonly narrow = signal(this.narrowQuery.matches);
+  /** The automation simulator exists only in Development; its menu item waits for the API to say so. */
+  private readonly simulatorAvailable = signal(false);
+  private readonly automation = inject(AutomationService);
   readonly menuItems = computed<TopMenuItem[]>(() => {
-    this.auth.session();
+    this.auth.session(); this.simulatorAvailable();
     return NAVIGATION.map(n => this.allowed(n)).filter((n): n is TopMenuItem => n !== null);
   });
 
@@ -83,6 +87,11 @@ export class App {
     effect(() => {
       if (!this.auth.session()) this.dialogs.reset();
       else void this.router.navigateByUrl('/', { onSameUrlNavigation: 'reload' });
+    });
+    effect(() => {
+      const admin = !!this.auth.session() && this.auth.isAdmin();
+      if (!admin) { this.simulatorAvailable.set(false); return; }
+      void this.automation.simulatorAvailable().then(ok => this.simulatorAvailable.set(ok));
     });
     this.router.events.subscribe(event => {
       if (!(event instanceof NavigationEnd)) return;
@@ -95,7 +104,7 @@ export class App {
 
   /** The item as the user may see it: screens they lack the permission for are dropped, and a top heading left with one screen becomes that screen. */
   private allowed(n: NavItem, top = true): TopMenuItem | null {
-    if (n.route) return (!n.admin || this.auth.isAdmin()) && (!n.grant || this.auth.can(n.grant)) && (!n.allGrants || n.allGrants.every(p => this.auth.can(p))) ? { id: n.route, text: n.label, icon: n.icon } : null;
+    if (n.route) return (!n.admin || this.auth.isAdmin()) && (!n.simulator || this.simulatorAvailable()) && (!n.grant || this.auth.can(n.grant)) && (!n.allGrants || n.allGrants.every(p => this.auth.can(p))) ? { id: n.route, text: n.label, icon: n.icon } : null;
     const items = (n.items ?? []).map(i => this.allowed(i, false)).filter((i): i is TopMenuItem => i !== null);
     if (items.length === 0) return null;
     if (top && items.length === 1 && !items[0].items) return { ...items[0], icon: n.icon };

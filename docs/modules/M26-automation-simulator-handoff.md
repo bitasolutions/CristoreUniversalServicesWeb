@@ -6,6 +6,18 @@ Design: `docs/superpowers/specs/2026-12-25-automation-simulator-design.md`. Plan
 
 New **Settings › Automation simulator** screen. Admin only: ordinary users see no menu item and get 403 from the API. It has four tabs.
 
+**Development only (26 December 2026).** The simulator exists only when the API runs in Development (`Simulator:Enabled`, default on in Development, forced off in Production). Elsewhere none of its endpoints are mapped, the menu item is hidden and the screen says "The automation simulator is available only in Development."
+
+### Save for real (any company in Development; added 26 December 2026)
+
+Simulated payments now act as truly paid, so the rest of the system (M-Pesa payments, billing, receipts, reports, dashboard) can be tested with them:
+- **Random scenarios › Save for real**: tick it, enter **Send SMS to**, press **Save 5 random for real** and confirm. The 5 cases are saved as real inbox payments (codes `SIM…`) using the company's own Paybill / Buy Goods setting and its real settings (the Mode and "As if" ticks are hidden and ignored). A table follows each one every 2 seconds for up to 2 minutes: stage (waiting / matched / unmatched / failed / undone), the account and month it was posted to, the SMS status and number, and the last log line.
+- **Real test run** tab: now shown in every Development company; **Send SMS to** is required.
+- **Every SMS for a simulated payment goes to the number entered**, never to the customer (receipt and thank-you alike).
+- **Undo simulated payments** (both tabs, confirm): reverses each matched simulated payment, deletes the M-Pesa row, and marks it undone; ones still being processed are counted as pending (try again); failures are listed with the reason.
+- Each simulated payment is recorded in the new table `dbo.simulated_payment` (migration **027_simulated_payments.sql**) and audited (SimulatedPayment, with the SMS number and case).
+- **Run reminders now** still appears only for databases listed in `Simulator:RealRunDatabases`, because it really texts every customer who owes.
+
 ### Random scenarios (every company; added 26 December 2026, the first tab)
 
 Choose **Paybill** or **Buy Goods** (and the two "as if switched on" ticks, on by default), then **Run 5 random**. The server picks random active customers billed this year, preferring those who owe, and rehearses one payment each:
@@ -41,36 +53,34 @@ Two "pretend" options let you check a company before switching automation on: "A
 
 Shows who this month's automatic balance reminder would go to, and the message text. It also shows who would be skipped and why, grouped, with the first 200 rows. It uses the saved template, or one you pick for the preview. When monthly reminders are off it still shows the list, labelled "Monthly reminders are off — this is what would be sent if switched on". Nothing is written.
 
-### Real test run (test databases only)
+### Real test run (originally test databases only; see Save for real above for the 26 December change)
 
-This tab appears only when both are true:
-- the server setting `Simulator:RealRun` is on: on by default in Development, off elsewhere, and never available in Production;
-- the company's database name is listed in `Simulator:RealRunDatabases`, which is **empty by default**.
-
-Otherwise the tab is hidden and the API answers "Real test runs are only allowed on test databases.".
+Since 26 December the tab is shown in every company while in Development, and the receipt goes to the Send SMS to number. Only **Run reminders now** still needs the database listed in `Simulator:RealRunDatabases` (empty by default); otherwise it is hidden and the API answers "Run reminders now is only allowed on test databases.".
 
 On the tab:
 - **Send test payment** puts a made-up payment (code `SIM` + 7 letters/digits) into the inbox exactly as an M-Pesa callback does.
   - The normal background jobs process it with the company's real settings.
   - The screen shows the log lines as they arrive, polling every 2 seconds for up to 2 minutes.
-  - The receipt SMS **really goes out**.
-  - Remove the payment afterwards with Reverse on Billing › Payments. If it stayed unmatched, delete it on M-Pesa › Payments.
+  - The receipt SMS **really goes out**, to the Send SMS to number.
+  - Remove it afterwards with **Undo simulated payments**.
 - **Run reminders now** starts this month's automatic reminder run straight away, ignoring the set day and time.
   - It still respects on/off and runs only once a month.
   - It **really sends** to every customer who owes in that database. A confirmation dialog shows how many.
   - Both actions write an audit event (SimulatedPayment, SimulatedReminderRun).
 
-No migration: no database change.
+Migration: **027_simulated_payments.sql** (26 December; applied by the Development API on restart).
 
 ## Before you test
 
-To use the real test run, add your test database to `appsettings.Development.json` (an example; use your own test database name):
+Save for real needs no setting. To use **Run reminders now**, add your test database to `appsettings.Development.json` (an example; use your own test database name):
 
 ```json
 "Simulator": { "RealRunDatabases": [ "CristoreServicesManagement_Test" ] }
 ```
 
-**Do not list universal, KijaniWaste or any live company.** The Development API is connected to live KijaniWaste: listing it would put test payments in its books and send real SMS to its customers.
+**Do not list universal, KijaniWaste or any live company.** Listing it would let Run reminders now text its real customers.
+
+**Save for real works on KijaniWaste too (owner ruling, 26 December):** its payments go into the live books until you press Undo simulated payments, and every SMS goes to the number you enter.
 
 Restart the Development API after changing the setting. This also applies pending migrations 023–025.
 
@@ -89,7 +99,9 @@ Restart the Development API after changing the setting. This also applies pendin
 6. **Pull now**: "Pull requested: N new payments".
 7. Reminders tab: the counts, skip reasons and messages match the customers who owe.
 8. Only on a listed test database: send a test payment and watch the lines arrive, then Reverse it. Run reminders now twice: the second time says "This month's reminders already ran."
-9. Throughout: no page scroll; scrolling stays inside the panels.
+9. Random scenarios › **Save for real**: enter your own number, save, confirm. Watch the stages change; matched rows show the account and month and "sent to" your number. Check M-Pesa › Payments, Billing › Payments and a report. Then **Undo simulated payments**: "Undone: N"; the rows show undone and the payments are gone.
+10. Real test run tab: Send test payment without a number is refused ("Enter the number to send the SMS to."); with one, the receipt reaches that number.
+11. Throughout: no page scroll; scrolling stays inside the panels.
 
 ## Tests
 
@@ -102,6 +114,7 @@ Restart the Development API after changing the setting. This also applies pendin
 - real runs are refused off the allowlist (database name matched case-insensitively), work on a listed database, and are not mapped by default;
 - Run reminders now queues only once a month, and does nothing when off;
 - Pull now is Admin only;
+- `SimulatorRealSaveTests` (4): the receipt goes to the entered number, a number is required, 5 real scenarios are queued and their status reported, Undo reverses and deletes; nothing is mapped when the simulator is off;
 - final review fixes: the preview takes the billing lock before touching settings (so it cannot deadlock a real payment being matched), and shows only its own log lines and SMS.
 
 The existing M22/M24/M25 tests pass unchanged after splitting intake and matching so the simulator can share their transaction.

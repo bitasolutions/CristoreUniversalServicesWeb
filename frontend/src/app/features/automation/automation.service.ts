@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { AccountNumberSmsResult, Api, AssignNumbersResult, AutomationLogPage, AutomationSettings, AutomationSettingsInput, MonthlyReminderPreview, MonthlyReminderSettings, MonthlyReminderSettingsUpdate, PaymentLinkSettings, PaymentLinkSettingsUpdate, PaymentLinksCreated, PaymentSimulation, PullNowResult, RealRunStatus, ReminderRunNowResult, ScenarioInput, ScenarioRun, SimulatedPaymentInput, TestPaymentQueued } from '../../api';
+import { AccountNumberSmsResult, Api, AssignNumbersResult, AutomationLogPage, AutomationSettings, AutomationSettingsInput, MonthlyReminderPreview, MonthlyReminderSettings, MonthlyReminderSettingsUpdate, PaymentLinkSettings, PaymentLinkSettingsUpdate, PaymentLinksCreated, PaymentSimulation, PullNowResult, RealRunStatus, ReminderRunNowResult, ScenarioInput, ScenarioQueued, ScenarioRun, SimulatedPaymentInput, SimulatedPaymentStatus, TestPaymentQueued, UndoResult } from '../../api';
 
 export interface AutomationLogQuery { from: string; to: string; kind: string; search: string; skip: number; take: number }
 
@@ -34,6 +34,15 @@ export class AutomationService {
     return this.api.request<MonthlyReminderPreview>('/automation/simulate/reminders' + (templateId ? `?templateId=${templateId}` : ''));
   }
   pullNow(): Promise<PullNowResult> { return this.api.request<PullNowResult>('/automation/pull-now', {}); }
+  /** The simulator exists only in Development: elsewhere this call is not found. */
+  async simulatorAvailable(): Promise<boolean> {
+    try { await this.api.request<{ available: boolean }>('/automation/simulate/available'); return true; } catch { return false; }
+  }
+  queueScenarios(input: ScenarioInput): Promise<ScenarioQueued> { return this.api.request<ScenarioQueued>('/automation/simulate/real-run/scenarios', input); }
+  simulatedStatus(ids: string[]): Promise<SimulatedPaymentStatus[]> {
+    return this.api.request<SimulatedPaymentStatus[]>(`/automation/simulate/real-run/status?ids=${encodeURIComponent(ids.join(','))}`);
+  }
+  undoSimulated(): Promise<UndoResult> { return this.api.request<UndoResult>('/automation/simulate/real-run/undo', {}); }
   realRunStatus(): Promise<RealRunStatus> { return this.api.request<RealRunStatus>('/automation/simulate/real-run'); }
   /** Real test run: saves the payment and really sends the receipt SMS (allow-listed test databases only). */
   queueTestPayment(input: SimulatedPaymentInput): Promise<TestPaymentQueued> { return this.api.request<TestPaymentQueued>('/automation/simulate/real-run/payment', input); }

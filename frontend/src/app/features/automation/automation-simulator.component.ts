@@ -2,7 +2,8 @@ import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiError, AutomationLogEntry, Customer, MonthlyReminderPreview, PaymentScenario, PaymentSimulation, ScenarioRun, SimulatedPaymentInput, SimulationState } from '../../api';
+import { ApiError, AutomationLogEntry, Customer, MonthlyReminderPreview, PaymentScenario, PaymentSimulation, ScenarioQueued, ScenarioRun, SimulatedPaymentStatus, SimulatedStage, SimulatedPaymentInput, SimulationState } from '../../api';
+import { AuthService } from '../../core/auth.service';
 import { DialogService } from '../../shared/dialog.service';
 import { IconComponent } from '../../shared/icon.component';
 import { CustomersService } from '../customers/customers.service';
@@ -12,7 +13,7 @@ import { AutomationService } from './automation.service';
 type Tab = 'random' | 'payment' | 'reminders' | 'real';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const STEP_LABELS: Record<string, string> = { received: 'Received', matched: 'Matched', posted: 'Posted', acknowledgement: 'Acknowledgement' };
-const NOT_TEST = 'Real test runs are only allowed on test databases.';
+const NOT_TEST = 'Run reminders now is only allowed on test databases.';
 const POLL_MS = 2000, POLL_FOR_MS = 120_000;
 
 /** Now in EAT as 'yyyy-MM-ddTHH:mm' for a datetime-local input. */
@@ -21,7 +22,8 @@ const nowEat = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 
 /**
  * M26 automation simulator (Admin only). Random scenarios: 5 previews for random customers (exact, more, less, another way, no match).
  * Payment: rehearses intake, matching and the receipt with the real code and undoes it.
- * Reminders: who this month's run would queue. Real test run: only on allow-listed test databases; saves and really sends.
+ * Reminders: who this month's run would queue. Real test run / Save for real: Development only; saves real payments whose SMS all go
+ * to the number entered, removable with Undo simulated payments. Run reminders now stays on allow-listed test databases.
  */
 @Component({
   selector: 'app-automation-simulator', host: { class: 'workspace-screen' },
@@ -29,24 +31,42 @@ const nowEat = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 
   template: `
     <header class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 pb-3">
       <h1 class="flex min-w-0 items-center gap-2 text-lg font-semibold"><app-icon name="settings" class="h-6 w-6 text-blue-700" />Automation simulator</h1>
+      @if (available() !== false) {
       <div role="tablist" aria-label="Simulator views" class="flex gap-1 rounded-md bg-slate-100 p-1">
         @for (t of tabs(); track t.id) {
           <button type="button" role="tab" [attr.aria-selected]="tab() === t.id" class="rounded px-3 py-1 text-sm"
             [class]="tab() === t.id ? 'bg-white font-semibold text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'" (click)="tab.set(t.id)">{{ t.label }}</button>
         }
       </div>
+      }
       <a routerLink="/automation-log" class="ml-auto text-sm text-blue-700 underline">Automation log</a>
     </header>
 
+    @if (available() === false) {
+      <p role="status" class="mx-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">The automation simulator is available only in Development.</p>
+    } @else {
     <div class="mx-4 mb-4 flex min-h-0 flex-1 gap-3 overflow-hidden">
       @if (tab() === 'random') {
         <form class="flex w-80 shrink-0 flex-col gap-2 overflow-auto overscroll-contain rounded-md border border-slate-300 bg-white p-3" [formGroup]="randomForm" (ngSubmit)="runScenarios()" aria-label="Random scenarios">
-          <p class="text-sm text-slate-700">Picks 5 random customers billed this year and rehearses a payment for each: exact, more, less, matched another way, and one that matches nobody. Nothing is saved or sent.</p>
-          <label class="text-xs">Mode<select class="mt-1" formControlName="mode"><option value="paybill">Paybill</option><option value="buygoods">Buy Goods</option></select></label>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="h-4 w-4 shrink-0" formControlName="asIfAutoMatch" />As if auto matching were on</label>
-          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="h-4 w-4 shrink-0" formControlName="asIfReceipts" />As if payment receipts were on</label>
+          <p class="text-sm text-slate-700">Picks 5 random customers billed this year and makes a payment for each: exact, more, less, matched another way, and one that matches nobody.</p>
+          <label class="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" class="h-4 w-4 shrink-0" [checked]="saveForReal()" (change)="saveForReal.set($any($event.target).checked)" />Save for real</label>
+          @if (!saveForReal()) {
+            <label class="text-xs">Mode<select class="mt-1" formControlName="mode"><option value="paybill">Paybill</option><option value="buygoods">Buy Goods</option></select></label>
+            <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="h-4 w-4 shrink-0" formControlName="asIfAutoMatch" />As if auto matching were on</label>
+            <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="h-4 w-4 shrink-0" formControlName="asIfReceipts" />As if payment receipts were on</label>
+            <p class="text-xs text-slate-600">Preview: nothing is saved or sent.</p>
+          } @else {
+            <p class="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">Saves 5 real payments in {{ company() }}, using its own Paybill / Buy Goods and settings. They appear in M-Pesa payments, billing, receipts and reports until you undo them.</p>
+            <label class="text-xs">Send SMS to<input class="mt-1" maxlength="20" [formControl]="smsTo" placeholder="07… — every SMS goes here" /></label>
+          }
           @if (scenarioError()) { <p role="alert" class="text-sm text-red-800">{{ scenarioError() }}</p> }
-          <div class="mt-1"><button type="submit" class="primary" [disabled]="runningScenarios()">{{ runningScenarios() ? 'Running…' : 'Run 5 random' }}</button></div>
+          <div class="mt-1">
+            @if (!saveForReal()) { <button type="submit" class="primary" [disabled]="runningScenarios()">{{ runningScenarios() ? 'Running…' : 'Run 5 random' }}</button> }
+            @else { <button type="submit" class="confirm-button" [disabled]="runningScenarios()">{{ runningScenarios() ? 'Saving…' : 'Save 5 random for real' }}</button> }
+          </div>
+          <hr class="my-2 border-slate-200" />
+          <button type="button" class="secondary" [disabled]="undoing()" (click)="undo()">{{ undoing() ? 'Undoing…' : 'Undo simulated payments' }}</button>
+          @if (undoMessage()) { <p role="status" class="whitespace-pre-line text-xs text-slate-700">{{ undoMessage() }}</p> }
         </form>
       } @else if (tab() !== 'reminders') {
         <form class="flex w-80 shrink-0 flex-col gap-2 overflow-auto overscroll-contain rounded-md border border-slate-300 bg-white p-3" [formGroup]="form"
@@ -69,11 +89,14 @@ const nowEat = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 
           <label class="text-xs">Payer name<input class="mt-1" maxlength="100" formControlName="name" /></label>
           <label class="text-xs">Account typed (Paybill)<input class="mt-1" maxlength="50" formControlName="account" placeholder="System account no., ID no. …" /></label>
           <label class="text-xs">Paid at (EAT)<input type="datetime-local" class="mt-1" formControlName="paidAt" /></label>
+          @if (tab() === 'real') {
+            <label class="text-xs">Send SMS to<input class="mt-1" maxlength="20" [formControl]="smsTo" placeholder="07… — the receipt goes here" /></label>
+          }
           @if (tab() === 'payment') {
             <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="h-4 w-4 shrink-0" formControlName="asIfAutoMatch" />As if auto matching were on</label>
             <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="h-4 w-4 shrink-0" formControlName="asIfReceipts" />As if payment receipts were on</label>
           } @else {
-            <p class="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">This saves a real payment and really sends the receipt SMS.</p>
+            <p class="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">This saves a real payment in {{ company() }}; its receipt SMS really goes to the number above.</p>
           }
           @if (formError()) { <p role="alert" class="text-sm text-red-800">{{ formError() }}</p> }
           <div class="mt-1 flex flex-wrap gap-2">
@@ -87,8 +110,13 @@ const nowEat = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 
           @if (pullMessage()) { <p role="status" class="text-xs text-slate-700">{{ pullMessage() }}</p> }
           @if (tab() === 'real') {
             <hr class="my-2 border-slate-200" />
-            <button type="button" class="confirm-button" [disabled]="runningReminders()" (click)="runReminders()">{{ runningReminders() ? 'Running…' : 'Run reminders now' }}</button>
-            @if (reminderMessage()) { <p role="status" class="text-xs text-slate-700">{{ reminderMessage() }}</p> }
+            <button type="button" class="secondary" [disabled]="undoing()" (click)="undo()">{{ undoing() ? 'Undoing…' : 'Undo simulated payments' }}</button>
+            @if (undoMessage()) { <p role="status" class="whitespace-pre-line text-xs text-slate-700">{{ undoMessage() }}</p> }
+            @if (remindersAllowed()) {
+              <hr class="my-2 border-slate-200" />
+              <button type="button" class="confirm-button" [disabled]="runningReminders()" (click)="runReminders()">{{ runningReminders() ? 'Running…' : 'Run reminders now' }}</button>
+              @if (reminderMessage()) { <p role="status" class="text-xs text-slate-700">{{ reminderMessage() }}</p> }
+            }
           }
         </form>
       }
@@ -97,7 +125,31 @@ const nowEat = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 
         <div class="min-h-0 flex-1 overflow-auto overscroll-contain p-3" tabindex="0">
           @switch (tab()) {
             @case ('random') {
-              @if (scenarios(); as run) {
+              @if (saveForReal() && queued(); as q) {
+                <p class="mb-2 rounded bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">Saved for real in {{ company() }} ({{ q.paybill ? 'Paybill' : 'Buy Goods' }}). Following them{{ polling() ? '…' : '.' }} Every SMS goes to {{ q.items[0]?.input?.smsTo }}.</p>
+                @if (q.note) { <p class="mb-2 text-sm text-amber-800">{{ q.note }}</p> }
+                <table class="mb-3 w-full min-w-[980px] text-left text-sm">
+                  <thead class="sticky top-0 bg-slate-50 text-xs text-slate-600"><tr><th class="px-2 py-1">Case</th><th class="px-2 py-1">Customer</th><th class="px-2 py-1 text-right">Paid</th>
+                    <th class="px-2 py-1">Code</th><th class="px-2 py-1">Stage</th><th class="px-2 py-1">Posted to</th><th class="px-2 py-1">SMS</th><th class="px-2 py-1">Last log line</th></tr></thead>
+                  <tbody>
+                    @for (item of q.items; track item.transactionId) {
+                      <tr class="border-t border-slate-100">
+                        <td class="whitespace-nowrap px-2 py-1 font-semibold">{{ item.case }}</td>
+                        <td class="px-2 py-1">{{ item.account ? item.account + ' · ' + item.name : 'Unknown payer' }}</td>
+                        <td class="px-2 py-1 text-right tabular-nums">{{ item.input.amount | number: '1.2-2' }}</td>
+                        <td class="px-2 py-1 font-mono text-xs">{{ item.transactionId }}</td>
+                        <td class="px-2 py-1"><span class="rounded-full px-2 py-0.5 text-xs" [class]="stageClass(status(item.transactionId)?.stage)">{{ status(item.transactionId)?.stage ?? 'waiting' }}</span></td>
+                        <td class="whitespace-nowrap px-2 py-1">{{ postedText(status(item.transactionId)) }}</td>
+                        <td class="px-2 py-1">{{ realSmsText(status(item.transactionId)) }}</td>
+                        <td class="px-2 py-1 text-xs text-slate-600">{{ status(item.transactionId)?.lastLog || '—' }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+                <p class="text-sm text-slate-700">Check them in <a routerLink="/mpesa/payments" class="text-blue-700 underline">M-Pesa › Payments</a>, <a routerLink="/customers/billing/payments" class="text-blue-700 underline">Billing › Payments</a> and the reports. Remove them all with <strong>Undo simulated payments</strong>.</p>
+              } @else if (saveForReal()) {
+                <p class="text-sm text-slate-600">Enter the number every SMS should go to and press Save 5 random for real.</p>
+              } @else if (scenarios(); as run) {
                 <p class="mb-2 rounded bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900">Preview — nothing was saved or sent. {{ run.paybill ? 'Paybill' : 'Buy Goods' }}.</p>
                 @if (run.note) { <p class="mb-2 text-sm text-amber-800">{{ run.note }}</p> }
                 <table class="mb-4 w-full min-w-[900px] text-left text-sm">
@@ -174,6 +226,7 @@ const nowEat = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 
         </div>
       </section>
     </div>
+    }
     <ng-template #detail let-r>
         <p class="mb-2 text-xs text-slate-600">{{ r.paybill ? 'Paybill' : 'Buy Goods' }} · simulated code {{ r.transactionId }}</p>
         <ol class="mb-4 flex flex-col gap-2">
@@ -213,6 +266,17 @@ export class AutomationSimulatorComponent implements OnInit, OnDestroy {
   private readonly customers = inject(CustomersService);
   private readonly templatesApi = inject(MessageTemplatesService);
   private readonly dialogs = inject(DialogService);
+  private readonly auth = inject(AuthService);
+  readonly company = () => this.auth.session()?.tenant.name ?? 'this company';
+  readonly available = signal<boolean | null>(null);
+  readonly remindersAllowed = signal(false);
+  readonly saveForReal = signal(false);
+  readonly smsTo = new FormControl('', { nonNullable: true });
+  readonly queued = signal<ScenarioQueued | null>(null);
+  readonly statuses = signal<Record<string, SimulatedPaymentStatus>>({});
+  readonly undoing = signal(false);
+  readonly undoMessage = signal('');
+  private statusTimer: ReturnType<typeof setTimeout> | undefined;
   readonly tab = signal<Tab>('random');
   readonly realAllowed = signal(false);
   readonly tabs = () => [{ id: 'random' as Tab, label: 'Random scenarios' }, { id: 'payment' as Tab, label: 'Payment' }, { id: 'reminders' as Tab, label: 'Reminders' },
@@ -253,11 +317,14 @@ export class AutomationSimulatorComponent implements OnInit, OnDestroy {
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
 
   async ngOnInit(): Promise<void> {
-    try { this.realAllowed.set((await this.automation.realRunStatus()).allowed); } catch { this.realAllowed.set(false); }
+    this.available.set(await this.automation.simulatorAvailable());
+    if (!this.available()) return;
+    try { const st = await this.automation.realRunStatus(); this.realAllowed.set(st.allowed); this.remindersAllowed.set(st.remindersAllowed); }
+    catch { this.realAllowed.set(false); }
     try { this.templates.set((await this.templatesApi.list('', 0, 100)).items.map(t => ({ id: t.id, title: t.title }))); } catch { /* the saved template still works */ }
     void this.loadReminders();
   }
-  ngOnDestroy(): void { clearTimeout(this.searchTimer); clearTimeout(this.pollTimer); }
+  ngOnDestroy(): void { clearTimeout(this.searchTimer); clearTimeout(this.pollTimer); clearTimeout(this.statusTimer); }
 
   label(key: string): string { return STEP_LABELS[key] ?? key; }
   month(m: number): string { return MONTHS[m - 1] ?? String(m); }
@@ -277,7 +344,70 @@ export class AutomationSimulatorComponent implements OnInit, OnDestroy {
     const m = item.result.receipts[0];
     return !m ? 'none' : m.status === 'pending' ? (m.kind === 'thanks' ? 'Thank-you' : 'Receipt') + ' to ' + (m.phone || '—') : 'not sent: ' + (m.error || '');
   }
+  status(id: string): SimulatedPaymentStatus | undefined { return this.statuses()[id]; }
+  stageClass(stage: SimulatedStage | undefined): string {
+    return stage === 'matched' ? 'bg-emerald-100 text-emerald-800' : stage === 'failed' ? 'bg-red-100 text-red-800'
+      : stage === 'unmatched' ? 'bg-amber-100 text-amber-900' : stage === 'undone' ? 'bg-slate-200 text-slate-700' : 'bg-slate-100 text-slate-600';
+  }
+  postedText(st: SimulatedPaymentStatus | undefined): string {
+    return st?.account ? st.account + (st.year && st.month ? ' · ' + this.month(st.month) + ' ' + st.year : '') : '—';
+  }
+  realSmsText(st: SimulatedPaymentStatus | undefined): string {
+    if (!st?.receiptStatus) return '—';
+    return st.receiptStatus + (st.receiptPhone ? ' to ' + st.receiptPhone : '') + (st.receiptError ? ': ' + st.receiptError : '');
+  }
+  private smsNumber(): string | null {
+    const v = this.smsTo.value.trim();
+    if (!v) { this.scenarioError.set('Enter the number to send the SMS to.'); this.formError.set('Enter the number to send the SMS to.'); return null; }
+    return v;
+  }
+  private async saveScenarios(): Promise<void> {
+    this.scenarioError.set('');
+    const smsTo = this.smsNumber(); if (!smsTo) return;
+    const ok = await this.dialogs.confirm('Save for real',
+      `This saves 5 real payments in ${this.company()}, using its own Paybill / Buy Goods and settings. Every SMS goes to ${smsTo}. Remove them later with Undo simulated payments. Continue?`,
+      'Save 5 payments', 'Cancel');
+    if (!ok) return;
+    this.runningScenarios.set(true);
+    try {
+      const q = await this.automation.queueScenarios({ mode: 'paybill', asIfAutoMatch: false, asIfReceipts: false, smsTo });
+      clearTimeout(this.statusTimer); this.statuses.set({}); this.queued.set(q);
+      this.followStatus(q.items.map(i => i.transactionId), Date.now());
+    } catch (e) { this.scenarioError.set(this.failure(e, 'The scenarios could not be saved.')); }
+    finally { this.runningScenarios.set(false); }
+  }
+  private followStatus(ids: string[], started: number): void {
+    if (!ids.length) return;
+    this.polling.set(true);
+    this.statusTimer = setTimeout(async () => {
+      let waiting = true;
+      try {
+        const rows = await this.automation.simulatedStatus(ids);
+        this.statuses.set(Object.fromEntries(rows.map(r => [r.transactionId, r])));
+        waiting = rows.length < ids.length || rows.some(r => r.stage === 'waiting');
+      } catch { /* keep polling */ }
+      if (waiting && Date.now() - started < POLL_FOR_MS && this.queued()?.items[0]?.transactionId === ids[0]) this.followStatus(ids, started);
+      else this.polling.set(false);
+    }, POLL_MS);
+  }
+  async undo(): Promise<void> {
+    const ok = await this.dialogs.confirm('Undo simulated payments',
+      `This reverses and deletes every simulated payment still saved in ${this.company()}. Continue?`, 'Undo them', 'Cancel');
+    if (!ok) return;
+    this.undoing.set(true); this.undoMessage.set('');
+    try {
+      const r = await this.automation.undoSimulated();
+      const lines = [`Undone: ${r.undone}.`];
+      if (r.pending) lines.push(`Still being processed: ${r.pending} (try again in a moment).`);
+      for (const f of r.failed) lines.push(`${f.transactionId}: ${f.reason}`);
+      this.undoMessage.set(lines.join('\n'));
+      const ids = this.queued()?.items.map(i => i.transactionId) ?? [];
+      if (ids.length) { try { const rows = await this.automation.simulatedStatus(ids); this.statuses.set(Object.fromEntries(rows.map(x => [x.transactionId, x]))); } catch { /* ignore */ } }
+    } catch (e) { this.undoMessage.set(this.failure(e, 'The simulated payments could not be undone.')); }
+    finally { this.undoing.set(false); }
+  }
   async runScenarios(): Promise<void> {
+    if (this.saveForReal()) return this.saveScenarios();
     this.runningScenarios.set(true); this.scenarioError.set('');
     try { this.scenarios.set(await this.automation.previewScenarios(this.randomForm.getRawValue())); this.selected.set(0); }
     catch (e) { this.scenarioError.set(this.failure(e, 'The scenarios could not be run.')); }
@@ -333,8 +463,11 @@ export class AutomationSimulatorComponent implements OnInit, OnDestroy {
   }
 
   async queueReal(): Promise<void> {
+    this.formError.set('');
     const input = this.input(true); if (!input) return;
-    this.busy.set(true); this.formError.set('');
+    const smsTo = this.smsNumber(); if (!smsTo) return;
+    input.smsTo = smsTo;
+    this.busy.set(true);
     try {
       const queued = await this.automation.queueTestPayment(input);
       clearTimeout(this.pollTimer);

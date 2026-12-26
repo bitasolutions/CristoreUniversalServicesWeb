@@ -1,4 +1,14 @@
-# Latest: M26 addition — simulator random scenarios (26 December 2026)
+# Latest: M26 addition — simulator Development only and Save for real (26 December 2026)
+
+The automation simulator now exists only in Development (`Simulator:Enabled`, forced off in Production; endpoints unmapped, menu hidden, screen notice elsewhere). Simulated payments can act as truly paid: **Random scenarios › Save for real** saves the 5 cases as real `SIM…` inbox payments in any Development company (KijaniWaste included, owner ruling) using the company's own Paybill / Buy Goods and settings, with a live status table (stage, posted account/month, SMS, last log). **Every SMS for a simulated payment goes to the "Send SMS to" number entered** (required, also on Real test run). **Undo simulated payments** reverses and deletes them. Run reminders now stays on the `Simulator:RealRunDatabases` allowlist.
+
+**Migration:** tenant **027_simulated_payments.sql** (dbo.simulated_payment); applied to the Development tenants on the 26 December restart.
+
+**Verification:** full backend suite **357/357 passed** (4 new real-save tests, rewritten real-run tests); leftover test databases dropped. Strict TypeScript and Angular development build passed. Headless browser check with a stubbed API only. No owner acceptance claimed.
+
+**Handoff:** docs/modules/M26-automation-simulator-handoff.md (Save for real).
+
+# Previous: M26 addition — simulator random scenarios (26 December 2026)
 
 Settings › Automation simulator opens on **Random scenarios**: choose Paybill or Buy Goods and press **Run 5 random**. Random active customers billed this year get one rehearsed payment each — Exact (what they owe), More (+500), Less (half), Another way (Paybill phone only / Buy Goods phone with an unknown name) and No match (unknown account and phone). Each runs through the existing rolled-back preview; nothing saved or sent. Table per payment (matched and why, month, owed before → after, SMS); click a row for the steps. **Also:** migration 023 restored to its applied text and its later changes moved to new tenant migration **026_payment_intake_retry.sql** (payment_inbox.nextattemptutc, Equity DELETE grant); 024–026 applied to the Development tenants on the 26 December restart.
 
