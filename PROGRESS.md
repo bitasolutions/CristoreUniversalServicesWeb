@@ -1,4 +1,14 @@
-# Latest: M26 addition — simulator Development only and Save for real (26 December 2026)
+# Latest: M28 Match several and phone numbers — ready for owner UI testing (26 December 2026)
+
+Customer numbers are saved as 10 digits starting with 0 (254/+254 and a missing leading 0 are converted on save) and are unique across customers in that form; an unchanged old number is kept on edit. **Customers › Phone numbers to fix** lists shared, entered-twice and not-in-07-form numbers; admins can **Convert to 07 form**. **M-Pesa › Payments › Match several** proposes one customer per unmatched payment (M24 rules, SMS and API, auto matching on or off), lets the user tick, and posts each payment separately to the first unpaid month or a chosen month, with receipts and audit.
+
+**Migration:** none.
+
+**Verification:** full backend suite **389/389 passed** (RulesTests +3, CustomerTests +5, PhoneIssueTests 4, BulkMatchTests 8); leftover test databases dropped. Strict TypeScript and Angular development build passed. Headless browser checks with a stubbed API only. No owner acceptance claimed.
+
+**Handoff:** docs/modules/M28-bulk-matching-phone-numbers-handoff.md.
+
+# Previous: M26 addition — simulator Development only and Save for real (26 December 2026)
 
 The automation simulator now exists only in Development (`Simulator:Enabled`, forced off in Production; endpoints unmapped, menu hidden, screen notice elsewhere). Simulated payments can act as truly paid: **Random scenarios › Save for real** saves the 5 cases as real `SIM…` inbox payments in any Development company (KijaniWaste included, owner ruling) using the company's own Paybill / Buy Goods and settings, with a live status table (stage, posted account/month, SMS, last log). **Every SMS for a simulated payment goes to the "Send SMS to" number entered** (required, also on Real test run). **Undo simulated payments** reverses and deletes them. Run reminders now stays on the `Simulator:RealRunDatabases` allowlist.
 
