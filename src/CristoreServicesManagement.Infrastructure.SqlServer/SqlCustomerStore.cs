@@ -276,21 +276,33 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
     /// <summary>
     /// Another customer whose tel or second tel is this number (owner rule: tel numbers are not shared). Numbers compare in
     /// 07 form (CustomerRules.PhoneKey), so a stored 254712345678 is the same number as 0712345678; an unreadable old value
-    /// compares exactly.
+    /// compares exactly. When locked (a save), the caller's transaction first takes the one phone-numbers lock, so phone saves
+    /// wait in line instead of locking every other customer's row (two saves on two customers could deadlock that way).
     /// </summary>
     private static async Task<PhoneOwner?> PhoneOwnerOf(SqlConnection c, DbTransaction? tx, int exceptId, string number, CancellationToken ct, bool locked = false)
     {
         var key = CustomerRules.PhoneKey(number);
-        var hint = locked ? "WITH (UPDLOCK, HOLDLOCK)" : "";
+        if (locked) await TakePhoneLock(c, tx!, ct);
         if (key is null)
             return await c.QueryFirstOrDefaultAsync<PhoneOwner>(new CommandDefinition(
-                $"SELECT TOP (1) account AS Account, name AS Name FROM dbo.customer {hint} WHERE (contact1=@number OR contact2=@number) AND idcustomer<>@exceptId ORDER BY idcustomer",
+                $"SELECT TOP (1) account AS Account, name AS Name FROM dbo.customer WHERE (contact1=@number OR contact2=@number) AND idcustomer<>@exceptId ORDER BY idcustomer",
                 new { number = Ansi(number.Trim(), 15), exceptId }, tx, cancellationToken: ct));
         var rows = await c.QueryAsync<PhoneRow>(new CommandDefinition($"""
-            SELECT account AS Account, name AS Name, contact1 AS Contact1, contact2 AS Contact2 FROM dbo.customer {hint}
+            SELECT account AS Account, name AS Name, contact1 AS Contact1, contact2 AS Contact2 FROM dbo.customer
             WHERE (RIGHT(LTRIM(RTRIM(contact1)),9)=@last9 OR RIGHT(LTRIM(RTRIM(contact2)),9)=@last9) AND idcustomer<>@exceptId ORDER BY idcustomer
             """, new { last9 = Ansi(key[1..], 9), exceptId }, tx, cancellationToken: ct));
         return rows.Where(r => CustomerRules.PhoneKey(r.Contact1) == key || CustomerRules.PhoneKey(r.Contact2) == key).Select(r => new PhoneOwner(r.Account, r.Name)).FirstOrDefault();
+    }
+
+    /// <summary>Exclusive, transaction-owned; taking it again in the same transaction is harmless.</summary>
+    private static async Task TakePhoneLock(SqlConnection c, DbTransaction tx, CancellationToken ct)
+    {
+        var result = await c.QuerySingleAsync<int>(new CommandDefinition("""
+            DECLARE @r int;
+            EXEC @r = sys.sp_getapplock @Resource = N'cristore-customer-phones', @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 30000;
+            SELECT @r;
+            """, transaction: tx, cancellationToken: ct, commandTimeout: 40));
+        if (result < 0) throw new ConcurrencyConflictException("Another phone number is being saved; try again.");
     }
 
     public async Task<PhoneCheck> PhoneInUse(string? number, int? exceptId, CancellationToken ct)

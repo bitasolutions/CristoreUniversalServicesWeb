@@ -42,6 +42,19 @@ universal 2 / 4 / 3 / 13.
 - **No migration.** No live data is rewritten except by the admin Convert action.
 - Automatic matching (M24) now also finds customers whose stored number lacks the leading 0.
 
+## Follow-up (26 Dec 2026)
+
+- **Phone saves wait in line.** The duplicate-number check on save no longer locks other customers' rows (two saves on two
+  customers could deadlock). Each phone save takes one transaction lock (`cristore-customer-phones`, sp_getapplock) first.
+  Test: `CustomerTests.PhoneChangeIsNotBlockedByAnotherCustomerBeingSaved` (failed before the change, passes after).
+  Gap: a desktop save does not take this lock; the contact1 unique index still guards the first tel.
+- **Pull numbers in 07 form.** Already done by `PaymentIntakeRules.RealPhone` for pull and callback; masked numbers stay empty.
+- **Pull never re-applies.** Already guarded by the unique `mpesa_details.transaction_number` (present in KijaniWaste and
+  universal; the pulled copy becomes `duplicate` and is not matched), the deleted list, and `MpesaReferenceGuard` (a code
+  already on a hand-entered payment is skipped: "This transaction number is already recorded."). Now pinned by
+  `PullAutoMatchTests` (3); the hand-entry test was checked to fail with the guard switched off.
+- Full backend suite 393/393 passed.
+
 ## Owner test checklist
 
 1. New customer with tel `+254 7xx xxx xxx` → saved as `07…`. Tel `12345` → refused with the 07 message.

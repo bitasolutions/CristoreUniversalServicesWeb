@@ -364,6 +364,30 @@ public sealed class CustomerTests(IsolatedTenantDatabases databases)
         Assert.Equal("0" + n, (await Stored(created.Id)).Item1);
     }
 
+    // Phone saves wait in line on one lock, not on other customers' rows: someone part-way through saving customer B
+    // (holding B's row) must not block, or deadlock with, a phone change on customer A.
+    [InternalSqlFact]
+    public async Task PhoneChangeIsNotBlockedByAnotherCustomerBeingSaved()
+    {
+        var (host, client) = await Admin(); await using var _h = host; using var _c = client;
+        var estate = await Estate();
+        var a = (await (await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone()))).Content.ReadFromJsonAsync<CustomerView>())!;
+        var b = (await (await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone()))).Content.ReadFromJsonAsync<CustomerView>())!;
+
+        await using var other = new SqlConnection(databases.TenantA);
+        await other.OpenAsync();
+        await using var held = await other.BeginTransactionAsync();
+        await other.ExecuteAsync("SELECT idcustomer FROM dbo.customer WITH (UPDLOCK, ROWLOCK) WHERE idcustomer=@Id", new { b.Id }, held);
+
+        var n = Nine();
+        var save = client.PutAsJsonAsync($"/api/customers/{a.Id}", new CustomerUpdate(AsInput(a), AsInput(a) with { Contact1 = "0" + n }));
+        var finished = await Task.WhenAny(save, Task.Delay(TimeSpan.FromSeconds(10))) == save;
+        await held.RollbackAsync();
+        Assert.True(finished, "The phone save waited on another customer's row.");
+        Assert.Equal(HttpStatusCode.OK, (await save).StatusCode);
+        Assert.Equal("0" + n, (await Stored(a.Id)).Item1);
+    }
+
     [InternalSqlFact]
     public async Task OrdinaryUsersNeedGrantsAndRuntimeRoleCannotDelete()
     {
