@@ -9,6 +9,15 @@ export interface MpesaMatchInput {
 
 export interface PaymentFilter { from: string; to: string; search: string; unmatched: boolean }
 
+/** M28 Match several. month null = each customer's first unpaid month. */
+export interface BulkMatchQuery { from: string | null; to: string | null; search: string | null; month: number | null }
+export interface BulkMatchRow {
+  id: number; transactionNumber: string; entryDate: string | null; payer: string | null; tel: string | null; amount: number | null; fromApi: boolean;
+  account: string | null; customerName: string | null; year: number; month: number | null; ready: boolean; reason: string; matchRevision: number;
+}
+export interface BulkMatchItem { id: number; account: string; month: number | null; expectedTransactionNumber: string; expectedAmount: number; expectedMatchRevision: number }
+export interface BulkMatchResult { matched: number; skipped: { id: number; transactionNumber: string; reason: string }[] }
+
 /** M09 M-Pesa API: payments (filter, page, Excel, delete unmatched with a reason) and raw messages. */
 @Injectable({ providedIn: 'root' })
 export class MpesaService {
@@ -27,6 +36,8 @@ export class MpesaService {
   }
   exportPayments(f: PaymentFilter): Promise<Blob> { return this.api.download(`/mpesa/payments/export?${MpesaService.query(f)}`); }
   deletePayment(id: number, reason: string): Promise<void> { return this.api.request<void>(`/mpesa/payments/${id}/delete`, { reason }); }
+  bulkPreview(q: BulkMatchQuery): Promise<BulkMatchRow[]> { return this.api.request<BulkMatchRow[]>('/mpesa/payments/bulk-match/preview', q); }
+  bulkMatch(items: BulkMatchItem[]): Promise<BulkMatchResult> { return this.api.request<BulkMatchResult>('/mpesa/payments/bulk-match', { items }); }
   candidates(id: number): Promise<MpesaMatchCandidate[]> { return this.api.request<MpesaMatchCandidate[]>(`/mpesa/payments/${id}/candidates`); }
   match(id: number, input: MpesaMatchInput): Promise<RegularPayment> { return this.api.request<RegularPayment>(`/mpesa/payments/${id}/match`, input); }
   messages(day: string, search: string, skip: number, take: number): Promise<MpesaMessagePage> {

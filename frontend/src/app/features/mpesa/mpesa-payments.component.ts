@@ -10,6 +10,7 @@ import { RegularPayment } from '../billing/billing.service';
 import { RegularPaymentDialogComponent } from '../billing/regular-payment-dialog.component';
 import { MpesaDeleteDialogComponent } from './mpesa-delete-dialog.component';
 import { MpesaMatchDialogComponent } from './mpesa-match-dialog.component';
+import { MpesaBulkMatchDialogComponent } from './mpesa-bulk-match-dialog.component';
 import { MpesaService, PaymentFilter } from './mpesa.service';
 
 const PAGE = 15;
@@ -20,7 +21,7 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMo
  * Excel export, delete. Server-side paging with the filter's total amount. Delete: unmatched payments only, with a reason (owner).
  */
 @Component({
-  selector: 'app-mpesa-payments', imports: [DatePipe, DecimalPipe, IconComponent, RecordsPagerComponent, MpesaDeleteDialogComponent, MpesaMatchDialogComponent, RegularPaymentDialogComponent],
+  selector: 'app-mpesa-payments', imports: [DatePipe, DecimalPipe, IconComponent, RecordsPagerComponent, MpesaDeleteDialogComponent, MpesaMatchDialogComponent, MpesaBulkMatchDialogComponent, RegularPaymentDialogComponent],
   host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
     <div class="flex shrink-0 flex-wrap items-end gap-2 px-4 pb-3">
@@ -31,6 +32,7 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMo
       </label>
       <label class="flex items-center gap-2 py-2 text-sm"><input type="checkbox" class="h-4 w-4" [checked]="unmatched()" (change)="setUnmatched($any($event.target).checked)" />Unmatched only</label>
       <div class="ml-auto flex gap-2">
+        @if (canMatch()) { <button type="button" class="primary" (click)="bulkOpen.set(true)">Match several</button> }
         <button type="button" class="secondary" [disabled]="loading()" (click)="reload()">Refresh</button>
         <button type="button" class="secondary inline-flex items-center gap-1" [disabled]="exporting() || !total()" (click)="export()">
           <app-icon name="download" class="h-4 w-4" />{{ exporting() ? 'Exporting…' : 'Excel' }}
@@ -93,6 +95,7 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMo
       </div>
     </section>
     <app-mpesa-delete-dialog [open]="deleteOpen()" [payment]="selected()" (deleted)="onDeleted($event)" (closed)="deleteOpen.set(false)" />
+    <app-mpesa-bulk-match-dialog [open]="bulkOpen()" [filter]="currentFilter()" (closed)="onBulkClosed($event)" />
     <app-mpesa-match-dialog [open]="matchOpen()" [payment]="selected()" (saved)="onMatched($event)" (closed)="matchOpen.set(false)" />
     <app-regular-payment-dialog [open]="paymentOpen()" [paymentId]="paymentId()" [justSaved]="true" (changed)="reload()" (closed)="paymentOpen.set(false)" />
   `
@@ -117,6 +120,8 @@ export class MpesaPaymentsComponent implements OnInit, OnDestroy {
   readonly exportError = signal('');
   readonly deleteOpen = signal(false);
   readonly matchOpen = signal(false);
+  readonly bulkOpen = signal(false);
+  readonly currentFilter = computed<PaymentFilter>(() => ({ from: this.from(), to: this.to(), search: this.search(), unmatched: true }));
   readonly paymentOpen = signal(false);
   readonly paymentId = signal<number | null>(null);
   readonly selected = signal<MpesaPayment | null>(null);
@@ -166,6 +171,7 @@ export class MpesaPaymentsComponent implements OnInit, OnDestroy {
   }
 
   askDelete(p: MpesaPayment): void { this.selected.set(p); this.deleteOpen.set(true); }
+  onBulkClosed(changed: boolean): void { this.bulkOpen.set(false); if (changed) void this.reload(); }
   askMatch(p: MpesaPayment): void { this.selected.set(p); this.matchOpen.set(true); }
   onMatched(p: RegularPayment): void {
     this.matchOpen.set(false); this.paymentId.set(p.id); this.paymentOpen.set(true); void this.reload();
