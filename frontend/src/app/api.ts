@@ -223,6 +223,10 @@ export interface SimulationStep { key: 'received' | 'matched' | 'posted' | 'ackn
 export interface SimulatedPosting { account: string; name: string; year: number; month: number; amount: number; owedBefore: number | null; owedAfter: number | null }
 export interface SimulatedReceipt { kind: 'receipt' | 'thanks'; status: string; phone: string | null; message: string; error: string | null }
 export interface SimulatedLogLine { kind: string; status: string; account: string | null; message: string }
+/** Random scenarios: 5 previews for random customers. Case: Exact | More | Less | Another way | No match. */
+export interface ScenarioInput { mode: 'paybill' | 'buygoods'; asIfAutoMatch: boolean; asIfReceipts: boolean }
+export interface PaymentScenario { case: string; account: string | null; name: string | null; owed: number | null; input: SimulatedPaymentInput; result: PaymentSimulation }
+export interface ScenarioRun { paybill: boolean; items: PaymentScenario[]; note: string | null }
 export interface PaymentSimulation {
   transactionId: string; paybill: boolean; steps: SimulationStep[]; matchReason: string | null;
   candidates: { account: string; name: string }[]; posting: SimulatedPosting | null; receipts: SimulatedReceipt[]; log: SimulatedLogLine[];

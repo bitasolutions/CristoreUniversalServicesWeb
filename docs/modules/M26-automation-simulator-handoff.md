@@ -4,7 +4,18 @@ Design: `docs/superpowers/specs/2026-12-25-automation-simulator-design.md`. Plan
 
 ## What changed
 
-New **Settings › Automation simulator** screen. Admin only: ordinary users see no menu item and get 403 from the API. It has three tabs.
+New **Settings › Automation simulator** screen. Admin only: ordinary users see no menu item and get 403 from the API. It has four tabs.
+
+### Random scenarios (every company; added 26 December 2026, the first tab)
+
+Choose **Paybill** or **Buy Goods** (and the two "as if switched on" ticks, on by default), then **Run 5 random**. The server picks random active customers billed this year, preferring those who owe, and rehearses one payment each:
+1. **Exact** — what they owe now (1,000 if they owe nothing).
+2. **More** — what they owe + 500.
+3. **Less** — half of what they owe.
+4. **Another way** — Paybill with no account typed (only the phone can match); Buy Goods with the phone and a name nobody saved.
+5. **No match** — an unknown account, a phone no customer has, name "SIM UNKNOWN PAYER".
+
+Cases 1–3 type the system account number for Paybill (ID number if none) and send the saved M-Pesa name for Buy Goods. Each payment goes through the same preview as the Payment tab, in its own transaction that is always undone: nothing is saved or sent. The table shows case, customer, amount paid, matched (yes/no and why), month, owed before → after, and the SMS. Click a row for the full steps. Each press picks new customers; with too few customers some cases are left out and a note says so.
 
 ### Payment (every company)
 
@@ -65,7 +76,10 @@ Restart the Development API after changing the setting. This also applies pendin
 
 ## Checklist
 
-1. As Admin, open **Settings › Automation simulator**. An ordinary user does not see it.
+1. As Admin, open **Settings › Automation simulator**. An ordinary user does not see it. It opens on **Random scenarios**.
+   - Paybill, **Run 5 random**: five rows. Exact clears to 0 (or less), More goes into credit, Less leaves a balance, No match is "no · No match". Press again: different customers.
+   - Buy Goods, **Run 5 random**: cases 1–3 match by M-Pesa name or phone; Another way matches by phone only (or shows candidates if the phone is shared).
+   - Check M-Pesa › Payments and the Automation log: nothing was added.
 2. Payment tab:
    - Fill from a customer who has a system account number, amount 100, then **Preview**: all four steps done, the month cleared, the receipt text shown.
    - Check on M-Pesa › Payments, Billing and the Automation log that nothing was added.
@@ -79,7 +93,7 @@ Restart the Development API after changing the setting. This also applies pendin
 
 ## Tests
 
-`AutomationSimulatorTests` (9) and `AutomationSimulatorRunTests` (8); full suite 342/342:
+`AutomationSimulatorTests` (9), `AutomationSimulatorRunTests` (8) and `SimulatorScenarioTests` (5, random scenarios: amounts and typed accounts per case, an unknown phone for No match, nothing saved, mode required, Admin only):
 - the preview leaves nothing behind, even when the rehearsal fails half way;
 - for the same payment, the preview gives the same customer, month, log line and receipt text as the real job, for every Paybill and Buy Goods case, two candidates, and no match;
 - "pretend" settings stay inside the preview;

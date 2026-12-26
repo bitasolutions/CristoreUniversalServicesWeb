@@ -1,4 +1,12 @@
-# Latest: M27 Profit & Loss — ready for owner UI testing (25 December 2026)
+# Latest: M26 addition — simulator random scenarios (26 December 2026)
+
+Settings › Automation simulator opens on **Random scenarios**: choose Paybill or Buy Goods and press **Run 5 random**. Random active customers billed this year get one rehearsed payment each — Exact (what they owe), More (+500), Less (half), Another way (Paybill phone only / Buy Goods phone with an unknown name) and No match (unknown account and phone). Each runs through the existing rolled-back preview; nothing saved or sent. Table per payment (matched and why, month, owed before → after, SMS); click a row for the steps. **Also:** migration 023 restored to its applied text and its later changes moved to new tenant migration **026_payment_intake_retry.sql** (payment_inbox.nextattemptutc, Equity DELETE grant); 024–026 applied to the Development tenants on the 26 December restart.
+
+**Verification:** full backend suite **353/353 passed** (5 new scenario tests, 1 migration test); leftover test databases dropped. Strict TypeScript and Angular development build passed. Headless Edge check with a stubbed API only. No owner acceptance claimed.
+
+**Handoff:** docs/modules/M26-automation-simulator-handoff.md (Random scenarios).
+
+# Previous: M27 Profit & Loss — ready for owner UI testing (25 December 2026)
 
 Read-only **Accounts › Profit & Loss** (and a Home Reports card) for any dates up to one year, default this month to today (EAT). **Income** = money received: Regular payments (net of reversals and payment corrections) and Invoice payments (net of reversals) — the same total as Accounts › Income. **Expenses** = every expense dated in the range (paid or pay-later bill) by expense type ("No type" for untyped). **Profit** = income − expenses; a negative result shows as **Loss** in red. Print (PDF with company header) and Excel. Visible to users with both accounts.read and expenses.read (Admin always); the print header endpoint also opens to them. The desktop sp_PnL is not used (its profit was always 0). **Income screen fix:** payment corrections (CustomerPaymentEdit) now count as income, Source "Payment correction".
 

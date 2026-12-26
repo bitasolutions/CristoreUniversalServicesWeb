@@ -1,15 +1,15 @@
-import { DecimalPipe } from '@angular/common';
+import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiError, AutomationLogEntry, Customer, MonthlyReminderPreview, PaymentSimulation, SimulatedPaymentInput, SimulationState } from '../../api';
+import { ApiError, AutomationLogEntry, Customer, MonthlyReminderPreview, PaymentScenario, PaymentSimulation, ScenarioRun, SimulatedPaymentInput, SimulationState } from '../../api';
 import { DialogService } from '../../shared/dialog.service';
 import { IconComponent } from '../../shared/icon.component';
 import { CustomersService } from '../customers/customers.service';
 import { MessageTemplatesService } from '../messages/message-templates.service';
 import { AutomationService } from './automation.service';
 
-type Tab = 'payment' | 'reminders' | 'real';
+type Tab = 'random' | 'payment' | 'reminders' | 'real';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const STEP_LABELS: Record<string, string> = { received: 'Received', matched: 'Matched', posted: 'Posted', acknowledgement: 'Acknowledgement' };
 const NOT_TEST = 'Real test runs are only allowed on test databases.';
@@ -19,12 +19,13 @@ const POLL_MS = 2000, POLL_FOR_MS = 120_000;
 const nowEat = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 16);
 
 /**
- * M26 automation simulator (Admin only). Payment: rehearses intake, matching and the receipt with the real code and undoes it.
+ * M26 automation simulator (Admin only). Random scenarios: 5 previews for random customers (exact, more, less, another way, no match).
+ * Payment: rehearses intake, matching and the receipt with the real code and undoes it.
  * Reminders: who this month's run would queue. Real test run: only on allow-listed test databases; saves and really sends.
  */
 @Component({
   selector: 'app-automation-simulator', host: { class: 'workspace-screen' },
-  imports: [DecimalPipe, ReactiveFormsModule, IconComponent, RouterLink],
+  imports: [DecimalPipe, NgTemplateOutlet, ReactiveFormsModule, IconComponent, RouterLink],
   template: `
     <header class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 pb-3">
       <h1 class="flex min-w-0 items-center gap-2 text-lg font-semibold"><app-icon name="settings" class="h-6 w-6 text-blue-700" />Automation simulator</h1>
@@ -38,7 +39,16 @@ const nowEat = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 
     </header>
 
     <div class="mx-4 mb-4 flex min-h-0 flex-1 gap-3 overflow-hidden">
-      @if (tab() !== 'reminders') {
+      @if (tab() === 'random') {
+        <form class="flex w-80 shrink-0 flex-col gap-2 overflow-auto overscroll-contain rounded-md border border-slate-300 bg-white p-3" [formGroup]="randomForm" (ngSubmit)="runScenarios()" aria-label="Random scenarios">
+          <p class="text-sm text-slate-700">Picks 5 random customers billed this year and rehearses a payment for each: exact, more, less, matched another way, and one that matches nobody. Nothing is saved or sent.</p>
+          <label class="text-xs">Mode<select class="mt-1" formControlName="mode"><option value="paybill">Paybill</option><option value="buygoods">Buy Goods</option></select></label>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="h-4 w-4 shrink-0" formControlName="asIfAutoMatch" />As if auto matching were on</label>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="h-4 w-4 shrink-0" formControlName="asIfReceipts" />As if payment receipts were on</label>
+          @if (scenarioError()) { <p role="alert" class="text-sm text-red-800">{{ scenarioError() }}</p> }
+          <div class="mt-1"><button type="submit" class="primary" [disabled]="runningScenarios()">{{ runningScenarios() ? 'Running…' : 'Run 5 random' }}</button></div>
+        </form>
+      } @else if (tab() !== 'reminders') {
         <form class="flex w-80 shrink-0 flex-col gap-2 overflow-auto overscroll-contain rounded-md border border-slate-300 bg-white p-3" [formGroup]="form"
           (ngSubmit)="tab() === 'real' ? queueReal() : preview()" aria-label="Payment">
           @if (tab() === 'payment') {
@@ -86,40 +96,38 @@ const nowEat = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 
       <section class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-slate-300 bg-white" aria-label="Result">
         <div class="min-h-0 flex-1 overflow-auto overscroll-contain p-3" tabindex="0">
           @switch (tab()) {
+            @case ('random') {
+              @if (scenarios(); as run) {
+                <p class="mb-2 rounded bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900">Preview — nothing was saved or sent. {{ run.paybill ? 'Paybill' : 'Buy Goods' }}.</p>
+                @if (run.note) { <p class="mb-2 text-sm text-amber-800">{{ run.note }}</p> }
+                <table class="mb-4 w-full min-w-[900px] text-left text-sm">
+                  <thead class="sticky top-0 bg-slate-50 text-xs text-slate-600"><tr><th class="px-2 py-1">Case</th><th class="px-2 py-1">Customer</th><th class="px-2 py-1 text-right">Paid</th>
+                    <th class="px-2 py-1">Matched</th><th class="px-2 py-1">Month</th><th class="px-2 py-1 text-right">Owed before → after</th><th class="px-2 py-1">SMS</th></tr></thead>
+                  <tbody>
+                    @for (item of run.items; track $index; let i = $index) {
+                      <tr class="cursor-pointer border-t border-slate-100 hover:bg-blue-50" [class.bg-blue-100]="selected() === i" tabindex="0" (click)="selected.set(i)" (keydown.enter)="selected.set(i)">
+                        <td class="whitespace-nowrap px-2 py-1 font-semibold">{{ item.case }}</td>
+                        <td class="px-2 py-1">{{ item.account ? item.account + ' · ' + item.name : 'Unknown payer' }}</td>
+                        <td class="px-2 py-1 text-right tabular-nums">{{ item.input.amount | number: '1.2-2' }}</td>
+                        <td class="px-2 py-1"><span class="mr-1 rounded-full px-2 py-0.5 text-xs" [class]="stateClass(matchStep(item).state)">{{ matchStep(item).state === 'done' ? 'yes' : 'no' }}</span>{{ matchStep(item).message }}</td>
+                        <td class="whitespace-nowrap px-2 py-1">{{ item.result.posting ? month(item.result.posting.month) + ' ' + item.result.posting.year : '—' }}</td>
+                        <td class="whitespace-nowrap px-2 py-1 text-right tabular-nums">{{ owedText(item) }}</td>
+                        <td class="px-2 py-1">{{ smsText(item) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+                @if (run.items[selected()]; as item) {
+                  <h2 class="mb-2 text-sm font-semibold">{{ item.case }}: details</h2>
+                  <ng-container *ngTemplateOutlet="detail; context: { $implicit: item.result }" />
+                }
+              } @else if (runningScenarios()) { <p class="text-sm text-slate-600">Rehearsing 5 payments…</p> }
+              @else { <p class="text-sm text-slate-600">Choose Paybill or Buy Goods and press Run 5 random.</p> }
+            }
             @case ('payment') {
               @if (result(); as r) {
                 <p class="mb-3 rounded bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900">Preview — nothing was saved or sent.</p>
-                <p class="mb-2 text-xs text-slate-600">{{ r.paybill ? 'Paybill' : 'Buy Goods' }} · simulated code {{ r.transactionId }}</p>
-                <ol class="mb-4 flex flex-col gap-2">
-                  @for (s of r.steps; track s.key; let i = $index) {
-                    <li class="flex items-start gap-3 rounded border border-slate-200 px-3 py-2">
-                      <span class="w-5 shrink-0 text-sm font-semibold text-slate-500">{{ i + 1 }}</span>
-                      <span class="w-36 shrink-0 text-sm font-semibold">{{ label(s.key) }}</span>
-                      <span class="shrink-0 rounded-full px-2 py-0.5 text-xs" [class]="stateClass(s.state)">{{ s.state }}</span>
-                      <span class="min-w-0 text-sm">{{ s.message || '—' }}</span>
-                    </li>
-                  }
-                </ol>
-                @if (r.candidates.length) {
-                  <h2 class="mb-1 text-sm font-semibold">Candidates</h2>
-                  <ul class="mb-4 text-sm">@for (c of r.candidates; track c.account) { <li>{{ c.account }} · {{ c.name }}</li> }</ul>
-                }
-                @if (r.posting; as p) {
-                  <h2 class="mb-1 text-sm font-semibold">Posting</h2>
-                  <p class="mb-4 text-sm">{{ p.account }} {{ p.name }}: KSh {{ p.amount | number: '1.2-2' }} for {{ month(p.month) }} {{ p.year }} ·
-                    owed before {{ p.owedBefore === null ? '—' : (p.owedBefore | number: '1.2-2') }}, after {{ p.owedAfter === null ? '—' : (p.owedAfter | number: '1.2-2') }}</p>
-                }
-                @if (r.receipts.length) {
-                  <h2 class="mb-1 text-sm font-semibold">SMS</h2>
-                  @for (m of r.receipts; track $index) {
-                    <div class="mb-2 rounded border border-slate-200 px-3 py-2 text-sm">
-                      <p class="text-xs text-slate-600">{{ m.kind === 'thanks' ? 'Thank-you message' : 'Receipt' }} · {{ m.phone || 'no number' }} · {{ m.status === 'pending' ? 'would be sent' : 'not sent: ' + (m.error || '') }}</p>
-                      <p class="whitespace-pre-wrap">{{ m.message }}</p>
-                    </div>
-                  }
-                }
-                <h2 class="mb-1 mt-2 text-sm font-semibold">Automation log lines</h2>
-                <ul class="text-sm">@for (l of r.log; track $index) { <li><span class="text-slate-500">{{ l.kind }} · {{ l.status }}</span> {{ l.message }}</li> }</ul>
+                <ng-container *ngTemplateOutlet="detail; context: { $implicit: r }" />
               } @else { <p class="text-sm text-slate-600">Enter a payment and press Preview to see what the automatic jobs would do with it.</p> }
             }
             @case ('reminders') {
@@ -165,16 +173,49 @@ const nowEat = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 
           }
         </div>
       </section>
-    </div>`
+    </div>
+    <ng-template #detail let-r>
+        <p class="mb-2 text-xs text-slate-600">{{ r.paybill ? 'Paybill' : 'Buy Goods' }} · simulated code {{ r.transactionId }}</p>
+        <ol class="mb-4 flex flex-col gap-2">
+          @for (s of r.steps; track s.key; let i = $index) {
+            <li class="flex items-start gap-3 rounded border border-slate-200 px-3 py-2">
+              <span class="w-5 shrink-0 text-sm font-semibold text-slate-500">{{ i + 1 }}</span>
+              <span class="w-36 shrink-0 text-sm font-semibold">{{ label(s.key) }}</span>
+              <span class="shrink-0 rounded-full px-2 py-0.5 text-xs" [class]="stateClass(s.state)">{{ s.state }}</span>
+              <span class="min-w-0 text-sm">{{ s.message || '—' }}</span>
+            </li>
+          }
+        </ol>
+        @if (r.candidates.length) {
+          <h2 class="mb-1 text-sm font-semibold">Candidates</h2>
+          <ul class="mb-4 text-sm">@for (c of r.candidates; track c.account) { <li>{{ c.account }} · {{ c.name }}</li> }</ul>
+        }
+        @if (r.posting; as p) {
+          <h2 class="mb-1 text-sm font-semibold">Posting</h2>
+          <p class="mb-4 text-sm">{{ p.account }} {{ p.name }}: KSh {{ p.amount | number: '1.2-2' }} for {{ month(p.month) }} {{ p.year }} ·
+            owed before {{ p.owedBefore === null ? '—' : (p.owedBefore | number: '1.2-2') }}, after {{ p.owedAfter === null ? '—' : (p.owedAfter | number: '1.2-2') }}</p>
+        }
+        @if (r.receipts.length) {
+          <h2 class="mb-1 text-sm font-semibold">SMS</h2>
+          @for (m of r.receipts; track $index) {
+            <div class="mb-2 rounded border border-slate-200 px-3 py-2 text-sm">
+              <p class="text-xs text-slate-600">{{ m.kind === 'thanks' ? 'Thank-you message' : 'Receipt' }} · {{ m.phone || 'no number' }} · {{ m.status === 'pending' ? 'would be sent' : 'not sent: ' + (m.error || '') }}</p>
+              <p class="whitespace-pre-wrap">{{ m.message }}</p>
+            </div>
+          }
+        }
+        <h2 class="mb-1 mt-2 text-sm font-semibold">Automation log lines</h2>
+        <ul class="text-sm">@for (l of r.log; track $index) { <li><span class="text-slate-500">{{ l.kind }} · {{ l.status }}</span> {{ l.message }}</li> }</ul>
+    </ng-template>`
 })
 export class AutomationSimulatorComponent implements OnInit, OnDestroy {
   private readonly automation = inject(AutomationService);
   private readonly customers = inject(CustomersService);
   private readonly templatesApi = inject(MessageTemplatesService);
   private readonly dialogs = inject(DialogService);
-  readonly tab = signal<Tab>('payment');
+  readonly tab = signal<Tab>('random');
   readonly realAllowed = signal(false);
-  readonly tabs = () => [{ id: 'payment' as Tab, label: 'Payment' }, { id: 'reminders' as Tab, label: 'Reminders' },
+  readonly tabs = () => [{ id: 'random' as Tab, label: 'Random scenarios' }, { id: 'payment' as Tab, label: 'Payment' }, { id: 'reminders' as Tab, label: 'Reminders' },
     ...(this.realAllowed() ? [{ id: 'real' as Tab, label: 'Real test run' }] : [])];
   readonly form = new FormGroup({
     mode: new FormControl('', { nonNullable: true }),
@@ -183,6 +224,14 @@ export class AutomationSimulatorComponent implements OnInit, OnDestroy {
     account: new FormControl('', { nonNullable: true }), paidAt: new FormControl(nowEat(), { nonNullable: true }),
     asIfAutoMatch: new FormControl(false, { nonNullable: true }), asIfReceipts: new FormControl(false, { nonNullable: true })
   });
+  readonly randomForm = new FormGroup({
+    mode: new FormControl<'paybill' | 'buygoods'>('paybill', { nonNullable: true }),
+    asIfAutoMatch: new FormControl(true, { nonNullable: true }), asIfReceipts: new FormControl(true, { nonNullable: true })
+  });
+  readonly scenarios = signal<ScenarioRun | null>(null);
+  readonly selected = signal(0);
+  readonly runningScenarios = signal(false);
+  readonly scenarioError = signal('');
   readonly customerSearch = new FormControl('', { nonNullable: true });
   readonly template = new FormControl('0', { nonNullable: true });
   readonly found = signal<Customer[]>([]);
@@ -215,6 +264,24 @@ export class AutomationSimulatorComponent implements OnInit, OnDestroy {
   stateClass(state: SimulationState): string {
     return state === 'done' ? 'bg-emerald-100 text-emerald-800' : state === 'failed' ? 'bg-red-100 text-red-800'
       : state === 'skipped' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-600';
+  }
+
+  matchStep(item: PaymentScenario): { state: SimulationState; message: string } {
+    return item.result.steps.find(s => s.key === 'matched') ?? { state: 'not-reached', message: '' };
+  }
+  owedText(item: PaymentScenario): string {
+    const p = item.result.posting, n = (v: number | null) => v === null ? '—' : v.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return p ? n(p.owedBefore) + ' → ' + n(p.owedAfter) : item.owed === null ? '—' : n(item.owed) + ' (not posted)';
+  }
+  smsText(item: PaymentScenario): string {
+    const m = item.result.receipts[0];
+    return !m ? 'none' : m.status === 'pending' ? (m.kind === 'thanks' ? 'Thank-you' : 'Receipt') + ' to ' + (m.phone || '—') : 'not sent: ' + (m.error || '');
+  }
+  async runScenarios(): Promise<void> {
+    this.runningScenarios.set(true); this.scenarioError.set('');
+    try { this.scenarios.set(await this.automation.previewScenarios(this.randomForm.getRawValue())); this.selected.set(0); }
+    catch (e) { this.scenarioError.set(this.failure(e, 'The scenarios could not be run.')); }
+    finally { this.runningScenarios.set(false); }
   }
 
   findCustomers(): void {

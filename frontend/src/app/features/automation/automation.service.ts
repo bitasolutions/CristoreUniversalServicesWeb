@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { AccountNumberSmsResult, Api, AssignNumbersResult, AutomationLogPage, AutomationSettings, AutomationSettingsInput, MonthlyReminderPreview, MonthlyReminderSettings, MonthlyReminderSettingsUpdate, PaymentLinkSettings, PaymentLinkSettingsUpdate, PaymentLinksCreated, PaymentSimulation, PullNowResult, RealRunStatus, ReminderRunNowResult, SimulatedPaymentInput, TestPaymentQueued } from '../../api';
+import { AccountNumberSmsResult, Api, AssignNumbersResult, AutomationLogPage, AutomationSettings, AutomationSettingsInput, MonthlyReminderPreview, MonthlyReminderSettings, MonthlyReminderSettingsUpdate, PaymentLinkSettings, PaymentLinkSettingsUpdate, PaymentLinksCreated, PaymentSimulation, PullNowResult, RealRunStatus, ReminderRunNowResult, ScenarioInput, ScenarioRun, SimulatedPaymentInput, TestPaymentQueued } from '../../api';
 
 export interface AutomationLogQuery { from: string; to: string; kind: string; search: string; skip: number; take: number }
 
@@ -29,6 +29,7 @@ export class AutomationService {
   }
   /** M26 simulator (Admin only). Previews save and send nothing. */
   previewPayment(input: SimulatedPaymentInput): Promise<PaymentSimulation> { return this.api.request<PaymentSimulation>('/automation/simulate/payment', input); }
+  previewScenarios(input: ScenarioInput): Promise<ScenarioRun> { return this.api.request<ScenarioRun>('/automation/simulate/scenarios', input); }
   previewReminders(templateId: number | null): Promise<MonthlyReminderPreview> {
     return this.api.request<MonthlyReminderPreview>('/automation/simulate/reminders' + (templateId ? `?templateId=${templateId}` : ''));
   }
