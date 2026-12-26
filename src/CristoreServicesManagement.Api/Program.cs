@@ -294,6 +294,8 @@ app.MapPost("/api/settings/sms/test", async (SmsTestRequest request, ISmsTestSen
 // M21 automation log: every automatic action, newest first. From/to are EAT business dates.
 app.MapPost("/api/automation/simulate/payment", async (SimulatedPaymentInput input, IAutomationSimulator simulator, CancellationToken ct) =>
     Results.Ok(await simulator.PreviewPayment(input, ct))).RequireAuthorization("admin");
+app.MapPost("/api/automation/simulate/scenarios", async (ScenarioInput input, IAutomationSimulator simulator, CancellationToken ct) =>
+    Results.Ok(await simulator.PreviewScenarios(input, ct))).RequireAuthorization("admin");
 app.MapGet("/api/automation/simulate/reminders", async (int? templateId, IMonthlyReminderStore store, CancellationToken ct) =>
     Results.Ok(await store.PreviewMonth(templateId, ct))).RequireAuthorization("admin");
 app.MapPost("/api/automation/pull-now", async (PaymentPull pull, IPaymentInboxSignal inbox, ITenantContextAccessor tenant, CancellationToken ct) =>

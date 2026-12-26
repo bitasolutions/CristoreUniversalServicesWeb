@@ -6,6 +6,8 @@ namespace CristoreServicesManagement.Application;
 public interface IAutomationSimulator
 {
     Task<PaymentSimulation> PreviewPayment(SimulatedPaymentInput input, CancellationToken ct);
+    /// <summary>Picks random active customers billed this year and previews 5 payments for them (exact, more, less, another way, no match).</summary>
+    Task<ScenarioRun> PreviewScenarios(ScenarioInput input, CancellationToken ct);
     /// <summary>Allowed only when real runs are on for this server and the company's database is in the allowlist.</summary>
     Task<RealRunStatus> RealRunStatus(CancellationToken ct);
     /// <summary>Puts a made-up payment in the inbox exactly as the C2B callback does (the company's real settings apply; overrides ignored).</summary>

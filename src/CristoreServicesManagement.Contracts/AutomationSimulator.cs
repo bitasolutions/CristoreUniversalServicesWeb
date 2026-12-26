@@ -15,6 +15,13 @@ public sealed record PaymentSimulation(string TransactionId, bool Paybill, IRead
     string? MatchReason, IReadOnlyList<SimulatedCandidate> Candidates, SimulatedPosting? Posting,
     IReadOnlyList<SimulatedReceipt> Receipts, IReadOnlyList<SimulatedLogLine> Log);
 
+/// <summary>Random scenarios: Mode "paybill" | "buygoods" (required); the two pretend switches apply to every payment.</summary>
+public sealed record ScenarioInput(string? Mode, bool AsIfAutoMatch, bool AsIfReceipts);
+/// <summary>Case: Exact | More | Less | Another way | No match. Account/Name/Owed: the picked customer (null for No match).</summary>
+public sealed record PaymentScenario(string Case, string? Account, string? Name, decimal? Owed, SimulatedPaymentInput Input, PaymentSimulation Result);
+/// <summary>Note: why some cases are missing (too few customers), else null.</summary>
+public sealed record ScenarioRun(bool Paybill, IReadOnlyList<PaymentScenario> Items, string? Note);
+
 public sealed record ReasonCount(string Reason, int Count);
 /// <summary>Rows: the first 200 of the list this month's automatic run would queue.</summary>
 public sealed record MonthlyReminderPreview(bool Enabled, int? TemplateId, string? TemplateTitle, string? BlockedReason,
