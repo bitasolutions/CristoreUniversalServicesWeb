@@ -49,7 +49,8 @@
       <span class="topbar-caption">Your company workspace</span>
     }
   </ejs-appbar>
-  <main id="main-content" class="main-content">
+  @if (navigating()) { <div class="route-progress" role="progressbar" aria-label="Opening the screen"><span></span></div> }
+  <main id="main-content" class="main-content" [attr.aria-busy]="navigating() ? 'true' : null">
     @if (auth.state() === 'checking') {
       <section class="status-panel" role="status">
         <span class="loading-dot" aria-hidden="true"></span>
@@ -81,7 +82,14 @@
         </div>
       }
       @if (!auth.session()?.mustChangePassword) {
-        <div class="route-content"><router-outlet /></div>
+        <div class="route-content">
+          <router-outlet />
+          @if (navigating()) {
+            <div class="route-blocker" [class.route-blocker-slow]="slowNavigation()">
+              @if (slowNavigation()) { <div class="route-opening" role="status"><span class="loading-dot spinning" aria-hidden="true"></span>Opening…</div> }
+            </div>
+          }
+        </div>
       }
       <app-password-dialog
         [required]="!!auth.session()?.mustChangePassword"

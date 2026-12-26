@@ -1,5 +1,5 @@
 import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
-import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { AppBarComponent, MenuComponent, MenuEventArgs, MenuItemModel } from '@syncfusion/ej2-angular-navigations';
 import { AuthService } from './core/auth.service';
 import { AutomationService } from './features/automation/automation.service';
@@ -75,6 +75,11 @@ export class App {
   /** Small screens get the menu folded behind one button (Syncfusion hamburger mode). */
   private readonly narrowQuery = window.matchMedia('(max-width: 1200px)');
   readonly narrow = signal(this.narrowQuery.matches);
+  /** True from a click on a screen until it has opened: shows the progress bar and blocks repeat clicks. */
+  readonly navigating = signal(false);
+  /** Shown only when opening takes a moment, so quick changes do not flicker. */
+  readonly slowNavigation = signal(false);
+  private slowTimer: ReturnType<typeof setTimeout> | undefined;
   /** The automation simulator exists only in Development; its menu item waits for the API to say so. */
   private readonly simulatorAvailable = signal(false);
   private readonly automation = inject(AutomationService);
@@ -94,6 +99,14 @@ export class App {
       void this.automation.simulatorAvailable().then(ok => this.simulatorAvailable.set(ok));
     });
     this.router.events.subscribe(event => {
+      if (event instanceof NavigationStart) {
+        this.navigating.set(true); clearTimeout(this.slowTimer);
+        this.slowTimer = setTimeout(() => this.slowNavigation.set(this.navigating()), 300);
+        return;
+      }
+      if (event instanceof NavigationEnd || event instanceof NavigationCancel || event instanceof NavigationError) {
+        clearTimeout(this.slowTimer); this.navigating.set(false); this.slowNavigation.set(false);
+      }
       if (!(event instanceof NavigationEnd)) return;
       this.url.set(event.urlAfterRedirects.split(/[?#]/)[0] || '/');
       this.markActive();
@@ -117,6 +130,7 @@ export class App {
   /** Opens a screen; a heading only opens its submenu. */
   go(args: MenuEventArgs): void {
     const id = args.item.id ?? '';
+    if (this.navigating()) return;
     if (id.startsWith('/') && !args.item.items?.length) void this.router.navigateByUrl(id);
   }
 

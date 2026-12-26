@@ -49,9 +49,7 @@
                 "input": "public"
               }
             ],
-            "styles": [
-              "src/styles.css"
-            ]
+            "styles": ["src/styles.css"]
           },
           "configurations": {
             "production": {
@@ -83,7 +81,8 @@
             "ssl": true,
             "sslCert": "../secrets/https/localhost.pem",
             "sslKey": "../secrets/https/localhost.key",
-            "proxyConfig": "proxy.conf.json"
+            "proxyConfig": "proxy.conf.json",
+            "allowedHosts": ["hportal.cristoreapps.com"]
           },
           "configurations": {
             "production": {
