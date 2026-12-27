@@ -60,6 +60,27 @@ public sealed class SmsApiSender(HttpClient http, ITenantConnectionFactory conne
         }
         return new(state, description, url.Host, s.Id);
     }
+    public async Task<decimal?> Balance(CancellationToken ct)
+    {
+        var s = await Load(ct);
+        if (Error(s) is not null) return null;
+        string key;
+        try { key = protector.Unprotect(s!.ApiKey!); }
+        catch (Exception e) when (e is not OperationCanceledException) { return null; }
+        // Desktop: the API address's scheme and host, then /api/services/getbalance with the key and partner in the query.
+        var url = $"{Address(s!)!.GetLeftPart(UriPartial.Authority)}/api/services/getbalance?apikey={Uri.EscapeDataString(key)}&partnerID={Uri.EscapeDataString(s!.PartnerId ?? "")}";
+        try
+        {
+            using var response = await http.GetAsync(url, ct);
+            if ((int)response.StatusCode != 200) return null;
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("response-code", out var code) || Text(code) != "200") return null;
+            return root.TryGetProperty("credit", out var credit) && decimal.TryParse(Text(credit), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or JsonException || (e is OperationCanceledException && !ct.IsCancellationRequested)) { return null; }
+    }
+    private static string? Text(JsonElement e) => e.ValueKind switch { JsonValueKind.String => e.GetString()?.Trim(), JsonValueKind.Number => e.GetRawText(), _ => null };
     private static string? Clip(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim().Length > 200 ? v.Trim()[..200] : v.Trim();
     private static Response? Parse(string body) { try { return JsonSerializer.Deserialize<Response>(body); } catch (JsonException) { return null; } }
     private sealed record Settings(int Id, string? ApiAddress, string? ApiKey, string? SenderId, string? PartnerId);

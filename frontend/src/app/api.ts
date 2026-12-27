@@ -155,6 +155,8 @@ export interface MessageTemplateInput { title: string; template: string }
 
 /** Desktop SmsSettings test send result (the gateway's answer). */
 export interface SmsTestResult { sent: boolean; mobile: string; description: string }
+/** Desktop top-bar "SMS Balance": credit is null when the provider is not set up or did not answer. */
+export interface SmsBalance { credit: number | null }
 
 /** M21 automation: company letter for system account numbers, Require ID number, and the automation log (times are UTC). */
 export interface AutomationSettings { accountPrefix: string | null; prefixLocked: boolean; requireIdNo: boolean; nextNumber: number; customersWithoutNumber: number; version: string }

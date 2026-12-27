@@ -83,6 +83,8 @@ public sealed record MpesaMessagePage(IReadOnlyList<MpesaMessageView> Items, int
 /// <summary>Desktop SmsSettings test send: fixed text "This is Test Message" to one number through the tenant's SMS API.</summary>
 public sealed record SmsTestRequest(string? Tel);
 public sealed record SmsTestResult(bool Sent, string Mobile, string Description);
+/// <summary>Desktop "SMS Balance" in the top bar. Credit is null when the provider is not set up or did not answer 200 (shown nothing).</summary>
+public sealed record SmsBalanceView(decimal? Credit);
 
 public sealed record MessageTemplateView(int Id, string Title, string Template, IReadOnlyList<string> Placeholders, string Version);
 public sealed record MessageTemplatePage(IReadOnlyList<MessageTemplateView> Items, int Total);

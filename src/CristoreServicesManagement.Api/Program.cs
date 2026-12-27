@@ -298,6 +298,7 @@ reminders.MapGet("/batches/{id:guid}", async (Guid id, ISmsReminderStore store, 
     await store.Batch(id, GetActor(ctx), ct) is { } batch ? Results.Ok(batch) : Results.NotFound());
 reminders.MapPost("/batches/{id:guid}/send-next", async (Guid id, bool? compact, ISmsReminderStore store, HttpContext ctx, CancellationToken ct) =>
     await store.SendNext(id, GetActor(ctx), ct, compact ?? false) is { } batch ? Results.Ok(batch) : Results.NotFound()).RequireAuthorization("messages.send").RequireRateLimiting("sms-reminders");
+app.MapGet("/api/sms/balance", async (ISmsApiSender sms, CancellationToken ct) => Results.Ok(new SmsBalanceView(await sms.Balance(ct)))).RequireAuthorization("messages.read");
 app.MapPost("/api/settings/sms/test", async (SmsTestRequest request, ISmsTestSender sender, HttpContext ctx, CancellationToken ct) => Results.Ok(await sender.SendTest(request, GetActor(ctx), ct))).RequireAuthorization("messages.send").RequireRateLimiting("sms-test");
 if (simulatorOptions.Enabled)
 {

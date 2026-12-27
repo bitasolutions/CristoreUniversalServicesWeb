@@ -5,14 +5,17 @@
       ><span class="brand-divider"></span><span class="brand-product">Services</span></a
     >
     @if (auth.session(); as user) {
-      <nav class="top-navigation" aria-label="Main navigation">
+      <nav #topNav class="top-navigation" aria-label="Main navigation">
         <ejs-menu #menu cssClass="top-menu" [items]="menuItems()" [showItemOnClick]="false" [hamburgerMode]="narrow()" title="Menu" (select)="go($event)" (beforeItemRender)="itemRendered($event)">
           <ng-template #template let-item>
             <span class="top-menu-item">@if (iconFor(item.id); as icon) { <app-icon [name]="icon" class="h-4 w-4" /> }<span>{{ item.text }}</span></span>
           </ng-template>
         </ejs-menu>
       </nav>
-      <div class="e-appbar-spacer"></div>
+      @if (smsBalance() !== null) {
+        <button type="button" class="sms-balance" [disabled]="smsBalanceLoading()" (click)="refreshSmsBalance()" title="SMS balance. Click to refresh."
+          ><span class="sms-balance-label">SMS</span> {{ smsBalanceText() }}</button>
+      }
       <div class="tenant-context" [title]="user.tenant.name">{{ user.tenant.name }}</div>
       <details class="account-menu" #accountMenu>
         <summary [title]="user.username">

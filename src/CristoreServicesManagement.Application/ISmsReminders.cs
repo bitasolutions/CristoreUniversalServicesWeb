@@ -26,6 +26,8 @@ public interface ISmsApiSender
 {
     Task<SmsApiConfiguration> Configuration(CancellationToken ct);
     Task<SmsApiResult> Send(string mobile, string message, string? expectedVersion, CancellationToken ct);
+    /// <summary>Desktop GetSmsBalanceAsync: the provider's credit, or null when SMS is not set up or the provider did not answer 200.</summary>
+    Task<decimal?> Balance(CancellationToken ct);
 }
 
 /// <summary>M24: sends queued payment receipts and thank-yous (dbo.payment_receipt_queue) through the SMS API, each attempted once. Returns rows handled.</summary>

@@ -5,9 +5,13 @@
 .brand { display: inline-flex; flex-shrink: 0; align-items: center; gap: 9px; text-decoration: none; font-weight: 600; color: #7dbbf0; }
 .brand-divider { height: 17px; width: 1px; background: #3b5265; }
 .brand-product { font-weight: 500; color: #c9e4ff; }
-.top-navigation { align-self: stretch; display: flex; min-width: 0; align-items: center; }
+.top-navigation { align-self: stretch; display: flex; flex: 1 1 auto; min-width: 0; align-items: center; margin-right: 16px; }
 .tenant-context { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #7dbbf0; }
 .account-tenant { display: none; }
+.sms-balance { flex-shrink: 0; margin-right: 14px; border: 1px solid #3b6e99; border-radius: 999px; background: transparent; padding: 2px 10px; color: #86efac; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.sms-balance:hover { background: #ffffff14; }
+.sms-balance:disabled { opacity: .6; cursor: progress; }
+.sms-balance-label { color: #cbd5e1; font-weight: 500; }
 @media (max-width: 1500px) { .tenant-context { display: none; } .account-tenant { display: block; } }
 .account-menu { position: relative; flex-shrink: 0; max-width: 30%; }
 .account-menu summary { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; list-style: none; }

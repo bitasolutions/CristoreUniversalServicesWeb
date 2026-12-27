@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { AppBarComponent, MenuComponent, MenuEventArgs, MenuItemModel } from '@syncfusion/ej2-angular-navigations';
 import { AuthService } from './core/auth.service';
@@ -10,6 +10,7 @@ import { PasswordDialogComponent } from './features/login/password-dialog.compon
 import { IconComponent, IconName } from './shared/icon.component';
 import { DialogComponent } from './shared/dialog.component';
 import { IdleService } from './core/idle.service';
+import { Api, SmsBalance } from './api';
 
 /** A screen (route and the permission that shows it) or a group of screens (a submenu). */
 interface NavItem { label: string; icon?: IconName; route?: string; grant?: string; allGrants?: string[]; items?: NavItem[]; /** Admins only (M23). */ admin?: boolean; /** Only when the API runs the simulator (Development). */ simulator?: boolean; /** Peter (superadmin) only. */ superadmin?: boolean }
@@ -80,7 +81,12 @@ export class App {
   private readonly url = signal('/');
   /** Small screens get the menu folded behind one button (Syncfusion hamburger mode). */
   private readonly narrowQuery = window.matchMedia('(max-width: 1200px)');
-  readonly narrow = signal(this.narrowQuery.matches);
+  private readonly narrowScreen = signal(this.narrowQuery.matches);
+  /** The full menu is wider than the room left beside the SMS balance and account (it depends on the user's screens), so it folds into the Menu button. */
+  private readonly crowded = signal(false);
+  private fullMenuWidth = 0;
+  private readonly topNav = viewChild<ElementRef<HTMLElement>>('topNav');
+  readonly narrow = computed(() => this.narrowScreen() || this.crowded());
   /** True from a click on a screen until it has opened: shows the progress bar and blocks repeat clicks. */
   readonly navigating = signal(false);
   /** Shown only when opening takes a moment, so quick changes do not flicker. */
@@ -89,6 +95,11 @@ export class App {
   /** The automation simulator exists only in Development; its menu item waits for the API to say so. */
   private readonly simulatorAvailable = signal(false);
   private readonly automation = inject(AutomationService);
+  private readonly api = inject(Api);
+  /** Desktop MainApplication "SMS Balance": asked once after sign-in, again on click; hidden when the provider gives none. */
+  readonly smsBalance = signal<number | null>(null);
+  readonly smsBalanceLoading = signal(false);
+  readonly smsBalanceText = computed(() => { const c = this.smsBalance(); return c === null ? '' : c.toLocaleString('en-KE', { minimumFractionDigits: Number.isInteger(c) ? 0 : 2, maximumFractionDigits: 2 }); });
   readonly menuItems = computed<TopMenuItem[]>(() => {
     this.auth.session(); this.simulatorAvailable();
     return NAVIGATION.map(n => this.allowed(n)).filter((n): n is TopMenuItem => n !== null);
@@ -104,6 +115,11 @@ export class App {
       if (!admin) { this.simulatorAvailable.set(false); return; }
       void this.automation.simulatorAvailable().then(ok => this.simulatorAvailable.set(ok));
     });
+    effect(() => {
+      const session = this.auth.session();
+      const allowed = !!session && !session.mustChangePassword && this.auth.can('messages.read');
+      untracked(() => { this.smsBalance.set(null); if (allowed) void this.refreshSmsBalance(); });
+    });
     this.router.events.subscribe(event => {
       if (event instanceof NavigationStart) {
         this.navigating.set(true); clearTimeout(this.slowTimer);
@@ -117,8 +133,36 @@ export class App {
       this.url.set(event.urlAfterRedirects.split(/[?#]/)[0] || '/');
       this.markActive();
     });
-    this.narrowQuery.addEventListener('change', e => this.narrow.set(e.matches));
+    this.narrowQuery.addEventListener('change', e => this.narrowScreen.set(e.matches));
+    const fit = new ResizeObserver(() => this.fitMenu());
+    effect(onCleanup => {
+      const nav = this.topNav()?.nativeElement; if (!nav) return;
+      fit.observe(nav); onCleanup(() => fit.unobserve(nav));
+    });
+    effect(() => {
+      this.menuItems(); this.smsBalance();
+      untracked(() => { this.crowded.set(false); setTimeout(() => this.fitMenu(), 0); });
+    });
     void this.auth.restore();
+  }
+
+  /** Folds the menu when its items overflow the room it has; unfolds once the room is back to the width it needed. */
+  private fitMenu(): void {
+    const nav = this.topNav()?.nativeElement; if (!nav || this.narrowScreen()) return;
+    if (this.crowded()) { if (nav.clientWidth >= this.fullMenuWidth) { this.crowded.set(false); setTimeout(() => this.fitMenu(), 0); } return; }
+    const list = nav.querySelector<HTMLElement>('ul.e-menu');
+    if (list && list.scrollWidth > nav.clientWidth + 1) { this.fullMenuWidth = list.scrollWidth; this.crowded.set(true); }
+  }
+
+  async refreshSmsBalance(): Promise<void> {
+    if (this.smsBalanceLoading()) return;
+    const session = this.auth.session();
+    this.smsBalanceLoading.set(true);
+    try {
+      const result = await this.api.request<SmsBalance>('/sms/balance');
+      if (this.auth.session() === session) this.smsBalance.set(result.credit ?? null);
+    } catch { /* not shown, as on the desktop */ }
+    finally { this.smsBalanceLoading.set(false); }
   }
 
   /** The item as the user may see it: screens they lack the permission for are dropped, and a top heading left with one screen becomes that screen. */
