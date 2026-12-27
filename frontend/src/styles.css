@@ -141,3 +141,8 @@
   .dialog-header { padding-top: 12px; }
   .dialog-actions { padding-block: 12px; }
 }
+
+/* Platform › Companies: the spinner on a setup step that is running. */
+.step-spinner { display: inline-block; width: 0.8rem; height: 0.8rem; border: 2px solid #bfdbfe; border-top-color: #1d4ed8; border-radius: 9999px; animation: step-spin 0.8s linear infinite; }
+@keyframes step-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .step-spinner { animation-duration: 2.4s; } }

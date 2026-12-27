@@ -3,7 +3,12 @@ import { inject, Injectable, InjectionToken } from '@angular/core';
 import { firstValueFrom, Subject } from 'rxjs';
 
 export interface TenantSession { id: string; code: string; name: string }
-export interface Session { id: number; username: string; permissions: string[]; /** 'admin', 'user' or a custom role code (M07). */ role: string; tenant: TenantSession; mustChangePassword: boolean }
+export interface Session { id: number; username: string; permissions: string[]; /** 'admin', 'user' or a custom role code (M07). */ role: string; tenant: TenantSession; mustChangePassword: boolean; /** Peter (the protected administrator) after his first password change: the only account that manages companies. */ superadmin?: boolean }
+/** Platform › Companies: a company in the master registry. ready = enabled; false means its setup has not finished. */
+export interface PlatformTenant { id: string; code: string; name: string; databaseName: string; ready: boolean; createdUtc: string }
+export interface CreateTenantInput { code: string; name: string; databaseName: string | null }
+/** steps: the setup steps that finished, in order; failedStep/error: where and why setup stopped. */
+export interface ProvisionResult { tenant: PlatformTenant; steps: string[]; failedStep: string | null; error: string | null }
 export interface LoginRequest { tenantCode: string; username: string; password: string }
 /** Canonical desktop dbo.estate (estate_no, estate, start_no, charges). */
 export interface Estate { id: number; code: string; name: string; startNo: number; charges: number }

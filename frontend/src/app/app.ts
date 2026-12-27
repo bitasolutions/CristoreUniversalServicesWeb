@@ -12,7 +12,7 @@ import { DialogComponent } from './shared/dialog.component';
 import { IdleService } from './core/idle.service';
 
 /** A screen (route and the permission that shows it) or a group of screens (a submenu). */
-interface NavItem { label: string; icon?: IconName; route?: string; grant?: string; allGrants?: string[]; items?: NavItem[]; /** Admins only (M23). */ admin?: boolean; /** Only when the API runs the simulator (Development). */ simulator?: boolean }
+interface NavItem { label: string; icon?: IconName; route?: string; grant?: string; allGrants?: string[]; items?: NavItem[]; /** Admins only (M23). */ admin?: boolean; /** Only when the API runs the simulator (Development). */ simulator?: boolean; /** Peter (superadmin) only. */ superadmin?: boolean }
 /** A Syncfusion menu item with the icon the item template draws. */
 type TopMenuItem = MenuItemModel & { icon?: IconName; items?: TopMenuItem[] };
 
@@ -58,7 +58,9 @@ const NAVIGATION: NavItem[] = [
   { label: 'Settings', icon: 'settings', items: [
     { label: 'Company settings', route: '/settings', grant: 'settings.read' },
     { label: 'Automation log', route: '/automation-log', grant: 'settings.read' },
-    { label: 'Automation simulator', route: '/automation-simulator', admin: true, simulator: true }] }
+    { label: 'Automation simulator', route: '/automation-simulator', admin: true, simulator: true },
+    // Peter only. Under Settings rather than its own top item, so the top menu still fits at 1280 px.
+    { label: 'Companies (all)', route: '/platform/companies', superadmin: true }] }
 ];
 
 @Component({
@@ -121,7 +123,7 @@ export class App {
 
   /** The item as the user may see it: screens they lack the permission for are dropped, and a top heading left with one screen becomes that screen. */
   private allowed(n: NavItem, top = true): TopMenuItem | null {
-    if (n.route) return (!n.admin || this.auth.isAdmin()) && (!n.simulator || this.simulatorAvailable()) && (!n.grant || this.auth.can(n.grant)) && (!n.allGrants || n.allGrants.every(p => this.auth.can(p))) ? { id: n.route, text: n.label, icon: n.icon } : null;
+    if (n.route) return (!n.superadmin || this.auth.session()?.superadmin === true) && (!n.admin || this.auth.isAdmin()) && (!n.simulator || this.simulatorAvailable()) && (!n.grant || this.auth.can(n.grant)) && (!n.allGrants || n.allGrants.every(p => this.auth.can(p))) ? { id: n.route, text: n.label, icon: n.icon } : null;
     const items = (n.items ?? []).map(i => this.allowed(i, false)).filter((i): i is TopMenuItem => i !== null);
     if (items.length === 0) return null;
     if (top && items.length === 1 && !items[0].items) return { ...items[0], icon: n.icon };

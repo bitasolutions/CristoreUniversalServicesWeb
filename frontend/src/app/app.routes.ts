@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import { Routes } from '@angular/router';
 import { AuthService } from './core/auth.service';
-import { adminGuard, permissionGuard, sessionGuard } from './core/session.guard';
+import { adminGuard, permissionGuard, sessionGuard, superadminGuard } from './core/session.guard';
 
 const invoices = () => import('./features/invoices/invoices-page.component').then(m => m.InvoicesPageComponent);
 const billing = () => import('./features/billing/billing-page.component').then(m => m.BillingPageComponent);
@@ -45,5 +45,6 @@ export const routes: Routes = [
   { path: 'settings', canActivate: [sessionGuard, permissionGuard('settings.read')], loadComponent: () => import('./features/settings/settings.component').then(m => m.SettingsComponent), title: 'Company settings · Cristore Services Management' },
   { path: 'automation-log', canActivate: [sessionGuard, permissionGuard('settings.read')], loadComponent: () => import('./features/automation/automation-log.component').then(m => m.AutomationLogComponent), title: 'Automation log · Cristore Services Management' },
   { path: 'automation-simulator', canActivate: [sessionGuard, adminGuard], loadComponent: () => import('./features/automation/automation-simulator.component').then(m => m.AutomationSimulatorComponent), title: 'Automation simulator · Cristore Services Management' },
+  { path: 'platform/companies', canActivate: [sessionGuard, superadminGuard], loadComponent: () => import('./features/platform/companies.component').then(m => m.CompaniesComponent), title: 'Companies · Cristore Services Management' },
   { path: '**', redirectTo: '' }
 ];
