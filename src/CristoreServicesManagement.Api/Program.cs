@@ -26,6 +26,8 @@ builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tag
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddTenantRouting(builder.Configuration);
 builder.Services.AddSingleton<SqlDatabaseMigrator>();
+// Platform › Companies: creates company databases with the server's Provisioning identity (off when it is not configured).
+builder.Services.AddScoped<CristoreServicesManagement.Application.Platform.ITenantProvisioner, CristoreServicesManagement.Infrastructure.SqlServer.Platform.SqlTenantProvisioner>();
 builder.Services.AddScoped<IApplicationStore>(sp => new SqlApplicationStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<ICustomerStore>(sp => new SqlCustomerStore(

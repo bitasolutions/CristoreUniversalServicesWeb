@@ -77,6 +77,8 @@ public class TenantRoutingTests
         Assert.Equal("NewCo_Db", settings.InitialCatalog);
         Assert.Equal("server", settings.DataSource);
         Assert.Equal("NewCo_Db", Template("Server=server;Database=master;Integrated Security=true").ForTenant(Tenant with { ConnectionName = "TenantTemplate", DatabaseName = "NewCo_Db" }).InitialCatalog);
+        // The registry keeps connection names unique, so each provisioned company is registered as TenantTemplate:<code>.
+        Assert.Equal("NewCo_Db", Template("Server=server;Integrated Security=true").ForTenant(Tenant with { ConnectionName = TenantConnectionSettings.TemplateConnectionFor("newco"), DatabaseName = "NewCo_Db" }).InitialCatalog);
     }
 
     [Fact]

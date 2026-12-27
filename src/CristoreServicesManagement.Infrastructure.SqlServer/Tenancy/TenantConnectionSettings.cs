@@ -6,8 +6,17 @@ namespace CristoreServicesManagement.Infrastructure.SqlServer.Tenancy;
 // The callback reads server configuration only. Do not construct it from request data.
 public sealed class TenantConnectionSettings(Func<string, string?> readConnectionString)
 {
-    /// <summary>Provisioned tenants share this server-only connection string; their registered database name is filled in.</summary>
+    /// <summary>
+    /// Provisioned tenants share this server-only connection string; their registered database name is filled in. The registry
+    /// keeps connection names unique, so each one is registered as "TenantTemplate:&lt;code&gt;" (see <see cref="TemplateConnectionFor"/>).
+    /// </summary>
     public const string TemplateConnectionName = "TenantTemplate";
+
+    public static string TemplateConnectionFor(string code) => TemplateConnectionName + ":" + code;
+
+    private static bool UsesTemplate(string connectionName) =>
+        connectionName.Equals(TemplateConnectionName, StringComparison.OrdinalIgnoreCase) ||
+        connectionName.StartsWith(TemplateConnectionName + ":", StringComparison.OrdinalIgnoreCase);
 
     public SqlConnectionStringBuilder Master()
     {
@@ -19,6 +28,18 @@ public sealed class TenantConnectionSettings(Func<string, string?> readConnectio
         return settings;
     }
 
+    /// <summary>
+    /// The server-level identity allowed to create databases (tenant provisioning); null when this server has none, which
+    /// switches creating companies off. Never a tenant or master runtime identity.
+    /// </summary>
+    public SqlConnectionStringBuilder? Provisioning()
+    {
+        if (string.IsNullOrWhiteSpace(readConnectionString("Provisioning"))) return null;
+        var settings = Read("Provisioning", requireDatabase: false);
+        settings.InitialCatalog = "master";
+        return settings;
+    }
+
     public SqlConnectionStringBuilder ForTenant(TenantRegistration tenant)
     {
         if (string.IsNullOrWhiteSpace(tenant.ConnectionName) ||
@@ -26,7 +47,7 @@ public sealed class TenantConnectionSettings(Func<string, string?> readConnectio
             !IsBusinessDatabaseName(tenant.DatabaseName))
             throw new TenantRoutingException(TenantRoutingFailure.ConfigurationInvalid);
         SqlConnectionStringBuilder settings;
-        if (tenant.ConnectionName.Equals(TemplateConnectionName, StringComparison.OrdinalIgnoreCase))
+        if (UsesTemplate(tenant.ConnectionName))
         {
             settings = Read(TemplateConnectionName, requireDatabase: false);
             if (!string.IsNullOrEmpty(settings.InitialCatalog) && !settings.InitialCatalog.Equals("master", StringComparison.OrdinalIgnoreCase))

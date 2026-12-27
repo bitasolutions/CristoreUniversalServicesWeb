@@ -2,6 +2,8 @@
   "ConnectionStrings": {
     "Master": "",
     "TenantOne": "",
-    "TenantTwo": ""
+    "TenantTwo": "",
+    "TenantTemplate": "",
+    "Provisioning": ""
   }
 }
