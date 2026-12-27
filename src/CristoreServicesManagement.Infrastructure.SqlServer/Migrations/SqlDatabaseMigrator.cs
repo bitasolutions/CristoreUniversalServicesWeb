@@ -17,6 +17,25 @@ public sealed class SqlDatabaseMigrator
         await ApplyAsync(connection, false, SqlMigration.Embedded("Tenant"), report, ct);
     }
 
+    /// <summary>
+    /// Builds the desktop business tables in a NEW company database (tenant provisioning only). Journaled like any
+    /// tenant script; a database that already has business tables without this journal entry is refused.
+    /// </summary>
+    public async Task ApplyBaselineAsync(SqlConnection connection, Action<string>? report = null, CancellationToken ct = default)
+    {
+        if (connection.State != System.Data.ConnectionState.Open) throw new InvalidOperationException("Open and validate the migration target first.");
+        var baseline = SqlMigration.Embedded("Baseline");
+        if (baseline.Count != 1) throw new InvalidOperationException("Migration resources are missing.");
+        var existing = await connection.QuerySingleAsync<int>(new CommandDefinition("""
+            DECLARE @journaled bit = 0;
+            IF OBJECT_ID(N'app.SchemaJournal', N'U') IS NOT NULL
+                EXEC sys.sp_executesql N'IF EXISTS (SELECT 1 FROM app.SchemaJournal WHERE Name=@n) SET @j = 1;', N'@n nvarchar(255), @j bit OUTPUT', @n=@name, @j=@journaled OUTPUT;
+            SELECT CASE WHEN @journaled=0 AND EXISTS (SELECT 1 FROM sys.tables WHERE schema_id=SCHEMA_ID(N'dbo') AND is_ms_shipped=0 AND name<>N'SchemaJournal') THEN 1 ELSE 0 END;
+            """, new { name = baseline[0].Name }, cancellationToken: ct));
+        if (existing != 0) throw new InvalidOperationException("Refusing to build tables in a database that already has business tables.");
+        await ApplyAsync(connection, false, baseline, report, ct);
+    }
+
     private static async Task ApplyAsync(SqlConnection db, bool master, IReadOnlyList<SqlMigration> scripts,
         Action<string>? report, CancellationToken ct)
     {

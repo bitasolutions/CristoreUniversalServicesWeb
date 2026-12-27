@@ -10,7 +10,7 @@ public sealed record SqlMigration(string Name, byte[] Bytes)
 
     public static IReadOnlyList<SqlMigration> Embedded(string scope)
     {
-        if (scope is not ("Master" or "Tenant" or "Legacy")) throw new ArgumentException("Unknown migration scope.");
+        if (scope is not ("Master" or "Tenant" or "Legacy" or "Baseline")) throw new ArgumentException("Unknown migration scope.");
         var assembly = typeof(SqlMigration).Assembly;
         var prefix = $"Migrations.{scope}.";
         return assembly.GetManifestResourceNames().Where(name => name.StartsWith(prefix, StringComparison.Ordinal))

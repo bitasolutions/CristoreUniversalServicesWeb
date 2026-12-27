@@ -221,6 +221,24 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime, IAsyncDisposable
         "INSERT platform.Tenants(Id,Code,Name,ConnectionName,DatabaseServerName,DatabaseName,Enabled) VALUES(@id,@code,@code,@key,@ServerName,@database,1)",
         new { id, code, key, ServerName, database = new SqlConnectionStringBuilder(connection).InitialCatalog });
 
+    /// <summary>The run's database name prefix; extra databases are this plus _P1.._P9.</summary>
+    public string Prefix => prefix;
+
+    /// <summary>Creates an empty extra database (suffix P1..P9) that DisposeAsync drops with the rest; returns its connection string.</summary>
+    public async Task<string> CreateExtraDatabaseAsync(string suffix)
+    {
+        if (!Regex.IsMatch(suffix, "^P[1-9]$")) throw new InvalidOperationException("Unsafe test database suffix.");
+        var settings = new SqlConnectionStringBuilder(Environment.GetEnvironmentVariable("CRISTORE_INTERNAL_SQL_ADMIN")) { InitialCatalog = "master" };
+        var name = prefix + "_" + suffix;
+        await using (var db = new SqlConnection(settings.ConnectionString))
+        {
+            await db.OpenAsync();
+            await db.ExecuteAsync($"IF DB_ID(N'{name}') IS NOT NULL BEGIN ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]; END; CREATE DATABASE [{name}] COLLATE SQL_Latin1_General_CP1_CI_AS");
+        }
+        settings.InitialCatalog = name;
+        return settings.ConnectionString;
+    }
+
     public static async Task Script(string connection, string relativePath)
     {
         var name = new SqlConnectionStringBuilder(connection).InitialCatalog;
@@ -254,7 +272,8 @@ public static class InternalDatabases
         SqlConnection.ClearAllPools();
         await using var db = new SqlConnection(settings.ConnectionString);
         await db.OpenAsync();
-        foreach (var suffix in new[] { "Master", "A", "B" })
+        // _P1.._P9: databases created inside a test (tenant provisioning, baseline checks).
+        foreach (var suffix in new[] { "Master", "A", "B", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9" })
         {
             var name = prefix + "_" + suffix;
             await db.ExecuteAsync($"IF DB_ID(N'{name}') IS NOT NULL BEGIN ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]; END");

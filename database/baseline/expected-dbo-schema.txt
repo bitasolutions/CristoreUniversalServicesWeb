@@ -1,0 +1,981 @@
+CK|automation_log|([status]='failed' OR [status]='skipped' OR [status]='done')
+CK|company_details|([ReminderDay]>=(1) AND [ReminderDay]<=(28))
+CK|customer_receipt_allocation|([amount]>(0))
+CK|customer_receipt|([amount]>(0))
+CK|customer_receipt|([mode]='Bank transfer' OR [mode]='M-Pesa' OR [mode]='Cash')
+CK|document_counter|([nextnumber]>(0))
+CK|expense_payment|([amount]>(0))
+CK|money_account|([kind]='Bank' OR [kind]='MobileMoney' OR [kind]='Cash')
+CK|money_account|(datalength([name])>(0) AND datalength([name])=datalength(rtrim(ltrim([name]))))
+CK|money_movement|([amount]<>(0))
+CK|money_movement|([sourcekind]='CustomerPaymentEdit' OR [sourcekind]='CustomerPayment' OR [sourcekind]='Reversal' OR [sourcekind]='ExpensePaidNow' OR [sourcekind]='ExpensePayment' OR [sourcekind]='InvoicePayment')
+CK|monthly_reminder_run|([status]='blocked' OR [status]='done' OR [status]='sending')
+CK|payment_inbox|([matchstate]='off' OR [matchstate]='skipped' OR [matchstate]='done' OR [matchstate]='pending')
+CK|payment_inbox|([source]='equity' OR [source]='family' OR [source]='pull' OR [source]='c2b')
+CK|payment_inbox|([status]='failed' OR [status]='duplicate' OR [status]='done' OR [status]='pending')
+CK|payment_receipt_queue|([kind]='thanks' OR [kind]='receipt')
+CK|payment_receipt_queue|([status]='skipped' OR [status]='failed' OR [status]='sent' OR [status]='pending')
+CK|regular_month_edit|([after]<>[before])
+CK|regular_month_edit|([after]>=(0))
+CK|regular_month_edit|([mode]='Bank transfer' OR [mode]='M-Pesa' OR [mode]='Cash')
+CK|regular_month_edit|([month]>=(1) AND [month]<=(12))
+CK|regular_payment|([amount]>(0))
+CK|regular_payment|([mode]='Bank transfer' OR [mode]='M-Pesa' OR [mode]='Cash')
+CK|regular_payment|([paidmonth]>=(1) AND [paidmonth]<=(12))
+CK|sales_invoice_line|([quantity]>(0))
+CK|sales_invoice_line|([unitprice]>=(0))
+CK|sales_invoice|([duedate]>=[date])
+CK|sales_invoice|([status]='Cancelled' OR [status]='Open')
+CK|sales_invoice|([total]>(0))
+CK|sms_reminder_item|([state]='Unknown' OR [state]='Rejected' OR [state]='Accepted' OR [state]='Dispatching' OR [state]='Blocked' OR [state]='Skipped' OR [state]='Pending')
+CK|supplier|(datalength([name])>(0) AND datalength([name])=datalength(rtrim(ltrim([name]))))
+C|MpesaContacts|contact|varchar(50)|not null
+C|MpesaContacts|id|int|not null|identity
+C|MpesaContacts|name|varchar(50)|not null
+C|PendingBalances_new|April|money|null
+C|PendingBalances_new|Aug|money|null
+C|PendingBalances_new|B.Forward|money|null
+C|PendingBalances_new|Balance|money|null
+C|PendingBalances_new|Charges|varchar(50)|null
+C|PendingBalances_new|CurrentBal|money|null
+C|PendingBalances_new|Dec|money|null
+C|PendingBalances_new|EstateId|int|null
+C|PendingBalances_new|Feb|money|null
+C|PendingBalances_new|Jan|money|null
+C|PendingBalances_new|July|money|null
+C|PendingBalances_new|June|money|null
+C|PendingBalances_new|March|money|null
+C|PendingBalances_new|May|money|null
+C|PendingBalances_new|Name|varchar(100)|null
+C|PendingBalances_new|Nov|money|null
+C|PendingBalances_new|Oct|money|null
+C|PendingBalances_new|Sep|money|null
+C|PendingBalances_new|Tel|varchar(50)|null
+C|PendingBalances_new|idbalance|varchar(50)|null
+C|QueuedMessage|Id|int|not null|identity
+C|QueuedMessage|Message|varchar(550)|null
+C|QueuedMessage|QueuedDate|varchar(50)|null
+C|QueuedMessage|Status|varchar(50)|null
+C|QueuedMessage|Tel|varchar(50)|null
+C|accounts|account_number|varchar(45)|not null
+C|accounts|balance|decimal(15,2)|not null|default ((0.00))
+C|accounts|idaccounts|int|not null|identity
+C|accounts|name|varchar(100)|not null
+C|accounts|note|varchar(255)|null
+C|annualbalances|account|varchar(55)|null
+C|annualbalances|bf|decimal(10,2)|not null|default ((0.00))
+C|annualbalances|billamt|decimal(15,2)|null
+C|annualbalances|charges|decimal(10,2)|null
+C|annualbalances|estateid|int|null
+C|annualbalances|id|int|not null|identity
+C|annualbalances|openingbal|decimal(15,2)|not null|default ((0.00))
+C|annualbalances|paydate|date|null
+C|annualbalances|paytrn|varchar(55)|null
+C|annualbalances|periodpay|decimal(10,2)|null
+C|annualbalances|year|int|null
+C|automation_log|account|varchar(45)|null
+C|automation_log|actorid|bigint|null
+C|automation_log|customerid|int|null
+C|automation_log|id|bigint|not null|identity
+C|automation_log|kind|varchar(20)|not null
+C|automation_log|message|nvarchar(400)|not null
+C|automation_log|phone|varchar(20)|null
+C|automation_log|recordedutc|datetime2(7)|not null
+C|automation_log|reference|varchar(50)|null
+C|automation_log|status|varchar(10)|not null
+C|balance|StartingMonth|int|not null|default ((1))
+C|balance|account|varchar(45)|not null
+C|balance|april|decimal(15,0)|not null|default ((0))
+C|balance|august|decimal(15,0)|not null|default ((0))
+C|balance|bf|decimal(10,2)|not null|default ((0.00))
+C|balance|cbalance|decimal(15,2)|not null|default ((0.00))
+C|balance|charges|decimal(10,2)|not null|default ((0.00))
+C|balance|code|varchar(45)|not null|default ((0))
+C|balance|december|decimal(15,0)|not null|default ((0))
+C|balance|estateid|int|null
+C|balance|february|decimal(15,0)|not null|default ((0))
+C|balance|hasPreviousYear|bit|not null|default ((0))
+C|balance|idbalance|int|not null|identity
+C|balance|january|decimal(15,0)|not null|default ((0))
+C|balance|july|decimal(15,0)|not null|default ((0))
+C|balance|june|decimal(15,0)|not null|default ((0))
+C|balance|march|decimal(15,0)|not null|default ((0))
+C|balance|may|decimal(15,0)|not null|default ((0))
+C|balance|november|decimal(15,0)|not null|default ((0))
+C|balance|october|decimal(15,0)|not null|default ((0))
+C|balance|openingbalance|decimal(15,2)|not null|default ((0.00))
+C|balance|september|decimal(15,0)|not null|default ((0))
+C|balance|year|int|not null|default ((2000))
+C|billing_run_line|account|varchar(45)|not null
+C|billing_run_line|balanceid|int|not null
+C|billing_run_line|billlines|int|not null
+C|billing_run_line|flags|varchar(80)|not null
+C|billing_run_line|id|int|not null|identity
+C|billing_run_line|newbf|decimal(10,2)|not null
+C|billing_run_line|previousbf|decimal(10,2)|null
+C|billing_run_line|previouscharges|decimal(10,2)|null
+C|billing_run_line|previousreceived|decimal(15,2)|null
+C|billing_run_line|previousyearfound|bit|not null
+C|billing_run_line|rowcreated|bit|not null
+C|billing_run_line|runid|int|not null
+C|billing_run_line|startingmonth|int|not null
+C|billing_run|billlines|int|not null
+C|billing_run|customers|int|not null
+C|billing_run|id|int|not null|identity
+C|billing_run|recordedutc|datetime2(0)|not null
+C|billing_run|rowscreated|int|not null
+C|billing_run|totalbf|decimal(15,2)|not null
+C|billing_run|username|varchar(45)|not null
+C|billing_run|year|int|not null
+C|broadband|idbroadband|int|not null|identity
+C|broadband|message|varchar(255)|not null
+C|cash_cust|account|varchar(45)|not null
+C|cash_cust|amount|decimal(15,2)|not null
+C|cash_cust|contact1|varchar(45)|not null
+C|cash_cust|contact2|varchar(45)|not null
+C|cash_cust|date|date|not null
+C|cash_cust|estate_code|varchar(45)|not null
+C|cash_cust|idcash_cust|int|not null|identity
+C|cash_cust|monthyear|varchar(45)|not null
+C|cash_cust|paid|int|not null|default ((0))
+C|cash_cust|payment_id|varchar(45)|not null
+C|company_details|AccountPrefix|varchar(5)|null
+C|company_details|AutoClear|bit|not null|default ((0))
+C|company_details|AutoMatch|bit|not null|default ((0))
+C|company_details|CurrentMonthAsStartMonth|bit|not null|default ((0))
+C|company_details|EnableWhatsApp|bit|not null|default ((0))
+C|company_details|InstanceName|varchar(50)|null
+C|company_details|IsThirdPartyWhatApp|bit|not null|default ((0))
+C|company_details|ManualMatchReceipt|bit|not null|default ((0))
+C|company_details|MpesaApi|bit|not null|default ((0))
+C|company_details|PaymentLinkHash|varbinary(32)|null
+C|company_details|ReminderDay|tinyint|null
+C|company_details|ReminderEnabled|bit|not null|default ((0))
+C|company_details|ReminderSinceUtc|datetime2(7)|null
+C|company_details|ReminderTemplateId|int|null
+C|company_details|ReminderTime|char(5)|null
+C|company_details|RequireIdNo|bit|not null|default ((0))
+C|company_details|SendPaymentReceipt|bit|not null|default ((0))
+C|company_details|SenderNo|varchar(50)|null
+C|company_details|ServerUrl|varchar(150)|null
+C|company_details|UseSmsGatewayApp|bit|not null|default ((0))
+C|company_details|UseWhatApi|bit|null|default ((0))
+C|company_details|WhatApiKey|varchar(150)|not null|default ('')
+C|company_details|WhatApibaseUrl|varchar(150)|not null|default ('https://api.apiwap.com/api/v1')
+C|company_details|address|varchar(110)|null
+C|company_details|contact|varchar(50)|null
+C|company_details|email|varchar(100)|not null
+C|company_details|footer1|varchar(max)|null
+C|company_details|footer2|varchar(max)|null
+C|company_details|idcompany|int|not null
+C|company_details|image|varbinary(max)|not null
+C|company_details|lnm|varchar(30)|null
+C|company_details|name|varchar(255)|not null
+C|customer_receipt_allocation|amount|decimal(15,2)|not null
+C|customer_receipt_allocation|invoiceid|int|not null
+C|customer_receipt_allocation|receiptid|int|not null
+C|customer_receipt|accountid|int|not null
+C|customer_receipt|amount|decimal(15,2)|not null
+C|customer_receipt|customerid|int|not null
+C|customer_receipt|date|date|not null
+C|customer_receipt|id|int|not null|identity
+C|customer_receipt|mode|varchar(15)|not null
+C|customer_receipt|notes|varchar(255)|null
+C|customer_receipt|number|varchar(12)|not null
+C|customer_receipt|recordedutc|datetime2(0)|not null
+C|customer_receipt|reference|varchar(50)|null
+C|customer_receipt|reversedby|varchar(45)|null
+C|customer_receipt|reversedutc|datetime2(0)|null
+C|customer_receipt|reversereason|varchar(150)|null
+C|customer_receipt|username|varchar(45)|not null
+C|customer_statement|IsOpeningAcc|bit|not null|default ((0))
+C|customer_statement|amount|decimal(15,2)|not null
+C|customer_statement|billyear|int|null
+C|customer_statement|cust_acc|varchar(45)|not null
+C|customer_statement|date|date|not null
+C|customer_statement|entrydate|date|null
+C|customer_statement|idcustomer_statement|int|not null|identity
+C|customer_statement|invoice_no|varchar(45)|not null
+C|customer_statement|memo|varchar(55)|null
+C|customer_statement|paid|decimal(15,2)|not null|default ((0.00))
+C|customer_statement|statementcomment|varchar(100)|null
+C|customer|CustomerRd|varchar(150)|null
+C|customer|FirstPaymentMonth|varchar(50)|not null|default ('January')
+C|customer|IdNo|nvarchar(30)|null
+C|customer|SmsGatewayAllowed|bit|not null|default ((0))
+C|customer|SystemAccountNo|varchar(20)|null
+C|customer|account_date|date|not null
+C|customer|account|varchar(45)|not null
+C|customer|category|varchar(50)|not null
+C|customer|charges|decimal(15,2)|not null|default ((0.00))
+C|customer|contact1|varchar(50)|not null
+C|customer|contact2|varchar(50)|not null
+C|customer|currentbalance|decimal(35,2)|not null|default ((0.00))
+C|customer|estate_no|varchar(55)|null
+C|customer|estateid|int|null
+C|customer|gate_house_no|varchar(45)|not null
+C|customer|idcustomer|int|not null|identity
+C|customer|mpesaname|varchar(150)|null
+C|customer|name|varchar(100)|not null
+C|customer|paymentperiod|int|null|default ((1))
+C|customer|previouspaydate|date|null
+C|customer|smsallowed|bit|not null|default ((1))
+C|customer|status|varchar(45)|not null
+C|customer|whatsappallowed|bit|not null|default ((0))
+C|delivery_summary|cust_acc|varchar(45)|not null
+C|delivery_summary|date|varchar(45)|not null
+C|delivery_summary|delivery_no|varchar(45)|not null
+C|delivery_summary|iddelivery_summary|int|not null|identity
+C|delivery_summary|used|int|not null|default ((0))
+C|delivery_summary|user_name|varchar(45)|not null
+C|document_counter|kind|varchar(12)|not null
+C|document_counter|nextnumber|int|not null
+C|equity_api_auth|billercode|varchar(20)|null
+C|equity_api_auth|id|int|not null|identity
+C|equity_api_auth|passwordhash|nvarchar(400)|not null
+C|equity_api_auth|tokenexpiresutc|datetime2(7)|null
+C|equity_api_auth|tokenhash|varbinary(32)|null
+C|equity_api_auth|username|nvarchar(60)|not null
+C|estates|Estate|varchar(50)|null
+C|estates|Name|varchar(100)|null
+C|estates|Ol|varchar(50)|null
+C|estates|RD|varchar(50)|null
+C|estates|Tel|varchar(50)|null
+C|estate|charges|decimal(15,2)|not null
+C|estate|estate_no|varchar(5)|not null
+C|estate|estate|varchar(255)|not null
+C|estate|id|int|not null|identity
+C|estate|start_no|int|not null|default ((1))
+C|expense_payment|accountid|int|null
+C|expense_payment|amount|decimal(15,2)|not null
+C|expense_payment|date|date|not null
+C|expense_payment|expenseid|int|not null
+C|expense_payment|id|int|not null|identity
+C|expense_payment|paymentmode|varchar(30)|not null
+C|expense_payment|recordedutc|datetime2(0)|not null
+C|expense_payment|reference|varchar(50)|null
+C|expense_payment|username|varchar(45)|not null
+C|expenses_category|expenses_category|varchar(105)|not null
+C|expenses_category|id|int|not null|identity
+C|invoice_items|charges|decimal(15,2)|not null
+C|invoice_items|code|varchar(45)|not null
+C|invoice_items|col_total|decimal(15,2)|not null
+C|invoice_items|date|date|not null
+C|invoice_items|dn_no|varchar(45)|not null
+C|invoice_items|idinvoice|int|not null|identity
+C|invoice_items|invoice_no|varchar(45)|not null
+C|invoice_items|monthyear|varchar(45)|not null
+C|invoice_items|service|varchar(255)|not null
+C|invoice_items|total|decimal(15,2)|not null
+C|invoice_summary|amount|decimal(15,2)|not null
+C|invoice_summary|cust_account|varchar(45)|not null
+C|invoice_summary|date|varchar(45)|not null
+C|invoice_summary|dn_no|varchar(45)|not null
+C|invoice_summary|idinvoice_summary|int|not null|identity
+C|invoice_summary|invoice_no|varchar(45)|not null
+C|invoice_summary|monthyear|varchar(45)|not null
+C|invoice_summary|paid|int|not null|default ((0))
+C|invoice_summary|username|varchar(45)|not null
+C|invoicehistory|account|varchar(55)|null
+C|invoicehistory|actiondate|date|null
+C|invoicehistory|credit|decimal(12,2)|null
+C|invoicehistory|debit|decimal(12,2)|null
+C|invoicehistory|entryby|varchar(55)|null
+C|invoicehistory|id|int|not null|identity
+C|invoicehistory|invoiceno|varchar(55)|null
+C|invoicehistory|paymentno|varchar(55)|null
+C|invoicehistory|services|varchar(255)|null
+C|invoicehistory|transactionno|varchar(55)|null
+C|invoicepayment|entrydate|date|null
+C|invoicepayment|id|int|not null|identity
+C|invoicepayment|paidamt|decimal(12,2)|null
+C|invoicepayment|paymentno|varchar(55)|null
+C|invoicepayment|paymode|varchar(55)|null
+C|invoicepayment|transactionno|varchar(55)|null
+C|kijani_1|APRIL|float|null
+C|kijani_1|AUG|float|null
+C|kijani_1|Account|varchar(50)|null
+C|kijani_1|Apartment|varchar(50)|null
+C|kijani_1|Charges|money|null
+C|kijani_1|DEC|float|null
+C|kijani_1|FEB|float|null
+C|kijani_1|HSENO|varchar(50)|null
+C|kijani_1|JAN|float|null
+C|kijani_1|JULY|float|null
+C|kijani_1|JUNE|float|null
+C|kijani_1|MARCH|decimal(18,0)|null
+C|kijani_1|MAY|float|null
+C|kijani_1|NOV|float|null
+C|kijani_1|Name|varchar(100)|null
+C|kijani_1|OCT|float|null
+C|kijani_1|RoaD|varchar(50)|null
+C|kijani_1|SEP|float|null
+C|kijani_1|Street|varchar(50)|null
+C|kijani_1|Tel1|varchar(50)|null
+C|kijani_1|Tel2|varchar(50)|null
+C|kijani_1|bf|float|null
+C|kijani_1|estate_no|varchar(50)|null
+C|location|id_location|int|not null
+C|location|location|varchar(255)|not null
+C|message|idmessage|int|not null|default ((1))
+C|message|message|varchar(45)|not null
+C|money_account|accountnumber|varchar(40)|null
+C|money_account|active|bit|not null|default ((1))
+C|money_account|bankname|varchar(60)|null
+C|money_account|createdby|varchar(45)|not null
+C|money_account|createdutc|datetime2(0)|not null
+C|money_account|id|int|not null|identity
+C|money_account|kind|varchar(12)|not null
+C|money_account|name|varchar(60)|not null
+C|money_account|openingbalance|decimal(15,2)|not null|default ((0))
+C|money_account|openingdate|date|not null
+C|money_movement|accountid|int|not null
+C|money_movement|amount|decimal(15,2)|not null
+C|money_movement|date|date|not null
+C|money_movement|description|varchar(150)|not null
+C|money_movement|id|int|not null|identity
+C|money_movement|recordedutc|datetime2(0)|not null
+C|money_movement|sourceid|int|not null
+C|money_movement|sourcekind|varchar(20)|not null
+C|money_movement|username|varchar(45)|not null
+C|monthly_expense|accountid|int|null
+C|monthly_expense|amount|decimal(15,2)|not null
+C|monthly_expense|date|date|not null
+C|monthly_expense|duedate|date|null
+C|monthly_expense|expenseid|int|null
+C|monthly_expense|expensememo|varchar(255)|null
+C|monthly_expense|idmonthly_expense|int|not null|identity
+C|monthly_expense|onaccount|bit|null
+C|monthly_expense|paymentmode|varchar(30)|null
+C|monthly_expense|reference|varchar(50)|null
+C|monthly_expense|supplierid|int|null
+C|monthly_expense|username|varchar(45)|not null
+C|monthly_reminder_run|attemptdate|date|not null
+C|monthly_reminder_run|batchid|uniqueidentifier|null
+C|monthly_reminder_run|failed|int|null
+C|monthly_reminder_run|finishedutc|datetime2(7)|null
+C|monthly_reminder_run|id|int|not null|identity
+C|monthly_reminder_run|message|nvarchar(200)|null
+C|monthly_reminder_run|month|tinyint|not null
+C|monthly_reminder_run|queued|int|not null|default ((0))
+C|monthly_reminder_run|sent|int|null
+C|monthly_reminder_run|skipped|int|not null|default ((0))
+C|monthly_reminder_run|startedutc|datetime2(7)|not null
+C|monthly_reminder_run|status|varchar(10)|not null
+C|monthly_reminder_run|year|int|not null
+C|mpesa_billing_payment|mpesaid|int|not null
+C|mpesa_billing_payment|paymentid|int|not null
+C|mpesa_details_deleted|BranchId|int|not null|default ((0))
+C|mpesa_details_deleted|DeleteDate|datetime|null
+C|mpesa_details_deleted|DeletedBy|varchar(225)|null
+C|mpesa_details_deleted|DeletedIdvoucherMpesa|int|null
+C|mpesa_details_deleted|FromApi|bit|not null|default ((0))
+C|mpesa_details_deleted|Ho|varchar(50)|null
+C|mpesa_details_deleted|IsKbcTran|bit|null|default ((0))
+C|mpesa_details_deleted|IsVerified|bit|not null|default ((0))
+C|mpesa_details_deleted|ProcessingDate|date|not null|default (getdate())
+C|mpesa_details_deleted|RemoteUploaded|bit|not null|default ((0))
+C|mpesa_details_deleted|VerifiedBy|varchar(50)|null
+C|mpesa_details_deleted|VerifiedTime|datetime|null
+C|mpesa_details_deleted|amount|decimal(15,2)|null
+C|mpesa_details_deleted|customer_name|varchar(200)|null
+C|mpesa_details_deleted|entry_date|date|null
+C|mpesa_details_deleted|full_message|text|null
+C|mpesa_details_deleted|fullmessageid|int|null
+C|mpesa_details_deleted|idvouchermpesa|int|not null|identity
+C|mpesa_details_deleted|status|int|null|default ('0')
+C|mpesa_details_deleted|tel|varchar(15)|null
+C|mpesa_details_deleted|transaction_date|varchar(15)|null|default (NULL)
+C|mpesa_details_deleted|transaction_number|varchar(225)|null
+C|mpesa_details_deleted|transaction_time|varchar(15)|null|default (NULL)
+C|mpesa_details_deleted|usedat|varchar(50)|null
+C|mpesa_details_deleted|username|varchar(45)|null
+C|mpesa_details|BillRefNumber|nvarchar(50)|null
+C|mpesa_details|BranchId|int|not null|default ((0))
+C|mpesa_details|FromApi|bit|not null|default ((0))
+C|mpesa_details|Ho|varchar(50)|null
+C|mpesa_details|IsKbcTran|bit|null|default ((0))
+C|mpesa_details|IsVerified|bit|not null|default ((0))
+C|mpesa_details|ProcessingDate|date|not null|default (getdate())
+C|mpesa_details|RemoteUploaded|bit|not null|default ((0))
+C|mpesa_details|VerifiedBy|varchar(50)|null
+C|mpesa_details|VerifiedTime|datetime|null
+C|mpesa_details|amount|decimal(15,2)|null
+C|mpesa_details|customer_name|varchar(200)|null
+C|mpesa_details|entry_date|date|null
+C|mpesa_details|full_message|text|null
+C|mpesa_details|fullmessageid|int|null
+C|mpesa_details|idvouchermpesa|int|not null|identity
+C|mpesa_details|status|int|null|default ('0')
+C|mpesa_details|tel|varchar(15)|null
+C|mpesa_details|transaction_date|varchar(15)|null|default (NULL)
+C|mpesa_details|transaction_number|varchar(225)|not null
+C|mpesa_details|transaction_time|varchar(15)|null|default (NULL)
+C|mpesa_details|usedat|varchar(50)|null
+C|mpesa_details|username|varchar(45)|null
+C|mpesa_message|date|datetime|null
+C|mpesa_message|idmpesa_message|int|not null|identity
+C|mpesa_message|message|nvarchar(max)|null
+C|mpesa_message|used|int|null|default ('0')
+C|mpesafull_mesages|date|date|not null
+C|mpesafull_mesages|idmpesafull|int|not null|identity
+C|mpesafull_mesages|messages|varchar(255)|not null
+C|mpesafull_mesages|time|time(7)|null
+C|mpesatrxcharges|charges|decimal(10,2)|null
+C|mpesatrxcharges|entrydate|date|null
+C|mpesatrxcharges|id|int|not null|identity
+C|mpesatrxcharges|isprocessed|bit|null
+C|mpesatrxcharges|messagetype|varchar(55)|null
+C|mpesatrxcharges|trxdetails|varchar(105)|null
+C|new_message|idnew_message|int|not null|identity
+C|new_message|message|varchar(255)|not null
+C|new_message|processed|int|not null|default ((0))
+C|new_message|sender|varchar(45)|not null
+C|new_message|time|time(7)|null
+C|new_mpesa|idnew_mpesa|int|not null
+C|new_mpesa|message|varchar(255)|null
+C|paidtoday|amount|decimal(15,2)|not null
+C|paidtoday|customer|varchar(50)|null
+C|paidtoday|date|date|not null
+C|paidtoday|entrydate|date|null
+C|paidtoday|idpaidtoday|int|not null|identity
+C|paidtoday|paidmode|varchar(55)|null
+C|paidtoday|paidmonth|varchar(50)|null
+C|paidtoday|payment_id|varchar(45)|not null
+C|paidtoday|transactionno|varchar(100)|null
+C|paidtoday|username|varchar(45)|not null
+C|payment_inbox|attempts|tinyint|not null|default ((0))
+C|payment_inbox|error|nvarchar(400)|null
+C|payment_inbox|id|int|not null|identity
+C|payment_inbox|matchedutc|datetime2(7)|null
+C|payment_inbox|matchstate|varchar(10)|null
+C|payment_inbox|mpesaid|int|null
+C|payment_inbox|nextattemptutc|datetime2(7)|null
+C|payment_inbox|payload|nvarchar(max)|not null
+C|payment_inbox|processedutc|datetime2(7)|null
+C|payment_inbox|receivedutc|datetime2(7)|not null
+C|payment_inbox|shortcode|varchar(50)|null
+C|payment_inbox|source|varchar(10)|not null
+C|payment_inbox|status|varchar(10)|not null|default ('pending')
+C|payment_inbox|transactionid|varchar(40)|not null
+C|payment_mode|note|varchar(255)|null
+C|payment_mode|payment_id|varchar(45)|not null
+C|payment_mode|payment_mode|varchar(45)|not null
+C|payment_receipt_queue|account|varchar(45)|null
+C|payment_receipt_queue|createdutc|datetime2(7)|not null
+C|payment_receipt_queue|customerid|int|null
+C|payment_receipt_queue|error|nvarchar(400)|null
+C|payment_receipt_queue|id|int|not null|identity
+C|payment_receipt_queue|kind|varchar(10)|not null
+C|payment_receipt_queue|message|nvarchar(320)|not null
+C|payment_receipt_queue|mpesaid|int|not null
+C|payment_receipt_queue|phone|varchar(15)|null
+C|payment_receipt_queue|sentutc|datetime2(7)|null
+C|payment_receipt_queue|status|varchar(10)|not null|default ('pending')
+C|payment_receipt_queue|transactionid|varchar(50)|null
+C|pnl|amount|decimal(12,2)|null
+C|pnl|id|int|null
+C|pnl|name|varchar(50)|null
+C|pnl|no|int|null
+C|processed_mpesa|amount|decimal(15,2)|not null
+C|processed_mpesa|cust_name|varchar(45)|not null
+C|processed_mpesa|date|varchar(20)|not null
+C|processed_mpesa|entrydate|date|not null
+C|processed_mpesa|idprocessed_mpesa|int|not null|identity
+C|processed_mpesa|mobile_number|varchar(10)|not null
+C|processed_mpesa|month|varchar(45)|not null
+C|processed_mpesa|state|int|not null|default ((0))
+C|processed_mpesa|time|time(7)|not null
+C|processed_mpesa|transaction_number|varchar(45)|not null
+C|processed_mpesa|username|varchar(45)|not null
+C|quarterlybalances|account|varchar(55)|null
+C|quarterlybalances|bf|decimal(10,2)|null|default ((0.00))
+C|quarterlybalances|billamt|decimal(15,2)|null
+C|quarterlybalances|charges|decimal(10,2)|null
+C|quarterlybalances|estateid|int|null
+C|quarterlybalances|firstquarterpaydate|date|null
+C|quarterlybalances|firstquarterpay|decimal(10,2)|null
+C|quarterlybalances|firstquarter|varchar(55)|null
+C|quarterlybalances|firsttrnno|varchar(55)|null
+C|quarterlybalances|fourthquarterpaydate|date|null
+C|quarterlybalances|fourthquarterpay|decimal(10,2)|null
+C|quarterlybalances|fourthquartertrn|varchar(55)|null
+C|quarterlybalances|fourthquarter|varchar(55)|null
+C|quarterlybalances|id|int|not null|identity
+C|quarterlybalances|openingbal|decimal(15,2)|null|default ((0.00))
+C|quarterlybalances|secondquarterpaydate|date|null
+C|quarterlybalances|secondquarterpay|decimal(10,2)|null
+C|quarterlybalances|secondquarter|varchar(55)|null
+C|quarterlybalances|secondtrnno|varchar(55)|null
+C|quarterlybalances|thirdquarterpaydate|date|null
+C|quarterlybalances|thirdquarterpay|decimal(10,2)|null
+C|quarterlybalances|thirdquarter|varchar(55)|null
+C|quarterlybalances|thirdtrnno|varchar(55)|null
+C|quarterlybalances|year|int|null
+C|regular_month_edit_effect|after|decimal(15,2)|null
+C|regular_month_edit_effect|before|decimal(15,2)|null
+C|regular_month_edit_effect|columnname|varchar(30)|not null
+C|regular_month_edit_effect|editid|int|not null
+C|regular_month_edit_effect|id|int|not null|identity
+C|regular_month_edit_effect|rowid|int|not null
+C|regular_month_edit_effect|tablename|varchar(30)|not null
+C|regular_month_edit|accountid|int|not null
+C|regular_month_edit|account|varchar(45)|not null
+C|regular_month_edit|after|decimal(15,2)|not null
+C|regular_month_edit|balanceid|int|not null
+C|regular_month_edit|before|decimal(15,2)|not null
+C|regular_month_edit|date|date|not null
+C|regular_month_edit|id|int|not null|identity
+C|regular_month_edit|mode|varchar(15)|not null
+C|regular_month_edit|month|tinyint|not null
+C|regular_month_edit|number|varchar(12)|not null
+C|regular_month_edit|reason|varchar(150)|not null
+C|regular_month_edit|recordedutc|datetime2(0)|not null
+C|regular_month_edit|reference|varchar(50)|null
+C|regular_month_edit|username|varchar(45)|not null
+C|regular_month_edit|year|int|not null
+C|regular_payment_effect|after|decimal(15,2)|null
+C|regular_payment_effect|before|decimal(15,2)|null
+C|regular_payment_effect|columnname|varchar(30)|not null
+C|regular_payment_effect|id|int|not null|identity
+C|regular_payment_effect|paymentid|int|not null
+C|regular_payment_effect|reversal|bit|not null
+C|regular_payment_effect|rowid|int|not null
+C|regular_payment_effect|tablename|varchar(30)|not null
+C|regular_payment_reversal|paymentid|int|not null
+C|regular_payment_reversal|reason|varchar(150)|not null
+C|regular_payment_reversal|recordedutc|datetime2(0)|not null
+C|regular_payment_reversal|username|varchar(45)|not null
+C|regular_payment|accountid|int|not null
+C|regular_payment|account|varchar(45)|not null
+C|regular_payment|amount|decimal(15,2)|not null
+C|regular_payment|date|date|not null
+C|regular_payment|id|int|not null|identity
+C|regular_payment|mode|varchar(15)|not null
+C|regular_payment|notes|varchar(255)|null
+C|regular_payment|number|varchar(12)|not null
+C|regular_payment|paidmonth|tinyint|null
+C|regular_payment|recordedutc|datetime2(0)|not null
+C|regular_payment|reference|varchar(50)|null
+C|regular_payment|username|varchar(45)|not null
+C|regular_payment|year|int|not null
+C|sales_invoice_line|description|varchar(255)|not null
+C|sales_invoice_line|id|int|not null|identity
+C|sales_invoice_line|invoiceid|int|not null
+C|sales_invoice_line|linetotal|decimal(15,2)|not null
+C|sales_invoice_line|quantity|decimal(9,2)|not null
+C|sales_invoice_line|serviceid|int|null
+C|sales_invoice_line|unitprice|decimal(15,2)|not null
+C|sales_invoice|cancelledby|varchar(45)|null
+C|sales_invoice|cancelledutc|datetime2(0)|null
+C|sales_invoice|cancelreason|varchar(150)|null
+C|sales_invoice|createdby|varchar(45)|not null
+C|sales_invoice|createdutc|datetime2(0)|not null
+C|sales_invoice|customerid|int|not null
+C|sales_invoice|date|date|not null
+C|sales_invoice|duedate|date|not null
+C|sales_invoice|id|int|not null|identity
+C|sales_invoice|notes|varchar(255)|null
+C|sales_invoice|number|varchar(12)|not null
+C|sales_invoice|status|varchar(10)|not null
+C|sales_invoice|total|decimal(15,2)|not null
+C|semiannualbalances|account|varchar(55)|null
+C|semiannualbalances|bf|decimal(10,2)|not null|default ((0.00))
+C|semiannualbalances|billamt|decimal(15,2)|null
+C|semiannualbalances|charges|decimal(10,2)|null
+C|semiannualbalances|estateid|int|null
+C|semiannualbalances|firsthalfpaydate|date|null
+C|semiannualbalances|firsthalfpay|decimal(10,2)|null
+C|semiannualbalances|firsthalftrn|varchar(55)|null
+C|semiannualbalances|firsthalf|varchar(55)|null
+C|semiannualbalances|id|int|not null|identity
+C|semiannualbalances|openingbal|decimal(15,2)|not null|default ((0.00))
+C|semiannualbalances|secondhalfpaydate|date|null
+C|semiannualbalances|secondhalfpay|decimal(10,2)|null
+C|semiannualbalances|secondhalftrn|varchar(55)|null
+C|semiannualbalances|secondhalf|varchar(55)|null
+C|semiannualbalances|year|int|null
+C|service|charges|decimal(15,2)|not null
+C|service|idservice|int|not null|identity
+C|service|service|varchar(255)|not null
+C|simulated_payment|createdutc|datetime2(7)|not null
+C|simulated_payment|scenario|nvarchar(30)|null
+C|simulated_payment|smsphone|varchar(20)|not null
+C|simulated_payment|transactionid|varchar(30)|not null
+C|simulated_payment|undonenote|nvarchar(300)|null
+C|simulated_payment|undoneutc|datetime2(7)|null
+C|simulated_payment|username|nvarchar(100)|not null
+C|sms_reminder_batch|actorid|bigint|not null
+C|sms_reminder_batch|automatic|bit|not null|default ((0))
+C|sms_reminder_batch|businessdate|date|not null
+C|sms_reminder_batch|configversion|varchar(30)|not null
+C|sms_reminder_batch|createdutc|datetime2(7)|not null
+C|sms_reminder_batch|customerselection|bit|not null|default ((0))
+C|sms_reminder_batch|custommessage|nvarchar(1000)|null
+C|sms_reminder_batch|expiresutc|datetime2(7)|not null
+C|sms_reminder_batch|id|uniqueidentifier|not null
+C|sms_reminder_batch|previewversion|varchar(30)|not null
+C|sms_reminder_batch|senderid|nvarchar(100)|not null
+C|sms_reminder_batch|templateid|int|not null
+C|sms_reminder_batch|templatetitle|nvarchar(55)|not null
+C|sms_reminder_batch|year|int|not null
+C|sms_reminder_item|account|nvarchar(45)|not null
+C|sms_reminder_item|balance|decimal(28,2)|null
+C|sms_reminder_item|batchid|uniqueidentifier|not null
+C|sms_reminder_item|claimedutc|datetime2(7)|null
+C|sms_reminder_item|customerid|int|null
+C|sms_reminder_item|description|nvarchar(200)|null
+C|sms_reminder_item|finishedutc|datetime2(7)|null
+C|sms_reminder_item|id|int|not null|identity
+C|sms_reminder_item|message|nvarchar(max)|not null
+C|sms_reminder_item|mobile|varchar(12)|null
+C|sms_reminder_item|name|nvarchar(200)|not null
+C|sms_reminder_item|rowid|int|null
+C|sms_reminder_item|sourceversion|varchar(30)|not null
+C|sms_reminder_item|state|varchar(16)|not null
+C|supplier|active|bit|not null|default ((1))
+C|supplier|id|int|not null|identity
+C|supplier|name|varchar(105)|not null
+C|supplier|notes|varchar(255)|null
+C|supplier|phone|varchar(20)|null
+C|system_code|customer_acc|bigint|not null|default ((1))
+C|system_code|delivery_no|bigint|not null|default ((1))
+C|system_code|estate_code|bigint|not null|default ((1))
+C|system_code|expenses_acc|bigint|not null|default ((1))
+C|system_code|idsystem_code|int|not null
+C|system_code|invoice_no|bigint|not null|default ((1))
+C|system_code|payment_code|bigint|not null|default ((1))
+C|system_code|service_code|bigint|not null|default ((1))
+C|system_code|supplier_acc|bigint|not null|default ((1))
+C|tblMpesaApiAuth|BaseUrl|varchar(100)|not null|default ('https://Kijani.bitasolutionspos.com')
+C|tblMpesaApiAuth|HoCode|varchar(50)|null
+C|tblMpesaApiAuth|Id|int|not null|identity
+C|tblMpesaApiAuth|Initiator|varchar(50)|null
+C|tblMpesaApiAuth|IsPaybill|bit|not null|default ((1))
+C|tblMpesaApiAuth|Key|varchar(150)|null
+C|tblMpesaApiAuth|PullEnabled|bit|not null|default ((0))
+C|tblMpesaApiAuth|Secret|varchar(150)|null
+C|tblMpesaApiAuth|Security|varchar(max)|null
+C|tblMpesaApiAuth|Shortcode|varchar(50)|null
+C|tblMpesaApiAuth|TillNumber|varchar(20)|null
+C|tblMpesaApiAuth|Uploaded|int|not null|default ((0))
+C|tblMpesaApi|Amount|money|null
+C|tblMpesaApi|Id|int|not null|identity
+C|tblMpesaApi|Name|varchar(250)|null
+C|tblMpesaApi|ShortCode|varchar(50)|null
+C|tblMpesaApi|TrxDate|date|null
+C|tblMpesaApi|TrxNo|varchar(50)|null
+C|tblMpesaApi|TrxTime|varchar(50)|null
+C|tblMpesatoken|Created|datetime|null
+C|tblMpesatoken|ExpireTime|datetime|null
+C|tblMpesatoken|Id|int|not null|identity
+C|tblMpesatoken|Token|varchar(100)|null
+C|tblReceipt|Account|varchar(50)|null
+C|tblReceipt|Id|int|not null|identity
+C|tblReceipt|IsSent|bit|not null|default ((0))
+C|tblReceipt|Message|varchar(160)|null
+C|tblReceipt|Telno|varchar(15)|null
+C|tblRemote|BoColor|varchar(20)|null
+C|tblRemote|Db|varchar(50)|null
+C|tblRemote|EnableKcbPaybill|bit|not null|default ((0))
+C|tblRemote|EnableMpesaApi|bit|not null|default ((0))
+C|tblRemote|EnableRemotePurchase|bit|not null|default ((0))
+C|tblRemote|ID|int|not null|identity
+C|tblRemote|IsActive|bit|not null|default ((0))
+C|tblRemote|LocationId|int|not null|default ((0))
+C|tblRemote|PwdMode|int|not null|default ((0))
+C|tblRemote|ServerIp|varchar(20)|null
+C|tblRemote|ServerPort|varchar(5)|null
+C|tblRemote|SyncBanks|bit|not null|default ((0))
+C|tblRemote|SyncBranchOrders|bit|not null|default ((0))
+C|tblRemote|SyncBranchTransfers|bit|not null|default ((0))
+C|tblRemote|SyncCashierZreport|bit|not null|default ((0))
+C|tblRemote|SyncCustomers|bit|not null|default ((0))
+C|tblRemote|SyncExpensesTypes|bit|not null|default ((0))
+C|tblRemote|SyncExpenses|bit|not null|default ((0))
+C|tblRemote|SyncItemStocks|bit|not null|default ((0))
+C|tblRemote|SyncItems|bit|not null|default ((0))
+C|tblRemote|SyncLoyaltyPoints|bit|not null|default ((0))
+C|tblRemote|SyncLpo|bit|not null|default ((0))
+C|tblRemote|SyncSuppliers|bit|not null|default ((0))
+C|tblRemote|SyncUsers|bit|not null|default ((0))
+C|tblRemote|UploadOptions|int|not null|default ((0))
+C|tblRemote|Url|varchar(50)|null
+C|tblWhatsAppSending|Bal|money|not null|default ((0))
+C|tblWhatsAppSending|CustomerId|varchar(50)|null
+C|tblWhatsAppSending|Id|int|not null|identity
+C|tblWhatsAppSending|IsSent|bit|not null|default ((0))
+C|tblWhatsAppSending|Msg|varchar(250)|null
+C|tblWhatsAppSending|SendingDate|date|null
+C|tblWhatsAppSending|Tel|varchar(50)|null
+C|tbllicense|hasexpired|bit|not null|default ((0))
+C|tbllicense|id|int|not null|identity
+C|tbllicense|licensedate|varchar(100)|null
+C|tbllicense|note|varchar(100)|null
+C|tblmpesatrxcost|ChargesDate|date|null
+C|tblmpesatrxcost|Charges|money|null
+C|tblmpesatrxcost|EntryBy|varchar(60)|null
+C|tblmpesatrxcost|EntryDate|date|null
+C|tblmpesatrxcost|Id|int|not null|identity
+C|tblmpesatrxcost|MpesaAmt|money|null
+C|tblpaymentperiod|description|varchar(100)|not null
+C|tblpaymentperiod|id|int|not null|identity
+C|tblpaymentperiod|months|smallint|null
+C|tblsmssettings|apiaddress|varchar(100)|null
+C|tblsmssettings|apikey|varchar(100)|null
+C|tblsmssettings|baud|int|null
+C|tblsmssettings|comno|varchar(55)|null
+C|tblsmssettings|gsmtimeout|int|null
+C|tblsmssettings|id|int|not null|identity
+C|tblsmssettings|mode|int|null
+C|tblsmssettings|partnerid|varchar(100)|null
+C|tblsmssettings|pin|int|null
+C|tblsmssettings|senderid|varchar(100)|null
+C|tblsmssettings|whatsapp|varchar(13)|null
+C|tblsms|balanceidentifiers|varchar(55)|null
+C|tblsms|id|int|not null|identity
+C|tblsms|memberidentifiers|varchar(55)|null
+C|tblsms|messagetitle|varchar(55)|null
+C|tblsms|monthidentifiers|varchar(55)|not null|default ('')
+C|tblsms|nameidentifiers|varchar(55)|null
+C|tblsms|paididentifiers|varchar(55)|not null|default ('')
+C|tblsms|telidentifiers|varchar(55)|null
+C|tblsms|templatetype|varchar(100)|null
+C|tblsms|template|varchar(160)|null
+C|user|iduser|int|not null|identity
+C|user|password|varchar(100)|not null
+C|user|role|varchar(45)|not null
+C|user|status|varchar(45)|not null
+C|user|username|varchar(45)|not null
+F|billing_run_line|runid|billing_run|id|NO_ACTION|NO_ACTION
+F|customer_receipt_allocation|invoiceid|sales_invoice|id|NO_ACTION|NO_ACTION
+F|customer_receipt_allocation|receiptid|customer_receipt|id|NO_ACTION|NO_ACTION
+F|customer_receipt|accountid|money_account|id|NO_ACTION|NO_ACTION
+F|customer_receipt|customerid|customer|idcustomer|NO_ACTION|NO_ACTION
+F|expense_payment|accountid|money_account|id|NO_ACTION|NO_ACTION
+F|expense_payment|expenseid|monthly_expense|idmonthly_expense|NO_ACTION|NO_ACTION
+F|money_movement|accountid|money_account|id|NO_ACTION|NO_ACTION
+F|monthly_expense|accountid|money_account|id|NO_ACTION|NO_ACTION
+F|monthly_expense|supplierid|supplier|id|NO_ACTION|NO_ACTION
+F|mpesa_billing_payment|paymentid|regular_payment|id|NO_ACTION|NO_ACTION
+F|regular_month_edit_effect|editid|regular_month_edit|id|NO_ACTION|NO_ACTION
+F|regular_month_edit|accountid|money_account|id|NO_ACTION|NO_ACTION
+F|regular_payment_effect|paymentid|regular_payment|id|NO_ACTION|NO_ACTION
+F|regular_payment_reversal|paymentid|regular_payment|id|NO_ACTION|NO_ACTION
+F|regular_payment|accountid|money_account|id|NO_ACTION|NO_ACTION
+F|sales_invoice_line|invoiceid|sales_invoice|id|NO_ACTION|NO_ACTION
+F|sales_invoice_line|serviceid|service|idservice|NO_ACTION|NO_ACTION
+F|sales_invoice|customerid|customer|idcustomer|NO_ACTION|NO_ACTION
+F|sms_reminder_item|batchid|sms_reminder_batch|id|NO_ACTION|NO_ACTION
+I|automation_log|recordedutc desc
+I|balance|account,year
+I|billing_run_line|runid,id
+I|billing_run|year,id
+I|customer_receipt_allocation|invoiceid
+I|customer_receipt|customerid
+I|customer_statement|cust_acc,billyear|include invoice_no,statementcomment
+I|expense_payment|expenseid
+I|money_movement|accountid,date,id
+I|mpesa_billing_payment|mpesaid,paymentid
+I|paidtoday|transactionno
+I|payment_inbox|id|where ([matchstate]='pending')
+I|payment_inbox|status,id
+I|payment_receipt_queue|id|where ([status]='pending')
+I|regular_month_edit_effect|editid,id
+I|regular_month_edit|account,year,month
+I|regular_payment_effect|paymentid,id
+I|regular_payment|account,date
+I|regular_payment|reference
+I|sales_invoice_line|invoiceid
+I|sales_invoice|customerid,status
+I|simulated_payment|undoneutc,createdutc
+I|sms_reminder_batch|actorid,createdutc
+I|sms_reminder_item|batchid,state,id
+K|MpesaContacts|id
+K|QueuedMessage|Id
+K|accounts|idaccounts
+K|annualbalances|id
+K|automation_log|id
+K|balance|idbalance
+K|billing_run_line|id
+K|billing_run|id
+K|broadband|idbroadband
+K|cash_cust|idcash_cust
+K|company_details|idcompany
+K|customer_receipt_allocation|receiptid,invoiceid
+K|customer_receipt|id
+K|customer_statement|idcustomer_statement
+K|customer|idcustomer
+K|delivery_summary|iddelivery_summary
+K|document_counter|kind
+K|equity_api_auth|id
+K|estate|id
+K|expense_payment|id
+K|expenses_category|id
+K|invoice_items|idinvoice
+K|invoice_summary|idinvoice_summary
+K|invoicehistory|id
+K|invoicepayment|id
+K|location|id_location
+K|message|idmessage
+K|money_account|id
+K|money_movement|id
+K|monthly_expense|idmonthly_expense
+K|monthly_reminder_run|id
+K|mpesa_billing_payment|paymentid
+K|mpesa_details_deleted|idvouchermpesa
+K|mpesa_details|idvouchermpesa
+K|mpesa_message|idmpesa_message
+K|mpesafull_mesages|idmpesafull
+K|mpesatrxcharges|id
+K|new_message|idnew_message
+K|new_mpesa|idnew_mpesa
+K|paidtoday|idpaidtoday
+K|payment_inbox|id
+K|payment_mode|payment_id
+K|payment_receipt_queue|id
+K|processed_mpesa|idprocessed_mpesa
+K|quarterlybalances|id
+K|regular_month_edit_effect|id
+K|regular_month_edit|id
+K|regular_payment_effect|id
+K|regular_payment_reversal|paymentid
+K|regular_payment|id
+K|sales_invoice_line|id
+K|sales_invoice|id
+K|semiannualbalances|id
+K|service|idservice
+K|simulated_payment|transactionid
+K|sms_reminder_batch|id
+K|sms_reminder_item|id
+K|supplier|id
+K|system_code|idsystem_code
+K|tblMpesaApiAuth|Id
+K|tblMpesaApi|Id
+K|tblMpesatoken|Id
+K|tblReceipt|Id
+K|tblRemote|ID
+K|tblWhatsAppSending|Id
+K|tbllicense|id
+K|tblmpesatrxcost|Id
+K|tblpaymentperiod|id
+K|tblsmssettings|id
+K|tblsms|id
+K|user|iduser
+P|sms_reminder_replace
+P|spCreateBalances
+P|spCreateStatement
+P|spCustomerCreateByPaymentPeriod
+P|spCustomerFilterByPaymentPeriod
+P|spCustomersLoadAll
+P|spCustomersLoadFilter
+P|sp_CustomerGetQuarterBalance
+P|sp_CustomerGetSemiBalance
+P|sp_FlagQuarterlyPay
+P|sp_FlagSemiPay
+P|sp_PnL
+T|MpesaContacts
+T|PendingBalances_new
+T|QueuedMessage
+T|accounts
+T|annualbalances
+T|automation_log
+T|balance
+T|billing_run
+T|billing_run_line
+T|broadband
+T|cash_cust
+T|company_details
+T|customer
+T|customer_receipt
+T|customer_receipt_allocation
+T|customer_statement
+T|delivery_summary
+T|document_counter
+T|equity_api_auth
+T|estate
+T|estates
+T|expense_payment
+T|expenses_category
+T|invoice_items
+T|invoice_summary
+T|invoicehistory
+T|invoicepayment
+T|kijani_1
+T|location
+T|message
+T|money_account
+T|money_movement
+T|monthly_expense
+T|monthly_reminder_run
+T|mpesa_billing_payment
+T|mpesa_details
+T|mpesa_details_deleted
+T|mpesa_message
+T|mpesafull_mesages
+T|mpesatrxcharges
+T|new_message
+T|new_mpesa
+T|paidtoday
+T|payment_inbox
+T|payment_mode
+T|payment_receipt_queue
+T|pnl
+T|processed_mpesa
+T|quarterlybalances
+T|regular_month_edit
+T|regular_month_edit_effect
+T|regular_payment
+T|regular_payment_effect
+T|regular_payment_reversal
+T|sales_invoice
+T|sales_invoice_line
+T|semiannualbalances
+T|service
+T|simulated_payment
+T|sms_reminder_batch
+T|sms_reminder_item
+T|supplier
+T|system_code
+T|tblMpesaApi
+T|tblMpesaApiAuth
+T|tblMpesatoken
+T|tblReceipt
+T|tblRemote
+T|tblWhatsAppSending
+T|tbllicense
+T|tblmpesatrxcost
+T|tblpaymentperiod
+T|tblsms
+T|tblsmssettings
+T|user
+U|accounts|account_number
+U|accounts|name
+U|company_details|name
+U|customer_receipt|number
+U|customer|IdNo|where ([IdNo] IS NOT NULL)
+U|customer|SystemAccountNo|where ([SystemAccountNo] IS NOT NULL)
+U|customer|account
+U|customer|contact1
+U|delivery_summary|delivery_no
+U|estate|estate
+U|estate|estate_no
+U|invoice_summary|invoice_no
+U|money_account|kind|where ([kind] IN ('Cash', 'MobileMoney'))
+U|money_account|name
+U|monthly_reminder_run|year,month
+U|mpesa_details|transaction_number
+U|payment_inbox|source,transactionid
+U|payment_mode|payment_mode
+U|payment_receipt_queue|mpesaid
+U|processed_mpesa|transaction_number
+U|regular_month_edit|number
+U|regular_payment|number
+U|sales_invoice|number
+U|sms_reminder_item|batchid,customerid|where ([customerid] IS NOT NULL)
+U|sms_reminder_item|batchid,rowid|where ([rowid] IS NOT NULL)
+U|supplier|name
+U|user|username
+V|paidinvoices
+V|paidpettycash
+V|payment_history
