@@ -1,4 +1,14 @@
-# Latest: M29 receipt switches, idle sign-out, sign-in company code — ready for owner UI testing (27 December 2026)
+# Latest: M30 Companies (tenant provisioning) and SMS balance — ready for owner UI testing (27 December 2026)
+
+Peter (the superadmin, after his first password change) gets Settings › **Companies (all)**: list companies and create one. The server creates the database from a script (database/baseline/000_desktop_schema.sql, the desktop schema taken from KijaniWaste), applies every tenant migration, adds the company details and switches the company on. A failed setup shows the step and the error and can be retried. Other users get 404 from /api/platform. The top bar also shows the **SMS balance** (desktop getbalance call) for users who can read messages; click it to refresh. The top menu folds into its Menu button when it does not fit.
+
+**Configuration:** new connection strings `TenantTemplate` (server only, no database) and `Provisioning` (a login that may CREATE DATABASE). Without `Provisioning`, Create says it is not available. No migration for existing companies.
+
+**Verification:** full backend suite **414/414 passed** before the SMS balance commit; after it, the SMS, endpoint and access tests passed (6 + 19). Leftover test databases dropped. Strict TypeScript and Angular development build passed. Headless browser checks with a stubbed API only. No owner acceptance claimed.
+
+**Handoff:** docs/modules/M30-tenant-provisioning-handoff.md.
+
+# Previous: M29 receipt switches, idle sign-out, sign-in company code — ready for owner UI testing (27 December 2026)
 
 Two receipt switches in Company settings: *automatic matches* (existing SendPaymentReceipt) and *matching by hand* (new ManualMatchReceipt); either needs the PAYMENT RECEIPT SMS template. Manual match and Match several now say where receipts are going or why not. Idle sign-out after 5 minutes (30-second warning; username kept, cursor in password). The company code is remembered and locked on the sign-in screen (✕ clears after a confirm). The top bar shows the company's own name. The Syncfusion Google Fonts build warning is removed.
 
