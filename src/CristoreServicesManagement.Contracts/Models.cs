@@ -2,7 +2,8 @@ namespace CristoreServicesManagement.Contracts;
 
 public sealed record LoginRequest(string Username, string Password, string? TenantCode = null);
 public sealed record TenantSessionView(Guid Id, string Code, string Name);
-public sealed record SessionView(long Id, string Username, string[] Permissions, string Role = "user", TenantSessionView? Tenant = null, bool MustChangePassword = false);
+/// <summary>Superadmin: the protected administrator (peter) after his first password change; the only account that manages companies.</summary>
+public sealed record SessionView(long Id, string Username, string[] Permissions, string Role = "user", TenantSessionView? Tenant = null, bool MustChangePassword = false, bool Superadmin = false);
 // Canonical desktop dbo.estate (estate_no, estate, start_no, charges). See docs/modules/M03-estates-plan.md.
 public sealed record EstateInput(string Code, string Name, int StartNo, decimal Charges);
 public sealed record EstateView(int Id, string Code, string Name, int StartNo, decimal Charges);

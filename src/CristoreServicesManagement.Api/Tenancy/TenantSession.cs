@@ -29,6 +29,7 @@ public static class TenantSession
             new(TenantIdClaim, tenant.Id.ToString()), new(TenantCodeClaim, tenant.Code),
             new(BindingClaim, tenant.BindingVersion), new("tenant_name", DisplayName(session, tenant))
         };
+        if (session.Superadmin) claims.Add(new(SuperadminClaim, "true"));
         claims.AddRange(session.Permissions.Select(p => new Claim("permission", p)));
         return new(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
     }
@@ -59,6 +60,12 @@ public static class TenantSession
 
     private static async Task Reject(CookieValidatePrincipalContext ctx)
     { ctx.RejectPrincipal(); await ctx.HttpContext.SignOutAsync(); }
+
+    public const string SuperadminClaim = "superadmin";
+
+    /// <summary>The principal is rebuilt from the tenant database on every request (Validate), so this is never a stale cookie value.</summary>
+    public static bool IsSuperadmin(ClaimsPrincipal user) =>
+        user.Identity?.IsAuthenticated == true && user.HasClaim(SuperadminClaim, "true") && !user.HasClaim("must_change_password", "true");
 
     public static bool HasPermission(ClaimsPrincipal user, string permission) =>
         user.Identity?.IsAuthenticated == true &&

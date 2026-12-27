@@ -50,7 +50,7 @@ public sealed class SqlApplicationStore : IApplicationStore
             "IF OBJECT_ID(N'dbo.company_details', N'U') IS NOT NULL SELECT TOP (1) NULLIF(LTRIM(RTRIM(name)), '') FROM dbo.company_details ORDER BY idcompany",
             cancellationToken: ct));
         return new(user.Id, user.Username, permissions.ToArray(), user.RoleName, company is null ? null : new(Guid.Empty, "", company),
-            user.MustChangePassword);
+            user.MustChangePassword, user.IsProtectedAdministrator && !user.MustChangePassword);
     }
     public async Task<bool> RecordLogin(UserRecord user, bool success, string correlationId, CancellationToken ct)
     {

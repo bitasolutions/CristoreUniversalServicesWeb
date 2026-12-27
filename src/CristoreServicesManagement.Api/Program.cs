@@ -5,6 +5,7 @@ using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Application.Tenancy;
 using CristoreServicesManagement.Api.Messaging;
 using CristoreServicesManagement.Api.Payments;
+using CristoreServicesManagement.Api.Platform;
 using CristoreServicesManagement.Contracts;
 using CristoreServicesManagement.Infrastructure.SqlServer;
 using Microsoft.AspNetCore.Antiforgery;
@@ -189,6 +190,7 @@ app.Use(async (ctx, next) =>
 });
 app.MapApplicationHealth();
 app.MapPaymentEndpoints();
+app.MapPlatform();
 app.MapGet("/api/auth/csrf", (HttpContext ctx, IAntiforgery antiforgery) => Results.Ok(new { token = antiforgery.GetAndStoreTokens(ctx).RequestToken })).AllowAnonymous();
 app.MapPost("/api/auth/login", async (LoginRequest request, HttpContext ctx, IApplicationStore store, IPasswordHasher<UserRecord> hasher, ITenantContextResolver resolver, CancellationToken ct) =>
 {
@@ -207,7 +209,7 @@ app.MapPost("/api/auth/login", async (LoginRequest request, HttpContext ctx, IAp
     await ctx.SignInAsync(TenantSession.Principal(session, user.SecurityStamp, tenant));
     return Results.Ok(session);
 }).AllowAnonymous().RequireRateLimiting("login");
-app.MapGet("/api/auth/me", (HttpContext ctx) => Results.Ok(new SessionView(long.Parse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ctx.User.Identity!.Name!, ctx.User.FindAll("permission").Select(c => c.Value).ToArray(), ctx.User.FindFirstValue(ClaimTypes.Role)!, new TenantSessionView(Guid.Parse(ctx.User.FindFirstValue(TenantSession.TenantIdClaim)!), ctx.User.FindFirstValue(TenantSession.TenantCodeClaim)!, ctx.User.FindFirstValue("tenant_name")!), ctx.User.HasClaim("must_change_password", "true")))).RequireAuthorization();
+app.MapGet("/api/auth/me", (HttpContext ctx) => Results.Ok(new SessionView(long.Parse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ctx.User.Identity!.Name!, ctx.User.FindAll("permission").Select(c => c.Value).ToArray(), ctx.User.FindFirstValue(ClaimTypes.Role)!, new TenantSessionView(Guid.Parse(ctx.User.FindFirstValue(TenantSession.TenantIdClaim)!), ctx.User.FindFirstValue(TenantSession.TenantCodeClaim)!, ctx.User.FindFirstValue("tenant_name")!), ctx.User.HasClaim("must_change_password", "true"), TenantSession.IsSuperadmin(ctx.User)))).RequireAuthorization();
 app.MapPost("/api/auth/logout", async (HttpContext ctx, IApplicationStore store, CancellationToken ct) => { await store.AuditLogout(GetActor(ctx), ct); await ctx.SignOutAsync(); return Results.NoContent(); }).RequireAuthorization();
 app.MapPost("/api/auth/change-password", async (ChangePasswordRequest request, HttpContext ctx, IApplicationStore store, IPasswordHasher<UserRecord> hasher, CancellationToken ct) =>
 {
