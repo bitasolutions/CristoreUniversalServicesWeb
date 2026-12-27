@@ -70,6 +70,34 @@ public class TenantRoutingTests
         Assert.Equal(TenantRoutingFailure.DatabaseBindingMismatch, Assert.Throws<TenantRoutingException>(() => Settings().ForTenant(Tenant with { DatabaseName = "OtherDatabase" })).Failure);
     }
 
+    [Fact]
+    public void TemplateConnectionUsesTheRegisteredDatabase()
+    {
+        var settings = Template("Server=server;Integrated Security=true").ForTenant(Tenant with { ConnectionName = TenantConnectionSettings.TemplateConnectionName, DatabaseName = "NewCo_Db" });
+        Assert.Equal("NewCo_Db", settings.InitialCatalog);
+        Assert.Equal("server", settings.DataSource);
+        Assert.Equal("NewCo_Db", Template("Server=server;Database=master;Integrated Security=true").ForTenant(Tenant with { ConnectionName = "TenantTemplate", DatabaseName = "NewCo_Db" }).InitialCatalog);
+    }
+
+    [Fact]
+    public void TemplateConnectionRefusesTheMasterDatabaseAndATemplateWithADatabase()
+    {
+        var template = Template("Server=server;Integrated Security=true");
+        Assert.Equal(TenantRoutingFailure.DatabaseBindingMismatch, Assert.Throws<TenantRoutingException>(() => template.ForTenant(Tenant with { ConnectionName = "TenantTemplate", DatabaseName = "RegistryDatabase" })).Failure);
+        Assert.Equal(TenantRoutingFailure.ConfigurationInvalid, Assert.Throws<TenantRoutingException>(() => template.ForTenant(Tenant with { ConnectionName = "TenantTemplate", DatabaseName = "msdb" })).Failure);
+        Assert.Equal(TenantRoutingFailure.ConfigurationInvalid, Assert.Throws<TenantRoutingException>(() =>
+            Template("Server=server;Database=TenantDatabase;Integrated Security=true").ForTenant(Tenant with { ConnectionName = "TenantTemplate", DatabaseName = "NewCo_Db" })).Failure);
+        Assert.Equal(TenantRoutingFailure.ConfigurationInvalid, Assert.Throws<TenantRoutingException>(() =>
+            Settings().ForTenant(Tenant with { ConnectionName = "TenantTemplate", DatabaseName = "NewCo_Db" })).Failure);
+    }
+
+    private static TenantConnectionSettings Template(string template) => new(name => name switch
+    {
+        "Master" => "Server=server;Database=RegistryDatabase;Integrated Security=true",
+        "TenantTemplate" => template,
+        _ => null
+    });
+
     private static TenantConnectionSettings Settings() => new(name => name switch
     {
         "Master" => "Server=server;Database=RegistryDatabase;Integrated Security=true",
