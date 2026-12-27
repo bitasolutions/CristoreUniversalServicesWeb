@@ -1,6 +1,10 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { Api, ApiError, LoginRequest, Session } from '../api';
 
+const COMPANY_KEY = 'cristore.companyCode';
+const COMPANY_NAME_KEY = 'cristore.companyName';
+const storedName = (): string => { try { return localStorage.getItem(COMPANY_NAME_KEY) ?? ''; } catch { return ''; } };
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly api = inject(Api);
@@ -9,6 +13,10 @@ export class AuthService {
   readonly state = signal<'checking' | 'signed-out' | 'signed-in' | 'unavailable'>('checking');
   readonly busy = signal(false);
   readonly error = signal('');
+  /** Username of an idle sign-out: the sign-in screen keeps it and puts the cursor in the password box (owner, 27 Dec 2026). */
+  readonly idleUsername = signal('');
+  /** Name of the remembered company, shown in the top bar on the sign-in screen. */
+  readonly companyName = signal(storedName());
   readonly isAdmin = computed(() => this.current()?.role === 'admin');
 
   constructor() {
@@ -47,6 +55,8 @@ export class AuthService {
         tenantCode: request.tenantCode.trim().toLowerCase(), username: request.username.trim(), password: request.password
       }));
       this.api.setTenantBinding(session.tenant.code);
+      this.rememberCompany(session.tenant.code, session.tenant.name);
+      this.idleUsername.set('');
       this.current.set(session); this.state.set('signed-in');
       // Login has committed: never retry it because the following CSRF fetch failed.
       try { await this.api.refreshCsrf(); }
@@ -68,6 +78,29 @@ export class AuthService {
       if (error instanceof ApiError && error.status === 401) return true;
       this.error.set(this.message(error)); return false;
     } finally { this.busy.set(false); }
+  }
+  /**
+   * Idle sign-out (IdleService): the screen is cleared even when the server cannot be reached, so an unattended browser
+   * never stays open; the server cookie is ended when the call gets through.
+   */
+  async signOutIdle(): Promise<void> {
+    const username = this.current()?.username; if (!username) return;
+    this.idleUsername.set(username);
+    try { await this.api.refreshCsrf(); await this.api.request<void>('/auth/logout', {}); } catch { /* signed out locally anyway */ }
+    this.current.set(null); this.api.setTenantBinding(null); this.state.set('signed-out');
+    this.error.set('You were signed out after 5 minutes without activity.');
+  }
+  /** The company code of the last successful sign-in in this browser (owner: kept locked on the sign-in screen). */
+  rememberedCompany(): string {
+    try { return localStorage.getItem(COMPANY_KEY) ?? ''; } catch { return ''; }
+  }
+  forgetCompany(): void {
+    try { localStorage.removeItem(COMPANY_KEY); localStorage.removeItem(COMPANY_NAME_KEY); } catch { /* ignore */ }
+    this.companyName.set('');
+  }
+  private rememberCompany(code: string, name: string): void {
+    try { localStorage.setItem(COMPANY_KEY, code); localStorage.setItem(COMPANY_NAME_KEY, name); } catch { /* ignore */ }
+    this.companyName.set(name);
   }
   async changePassword(currentPassword: string, newPassword: string): Promise<boolean> {
     if (this.busy()) return false;

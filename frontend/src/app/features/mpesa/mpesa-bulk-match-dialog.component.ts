@@ -33,6 +33,12 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
             @if (r.skipped.length) {
               <ul class="mt-1 max-h-24 overflow-auto text-xs text-slate-700">@for (s of r.skipped; track s.id) { <li>{{ s.transactionNumber }}: {{ s.reason }}</li> }</ul>
             }
+            @if (r.receipts; as rc) {
+              <p class="mt-1">Sending {{ rc.sending }} payment receipt{{ rc.sending === 1 ? '' : 's' }}@if (rc.notSent.length) { · {{ rc.notSent.length }} not sent }</p>
+              @if (rc.notSent.length) {
+                <ul class="mt-1 max-h-20 overflow-auto text-xs text-amber-900">@for (s of rc.notSent; track s.id) { <li>{{ s.transactionNumber }}: {{ s.reason }}</li> }</ul>
+              }
+            }
           </div>
         }
         @if (error()) { <p role="alert" class="error-notice">{{ error() }}</p> }

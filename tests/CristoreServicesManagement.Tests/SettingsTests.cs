@@ -5,6 +5,7 @@ using System.Text;
 using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Application.Tenancy;
 using CristoreServicesManagement.Contracts;
+using CristoreServicesManagement.Domain;
 using CristoreServicesManagement.Infrastructure.SqlServer;
 using CristoreServicesManagement.Infrastructure.SqlServer.Tenancy;
 using Dapper;
@@ -28,6 +29,40 @@ public sealed class SettingsTests(IsolatedTenantDatabases databases)
         var user = await host.Seed("admin");
         var client = host.Client(); await host.Login(client, user); await TestHost.Csrf(client);
         return (host, client);
+    }
+
+    // Owner, 27 Dec 2026: either receipt switch can be turned on only when the PAYMENT RECEIPT SMS template exists.
+    [InternalSqlFact]
+    public async Task ReceiptSwitchesNeedThePaymentReceiptTemplate()
+    {
+        var (host, client) = await Admin(); await using var _h = host; using var _c = client;
+        await using var db = new SqlConnection(databases.TenantA);
+        await db.ExecuteAsync("UPDATE dbo.company_details SET SendPaymentReceipt=0, ManualMatchReceipt=0; DELETE dbo.TblSms WHERE messagetitle=@title",
+            new { title = MessageTemplateRules.PaymentReceiptTitle });
+        try
+        {
+            var view = (await client.GetFromJsonAsync<CompanySettingsView>("/api/settings/company"))!;
+            foreach (var on in new[] { Input(view) with { SendPaymentReceipt = true }, Input(view) with { ManualMatchReceipt = true } })
+            {
+                var refused = await client.PutAsJsonAsync("/api/settings/company", new CompanySettingsUpdate(view.Version, on));
+                Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+                Assert.Contains("Create an SMS template titled PAYMENT RECEIPT", await refused.Content.ReadAsStringAsync());
+            }
+            await db.ExecuteAsync("INSERT dbo.TblSms(templatetype,messagetitle,template) VALUES('Sms',@title,'Dear <Customer Name>, KSh <Paid> received.')",
+                new { title = MessageTemplateRules.PaymentReceiptTitle });
+            var saved = await client.PutAsJsonAsync("/api/settings/company", new CompanySettingsUpdate(view.Version, Input(view) with { SendPaymentReceipt = false, ManualMatchReceipt = true }));
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            var after = (await saved.Content.ReadFromJsonAsync<CompanySettingsView>())!;
+            Assert.Equal((false, true), (after.SendPaymentReceipt, after.ManualMatchReceipt));
+            // An older browser copy without the field keeps the stored value.
+            var kept = await client.PutAsJsonAsync("/api/settings/company", new CompanySettingsUpdate(after.Version, Input(after)));
+            Assert.True((await kept.Content.ReadFromJsonAsync<CompanySettingsView>())!.ManualMatchReceipt);
+        }
+        finally
+        {
+            await db.ExecuteAsync("UPDATE dbo.company_details SET SendPaymentReceipt=0, ManualMatchReceipt=0; DELETE dbo.TblSms WHERE messagetitle=@title",
+                new { title = MessageTemplateRules.PaymentReceiptTitle });
+        }
     }
 
     [InternalSqlFact]

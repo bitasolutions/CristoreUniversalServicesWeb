@@ -1,4 +1,14 @@
-# Latest: M28 Match several and phone numbers — ready for owner UI testing (26 December 2026)
+# Latest: M29 receipt switches, idle sign-out, sign-in company code — ready for owner UI testing (27 December 2026)
+
+Two receipt switches in Company settings: *automatic matches* (existing SendPaymentReceipt) and *matching by hand* (new ManualMatchReceipt); either needs the PAYMENT RECEIPT SMS template. Manual match and Match several now say where receipts are going or why not. Idle sign-out after 5 minutes (30-second warning; username kept, cursor in password). The company code is remembered and locked on the sign-in screen (✕ clears after a confirm). The top bar shows the company's own name. The Syncfusion Google Fonts build warning is removed.
+
+**Migration:** tenant **028_manual_match_receipts.sql** (company_details.ManualMatchReceipt, copied from SendPaymentReceipt); applied by the Development API at its next start (owner approved, includes KijaniWaste).
+
+**Verification:** full backend suite **400/400 passed**; leftover test databases dropped. Strict TypeScript and Angular development build passed. Headless browser checks with a stubbed API only. No owner acceptance claimed.
+
+**Handoff:** docs/modules/M29-receipt-switches-idle-signin-handoff.md.
+
+# Previous: M28 Match several and phone numbers — ready for owner UI testing (26 December 2026)
 
 Customer numbers are saved as 10 digits starting with 0 (254/+254 and a missing leading 0 are converted on save) and are unique across customers in that form; an unchanged old number is kept on edit. **Customers › Phone numbers to fix** lists shared, entered-twice and not-in-07-form numbers; admins can **Convert to 07 form**. **M-Pesa › Payments › Match several** proposes one customer per unmatched payment (M24 rules, SMS and API, auto matching on or off), lets the user tick, and posts each payment separately to the first unpaid month or a chosen month, with receipts and audit.
 

@@ -33,7 +33,10 @@ export interface RegularPayment {
   id: number; number: string; account: string; name: string; date: string; year: number; month: number; amount: number; mode: string; accountName: string;
   reference: string | null; notes: string | null; username: string; recordedUtc: string; reversed: boolean; reverseReason: string | null; reversedBy: string | null;
   effects: PaymentEffect[];
+  /** After matching an M-Pesa payment by hand: where its receipt is going, or why it is not sent. Absent when receipts are off. */
+  receipt?: ReceiptNotice | null;
 }
+export interface ReceiptNotice { sending: boolean; phone: string | null; reason: string | null }
 
 /** One customer's year month by month (desktop GeneralList). months[0] is January. gaps: due months with nothing paid. */
 export interface BillingMonthlyRow {

@@ -64,7 +64,8 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
                 <dt class="text-slate-500">WhatsApp API</dt><dd class="truncate" [title]="c.whatApiBaseUrl">{{ c.whatApiBaseUrl || '-' }}</dd>
                 <dt class="text-slate-500">Instance / number</dt><dd>{{ c.instanceName || '-' }} · {{ c.senderNo || '-' }}</dd>
                 <dt class="text-slate-500">WhatsApp key</dt><dd>{{ c.whatApiKeySet ? 'Saved' : 'Not set' }}</dd>
-                <dt class="text-slate-500">Receipts / auto clear</dt><dd>{{ c.sendPaymentReceipt ? 'Send receipts' : 'No receipts' }} · {{ c.autoClear ? 'Auto clear on' : 'Auto clear off' }}</dd>
+                <dt class="text-slate-500">Receipts</dt><dd>Automatic matches {{ c.sendPaymentReceipt ? 'on' : 'off' }} · By hand {{ c.manualMatchReceipt ? 'on' : 'off' }}</dd>
+                <dt class="text-slate-500">Auto clear</dt><dd>{{ c.autoClear ? 'On' : 'Off' }}</dd>
                 <dt class="text-slate-500">M-Pesa API</dt><dd class="truncate" [title]="c.serverUrl">{{ c.mpesaApi ? 'On' : 'Off' }}@if (c.serverUrl) { · {{ c.serverUrl }}}</dd>
                 <dt class="text-slate-500">Start month</dt><dd>{{ c.currentMonthAsStartMonth ? 'Current month' : 'Next month' }}</dd>
               </dl>

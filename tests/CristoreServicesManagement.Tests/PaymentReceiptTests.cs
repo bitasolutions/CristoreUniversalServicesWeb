@@ -40,7 +40,7 @@ public sealed class PaymentReceiptTests(IsolatedTenantDatabases databases)
         public ValueTask DisposeAsync() => S.DisposeAsync();
     }
 
-    private async Task<R> Begin(bool paybill = true, bool autoMatch = true, bool receipts = true, bool thanksTemplate = false)
+    private async Task<R> Begin(bool paybill = true, bool autoMatch = true, bool receipts = true, bool thanksTemplate = false, bool? manual = null)
     {
         var gateway = new Gateway();
         var s = await Start(databases, paybill, autoMatch, sms: gateway);
@@ -48,10 +48,10 @@ public sealed class PaymentReceiptTests(IsolatedTenantDatabases databases)
         var key = new DesktopSecretProtector(TenantApiHost.SyntheticCipherKey, TenantApiHost.SyntheticCipherIv).Protect("synthetic-receipt-key");
         await db.ExecuteAsync("""
             DELETE dbo.tblsmssettings; INSERT dbo.tblsmssettings(apiaddress,apikey,senderid,partnerid) VALUES('https://sms.example.test/send',@key,'SENDER','1234');
-            UPDATE dbo.company_details SET name='SYNTHETIC CO',contact='0700000000',UseSmsGatewayApp=0,SendPaymentReceipt=@receipts;
+            UPDATE dbo.company_details SET name='SYNTHETIC CO',contact='0700000000',UseSmsGatewayApp=0,SendPaymentReceipt=@receipts,ManualMatchReceipt=@manual;
             DELETE dbo.TblSms WHERE messagetitle IN (@receipt,@thanks);
             INSERT dbo.TblSms(templatetype,messagetitle,template) VALUES('Sms',@receipt,@ReceiptText);
-            """, new { key, receipts, receipt = MessageTemplateRules.PaymentReceiptTitle, thanks = MessageTemplateRules.PaymentReceivedTitle, ReceiptText });
+            """, new { key, receipts, manual = manual ?? receipts, receipt = MessageTemplateRules.PaymentReceiptTitle, thanks = MessageTemplateRules.PaymentReceivedTitle, ReceiptText });
         if (thanksTemplate)
             await db.ExecuteAsync("INSERT dbo.TblSms(templatetype,messagetitle,template) VALUES('Sms',@thanks,@ThanksText)",
                 new { thanks = MessageTemplateRules.PaymentReceivedTitle, ThanksText });
@@ -219,5 +219,89 @@ public sealed class PaymentReceiptTests(IsolatedTenantDatabases databases)
         Assert.Equal("failed", await QueueStatus(code));
         Assert.Equal("sent", await QueueStatus(next));
         Assert.Single(r.Sent());
+    }
+
+    // Owner, 27 Dec 2026: receipts on manual matching (manual match and Match several) have their own switch, and the
+    // screen is told where the receipt is going or why it is not sent.
+    private static async Task<int> Unmatched(string tenant, string code, decimal amount, string? tel = null)
+    {
+        await using var db = new SqlConnection(tenant);
+        return await db.QuerySingleAsync<int>("""
+            INSERT dbo.mpesa_details(transaction_number,customer_name,entry_date,amount,status,FromApi,tel,transaction_date)
+            OUTPUT inserted.idvouchermpesa VALUES(@code,'JANE DOE','20320315',@amount,0,0,@tel,'2032-03-15')
+            """, new { code, amount, tel });
+    }
+
+    private static async Task<RegularPaymentView> MatchByHand(S s, int id, string code, int month = 3)
+    {
+        var response = await s.Client.PostAsJsonAsync($"/api/mpesa/payments/{id}/match", new MpesaMatchInput(s.Account, 2032, month, new DateTime(2032, 3, 15), code, 100, 0));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<RegularPaymentView>())!;
+    }
+
+    [InternalSqlFact]
+    public async Task ManualMatchFollowsItsOwnReceiptSwitch()
+    {
+        await using var r = await Begin(autoMatch: false, receipts: true, manual: false);
+        var code = Code();
+        var paid = await MatchByHand(r.S, await Unmatched(r.S.Tenant, code, 100), code);
+        Assert.Null(paid.Receipt);
+        Assert.Null(await QueueStatus(code));
+    }
+
+    [InternalSqlFact]
+    public async Task ManualMatchSaysWhereTheReceiptGoes()
+    {
+        await using var r = await Begin(autoMatch: false, receipts: false, manual: true);
+        var code = Code();
+        var paid = await MatchByHand(r.S, await Unmatched(r.S.Tenant, code, 100), code);
+        Assert.Equal(new ReceiptNotice(true, r.S.Phone, null), paid.Receipt);
+        Assert.Equal("pending", await QueueStatus(code));
+    }
+
+    [InternalSqlFact]
+    public async Task ManualMatchSaysWhyNoReceiptIsSent()
+    {
+        await using var r = await Begin(autoMatch: false, receipts: false, manual: true);
+        await using (var db = new SqlConnection(r.S.Tenant)) await db.ExecuteAsync("UPDATE dbo.customer SET smsallowed=0 WHERE account=@Account", new { r.S.Account });
+        var code = Code();
+        var paid = await MatchByHand(r.S, await Unmatched(r.S.Tenant, code, 100), code);
+        Assert.Equal(new ReceiptNotice(false, null, "SMS is not allowed for this customer."), paid.Receipt);
+    }
+
+    [InternalSqlFact]
+    public async Task AutomaticMatchIgnoresTheManualSwitch()
+    {
+        await using var r = await Begin(receipts: false, manual: true);
+        var code = Code();
+        await r.S.Pay(Body(code, r.S.SysNo, null, amount: "100.00"));
+        await r.S.Drain();
+        Assert.Equal(1, (await Result(r.S.Tenant, code)).Status);
+        Assert.Null(await QueueStatus(code));
+    }
+
+    [InternalSqlFact]
+    public async Task MatchSeveralCountsTheReceipts()
+    {
+        await using var r = await Begin(autoMatch: false, receipts: false, manual: true);
+        var sys = $"TSTQ{Random.Shared.Next(100000, 999999)}";
+        var otherPhone = NewPhone();
+        await r.S.Payer(sys, phone: otherPhone);
+        string other;
+        await using (var db = new SqlConnection(r.S.Tenant))
+        {
+            await db.ExecuteAsync("UPDATE dbo.customer SET smsallowed=0 WHERE SystemAccountNo=@sys", new { sys });
+            other = await db.QuerySingleAsync<string>("SELECT account FROM dbo.customer WHERE SystemAccountNo=@sys", new { sys });
+        }
+        var (a, b) = (Code(), Code());
+        var ida = await Unmatched(r.S.Tenant, a, 100, r.S.Phone);
+        var idb = await Unmatched(r.S.Tenant, b, 100, otherPhone);
+        var response = await r.S.Client.PostAsJsonAsync("/api/mpesa/payments/bulk-match", new BulkMatchRequest([
+            new BulkMatchItem(ida, r.S.Account, null, a, 100, 0), new BulkMatchItem(idb, other, null, b, 100, 0)]));
+        var result = (await response.Content.ReadFromJsonAsync<BulkMatchResult>())!;
+        Assert.True(result.Matched == 2, string.Join("; ", result.Skipped.Select(x => x.Reason)));
+        Assert.Equal(1, result.Receipts!.Sending);
+        var notSent = Assert.Single(result.Receipts.NotSent);
+        Assert.Equal((idb, b, "SMS is not allowed for this customer."), (notSent.Id, notSent.TransactionNumber, notSent.Reason));
     }
 }

@@ -8,6 +8,8 @@ import { DialogHostComponent } from './shared/dialog-host.component';
 import { DialogService } from './shared/dialog.service';
 import { PasswordDialogComponent } from './features/login/password-dialog.component';
 import { IconComponent, IconName } from './shared/icon.component';
+import { DialogComponent } from './shared/dialog.component';
+import { IdleService } from './core/idle.service';
 
 /** A screen (route and the permission that shows it) or a group of screens (a submenu). */
 interface NavItem { label: string; icon?: IconName; route?: string; grant?: string; allGrants?: string[]; items?: NavItem[]; /** Admins only (M23). */ admin?: boolean; /** Only when the API runs the simulator (Development). */ simulator?: boolean }
@@ -60,11 +62,13 @@ const NAVIGATION: NavItem[] = [
 ];
 
 @Component({
-  selector: 'app-root', imports: [RouterLink, RouterOutlet, AppBarComponent, MenuComponent, LoginComponent, DialogHostComponent, IconComponent, PasswordDialogComponent],
+  selector: 'app-root', imports: [RouterLink, RouterOutlet, AppBarComponent, MenuComponent, LoginComponent, DialogHostComponent, DialogComponent, IconComponent, PasswordDialogComponent],
   templateUrl: './app.html', styleUrl: './app.css'
 })
 export class App {
   readonly auth = inject(AuthService);
+  /** Signs out after 5 minutes without use; its warning is drawn in app.html. */
+  readonly idle = inject(IdleService);
   readonly dialogs = inject(DialogService);
   readonly signingOut = signal(false);
   readonly changingPassword = signal(false);

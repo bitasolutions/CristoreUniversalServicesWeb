@@ -48,7 +48,9 @@ const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/bmp'];
             <label class="flex items-center gap-2 font-normal"><input type="checkbox" class="!w-auto" formControlName="useSmsGatewayApp" />Use SMS gateway (turns WhatsApp off)</label>
             <label class="flex items-center gap-2 font-normal"><input type="checkbox" class="!w-auto" formControlName="enableWhatsApp" />Enable WhatsApp</label>
             <label class="flex items-center gap-2 font-normal"><input type="checkbox" class="!w-auto" formControlName="useWhatApi" />Use WhatsApp API</label>
-            <label class="flex items-center gap-2 font-normal"><input type="checkbox" class="!w-auto" formControlName="sendPaymentReceipt" />Send payment receipt</label>
+            <label class="flex items-center gap-2 font-normal"><input type="checkbox" class="!w-auto" formControlName="sendPaymentReceipt" />Send receipts for automatic matches</label>
+            <label class="flex items-center gap-2 font-normal"><input type="checkbox" class="!w-auto" formControlName="manualMatchReceipt" />Send receipts when matching by hand</label>
+            <p class="field-help sm:col-span-2">Receipts need an SMS template titled PAYMENT RECEIPT (Messages › Message templates).</p>
             <label class="flex items-center gap-2 font-normal"><input type="checkbox" class="!w-auto" formControlName="autoClear" />Auto clear</label>
             <label class="flex items-center gap-2 font-normal"><input type="checkbox" class="!w-auto" formControlName="mpesaApi" />M-Pesa API</label>
           </fieldset>
@@ -102,7 +104,7 @@ export class CompanyDialogComponent {
     email: new FormControl('', { nonNullable: true, validators: [Validators.email, Validators.maxLength(100)] }),
     footer1: new FormControl('', { nonNullable: true }), footer2: new FormControl('', { nonNullable: true }),
     lnm: new FormControl('', { nonNullable: true }),
-    sendPaymentReceipt: new FormControl(false, { nonNullable: true }), autoClear: new FormControl(false, { nonNullable: true }),
+    sendPaymentReceipt: new FormControl(false, { nonNullable: true }), manualMatchReceipt: new FormControl(false, { nonNullable: true }), autoClear: new FormControl(false, { nonNullable: true }),
     enableWhatsApp: new FormControl(false, { nonNullable: true }), mpesaApi: new FormControl(false, { nonNullable: true }),
     serverUrl: new FormControl('', { nonNullable: true }), useWhatApi: new FormControl(false, { nonNullable: true }),
     whatApiBaseUrl: new FormControl('', { nonNullable: true }), newWhatApiKey: new FormControl('', { nonNullable: true }),

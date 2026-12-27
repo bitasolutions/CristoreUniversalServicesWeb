@@ -49,12 +49,14 @@ export interface CompanySettings {
   sendPaymentReceipt: boolean; autoClear: boolean; enableWhatsApp: boolean; mpesaApi: boolean; serverUrl: string; useWhatApi: boolean;
   whatApiBaseUrl: string; whatApiKeySet: boolean; instanceName: string; senderNo: string; currentMonthAsStartMonth: boolean;
   useSmsGatewayApp: boolean; hasLogo: boolean; version: string;
+  /** Receipts when a user matches M-Pesa payments by hand (sendPaymentReceipt covers automatic matching). */
+  manualMatchReceipt: boolean;
 }
 export interface CompanySettingsInput {
   name: string; address: string; contact: string; email: string; footer1: string; footer2: string; lnm: string;
   sendPaymentReceipt: boolean; autoClear: boolean; enableWhatsApp: boolean; mpesaApi: boolean; serverUrl: string; useWhatApi: boolean;
   whatApiBaseUrl: string; newWhatApiKey: string | null; instanceName: string; senderNo: string; currentMonthAsStartMonth: boolean;
-  useSmsGatewayApp: boolean; logoBase64: string | null;
+  useSmsGatewayApp: boolean; logoBase64: string | null; manualMatchReceipt: boolean;
 }
 /** M06: canonical dbo.tblsmssettings. apiKeyEditable is false until the server cipher is configured. */
 export interface SmsSettings {

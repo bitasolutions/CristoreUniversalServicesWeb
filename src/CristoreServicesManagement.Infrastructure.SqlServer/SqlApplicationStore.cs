@@ -44,7 +44,13 @@ public sealed class SqlApplicationStore : IApplicationStore
         var permissions = await c.QueryAsync<string>(new CommandDefinition(
             "SELECT Permission FROM app.UserPermissions WHERE UserId=@userId UNION SELECT Permission FROM app.RolePermissions WHERE RoleCode=@RoleName",
             new { userId, user.RoleName }, cancellationToken: ct));
-        return new(user.Id, user.Username, permissions.ToArray(), user.RoleName, MustChangePassword: user.MustChangePassword);
+        // Owner, 27 Dec 2026: the name shown in the top bar is the company's own (Company settings); TenantSession.Bind falls
+        // back to the platform registry name when it is blank. Only Name is set here; Bind fills in the tenant id and code.
+        var company = await c.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            "IF OBJECT_ID(N'dbo.company_details', N'U') IS NOT NULL SELECT TOP (1) NULLIF(LTRIM(RTRIM(name)), '') FROM dbo.company_details ORDER BY idcompany",
+            cancellationToken: ct));
+        return new(user.Id, user.Username, permissions.ToArray(), user.RoleName, company is null ? null : new(Guid.Empty, "", company),
+            user.MustChangePassword);
     }
     public async Task<bool> RecordLogin(UserRecord user, bool success, string correlationId, CancellationToken ct)
     {

@@ -14,4 +14,6 @@ public sealed record BulkMatchRequest(IReadOnlyList<BulkMatchItem> Items);
 
 public sealed record BulkMatchSkip(int Id, string TransactionNumber, string Reason);
 
-public sealed record BulkMatchResult(int Matched, IReadOnlyList<BulkMatchSkip> Skipped);
+/// <summary>Receipts: null when receipts on manual matching are off; otherwise how many are being sent and which were not (with why).</summary>
+public sealed record BulkMatchResult(int Matched, IReadOnlyList<BulkMatchSkip> Skipped, BulkReceiptSummary? Receipts = null);
+public sealed record BulkReceiptSummary(int Sending, IReadOnlyList<BulkMatchSkip> NotSent);

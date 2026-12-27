@@ -21,7 +21,7 @@ public sealed class SqlSettingsStore(ITenantConnectionFactory connections, TimeP
     private const string CompanyColumns = """
         idcompany AS Id, name AS Name, address AS Address, contact AS Contact, email AS Email, footer1 AS Footer1, footer2 AS Footer2, lnm AS Lnm,
         image AS Image, SendPaymentReceipt, AutoClear, EnableWhatsApp, MpesaApi, ServerUrl, UseWhatApi, WhatApibaseUrl AS WhatApiBaseUrl,
-        WhatApiKey, InstanceName, SenderNo, CurrentMonthAsStartMonth, UseSmsGatewayApp
+        WhatApiKey, InstanceName, SenderNo, CurrentMonthAsStartMonth, UseSmsGatewayApp, ManualMatchReceipt
         """;
     private const string SmsColumns = """
         id AS Id, comno AS ComNo, baud AS Baud, gsmtimeout AS GsmTimeOut, apiaddress AS ApiAddress, apikey AS ApiKey, senderid AS SenderId,
@@ -61,6 +61,10 @@ public sealed class SqlSettingsStore(ITenantConnectionFactory connections, TimeP
         if (before is null && !string.IsNullOrEmpty(update.Version)) throw new ConcurrencyConflictException(StaleMessage);
         // dbo.company_details.image is NOT NULL and the desktop cannot load the form without a valid image.
         if (before is null && logo is null) throw new ArgumentException("Choose a logo to create the company details.");
+        // Owner, 27 Dec 2026: an older browser copy without the field keeps the stored value. Either receipt switch needs the template.
+        var manualReceipt = x.ManualMatchReceipt ?? before?.ManualMatchReceipt ?? false;
+        if ((v.SendPaymentReceipt || manualReceipt) && !await ReceiptSql.HasReceiptTemplate(c, tx, ct))
+            throw new ArgumentException(ReceiptSql.MissingTemplate);
 
         var args = new
         {
@@ -68,19 +72,19 @@ public sealed class SqlSettingsStore(ITenantConnectionFactory connections, TimeP
             Footer1 = Ansi(v.Footer1, -1), Footer2 = Ansi(v.Footer2, -1), Lnm = Ansi(v.Lnm, 30), image = logo?.Bytes ?? before!.Image,
             v.SendPaymentReceipt, v.AutoClear, v.EnableWhatsApp, v.MpesaApi, ServerUrl = Ansi(v.ServerUrl, 150), v.UseWhatApi,
             WhatApiBaseUrl = Ansi(v.WhatApiBaseUrl, 150), WhatApiKey = Ansi(v.NewWhatApiKey ?? before?.WhatApiKey ?? "", 150),
-            InstanceName = Ansi(v.InstanceName, 50), SenderNo = Ansi(v.SenderNo, 50), v.CurrentMonthAsStartMonth, v.UseSmsGatewayApp
+            InstanceName = Ansi(v.InstanceName, 50), SenderNo = Ansi(v.SenderNo, 50), v.CurrentMonthAsStartMonth, v.UseSmsGatewayApp, manualReceipt
         };
         await c.ExecuteAsync(new CommandDefinition(before is not null ? """
             UPDATE dbo.company_details SET name=@Name,address=@Address,contact=@Contact,email=@Email,footer1=@Footer1,footer2=@Footer2,lnm=@Lnm,image=@image,
               SendPaymentReceipt=@SendPaymentReceipt,AutoClear=@AutoClear,EnableWhatsApp=@EnableWhatsApp,MpesaApi=@MpesaApi,ServerUrl=@ServerUrl,
               UseWhatApi=@UseWhatApi,WhatApibaseUrl=@WhatApiBaseUrl,WhatApiKey=@WhatApiKey,InstanceName=@InstanceName,SenderNo=@SenderNo,
-              CurrentMonthAsStartMonth=@CurrentMonthAsStartMonth,UseSmsGatewayApp=@UseSmsGatewayApp
+              CurrentMonthAsStartMonth=@CurrentMonthAsStartMonth,UseSmsGatewayApp=@UseSmsGatewayApp,ManualMatchReceipt=@manualReceipt
             WHERE idcompany=@id
             """ : """
             INSERT dbo.company_details(idcompany,name,address,contact,email,footer1,footer2,lnm,image,SendPaymentReceipt,AutoClear,EnableWhatsApp,MpesaApi,
-              ServerUrl,UseWhatApi,WhatApibaseUrl,WhatApiKey,InstanceName,SenderNo,CurrentMonthAsStartMonth,UseSmsGatewayApp)
+              ServerUrl,UseWhatApi,WhatApibaseUrl,WhatApiKey,InstanceName,SenderNo,CurrentMonthAsStartMonth,UseSmsGatewayApp,ManualMatchReceipt)
             VALUES(@id,@Name,@Address,@Contact,@Email,@Footer1,@Footer2,@Lnm,@image,@SendPaymentReceipt,@AutoClear,@EnableWhatsApp,@MpesaApi,
-              @ServerUrl,@UseWhatApi,@WhatApiBaseUrl,@WhatApiKey,@InstanceName,@SenderNo,@CurrentMonthAsStartMonth,@UseSmsGatewayApp)
+              @ServerUrl,@UseWhatApi,@WhatApiBaseUrl,@WhatApiKey,@InstanceName,@SenderNo,@CurrentMonthAsStartMonth,@UseSmsGatewayApp,@manualReceipt)
             """, args, tx, cancellationToken: ct));
 
         var after = (await LoadCompany(c, tx, ct))!;
@@ -223,7 +227,7 @@ public sealed class SqlSettingsStore(ITenantConnectionFactory connections, TimeP
     private CompanySettingsView View(CompanyRow r) => new(r.Id, r.Name ?? "", r.Address ?? "", r.Contact ?? "", r.Email ?? "", r.Footer1 ?? "", r.Footer2 ?? "",
         r.Lnm ?? "", r.SendPaymentReceipt, r.AutoClear, r.EnableWhatsApp, r.MpesaApi, r.ServerUrl ?? "", r.UseWhatApi ?? false, r.WhatApiBaseUrl ?? "",
         !string.IsNullOrEmpty(r.WhatApiKey), r.InstanceName ?? "", r.SenderNo ?? "", r.CurrentMonthAsStartMonth, r.UseSmsGatewayApp,
-        r.Image is { Length: > 0 }, Version(r));
+        r.Image is { Length: > 0 }, Version(r), r.ManualMatchReceipt);
 
     private SmsSettingsView View(SmsRow r) => new(r.Id, r.ComNo ?? "", r.Baud, r.GsmTimeOut, r.ApiAddress ?? "", !string.IsNullOrEmpty(r.ApiKey),
         protector.Configured, r.SenderId ?? "", r.PartnerId ?? "", r.Mode, r.Pin, r.WhatsApp ?? "", Version(r));
@@ -246,7 +250,8 @@ public sealed class SqlSettingsStore(ITenantConnectionFactory connections, TimeP
 
     private sealed record CompanyRow(int Id, string? Name, string? Address, string? Contact, string? Email, string? Footer1, string? Footer2, string? Lnm,
         byte[]? Image, bool SendPaymentReceipt, bool AutoClear, bool EnableWhatsApp, bool MpesaApi, string? ServerUrl, bool? UseWhatApi,
-        string? WhatApiBaseUrl, string? WhatApiKey, string? InstanceName, string? SenderNo, bool CurrentMonthAsStartMonth, bool UseSmsGatewayApp);
+        string? WhatApiBaseUrl, string? WhatApiKey, string? InstanceName, string? SenderNo, bool CurrentMonthAsStartMonth, bool UseSmsGatewayApp,
+        bool ManualMatchReceipt);
 
     private sealed record SmsRow(int Id, string? ComNo, int? Baud, int? GsmTimeOut, string? ApiAddress, string? ApiKey, string? SenderId,
         string? PartnerId, int? Mode, int? Pin, string? WhatsApp);

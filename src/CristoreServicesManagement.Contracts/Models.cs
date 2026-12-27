@@ -40,11 +40,13 @@ public sealed record BalanceChargesChange(BalanceSnapshot Original, decimal Char
 // views carry only *Set flags; inputs carry New* values (null or empty = keep the stored secret). Version = opaque stale-check token.
 public sealed record CompanySettingsView(int Id, string Name, string Address, string Contact, string Email, string Footer1, string Footer2, string Lnm,
     bool SendPaymentReceipt, bool AutoClear, bool EnableWhatsApp, bool MpesaApi, string ServerUrl, bool UseWhatApi, string WhatApiBaseUrl,
-    bool WhatApiKeySet, string InstanceName, string SenderNo, bool CurrentMonthAsStartMonth, bool UseSmsGatewayApp, bool HasLogo, string Version);
+    bool WhatApiKeySet, string InstanceName, string SenderNo, bool CurrentMonthAsStartMonth, bool UseSmsGatewayApp, bool HasLogo, string Version,
+    bool ManualMatchReceipt = false);
 /// <summary>LogoBase64: a new PNG/JPEG/BMP logo (max 1 MB), or null to keep the stored logo. Required when no company row exists yet.</summary>
 public sealed record CompanySettingsInput(string Name, string Address, string Contact, string? Email, string? Footer1, string? Footer2, string? Lnm,
     bool SendPaymentReceipt, bool AutoClear, bool EnableWhatsApp, bool MpesaApi, string? ServerUrl, bool UseWhatApi, string? WhatApiBaseUrl,
-    string? NewWhatApiKey, string? InstanceName, string? SenderNo, bool CurrentMonthAsStartMonth, bool UseSmsGatewayApp, string? LogoBase64 = null);
+    string? NewWhatApiKey, string? InstanceName, string? SenderNo, bool CurrentMonthAsStartMonth, bool UseSmsGatewayApp, string? LogoBase64 = null,
+    bool? ManualMatchReceipt = null);
 public sealed record CompanySettingsUpdate(string? Version, CompanySettingsInput Changes);
 /// <summary>ApiKeyEditable is false until the desktop-compatible cipher is configured on the server.</summary>
 public sealed record SmsSettingsView(int Id, string ComNo, int? Baud, int? GsmTimeOut, string ApiAddress, bool ApiKeySet, bool ApiKeyEditable,
@@ -206,7 +208,9 @@ public sealed record PaymentEffectView(bool Reversal, string Table, int RowId, s
 /// <summary>Year and Month: the month the payment is for.</summary>
 public sealed record RegularPaymentView(int Id, string Number, string Account, string Name, DateTime Date, int Year, int Month, decimal Amount, string Mode,
     string AccountName, string? Reference, string? Notes, string Username, DateTime RecordedUtc, bool Reversed, string? ReverseReason, string? ReversedBy,
-    IReadOnlyList<PaymentEffectView> Effects);
+    IReadOnlyList<PaymentEffectView> Effects, ReceiptNotice? Receipt = null);
+/// <summary>What happened to the receipt SMS of a payment matched by hand: Sending (to Phone, 07 form) or not sent (Reason). Null when receipts are off.</summary>
+public sealed record ReceiptNotice(bool Sending, string? Phone, string? Reason);
 public sealed record RegularPaymentPage(IReadOnlyList<RegularPaymentView> Items, int Total, decimal TotalAmount);
 public sealed record RegularPaymentReverseInput(string? Reason);
 /// <summary>Set one month of a balance row to Amount. Expected is the amount the user saw (a different current amount is a conflict).

@@ -28,6 +28,32 @@ public sealed class TenantAuthenticationTests(IsolatedTenantDatabases databases)
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/me")).StatusCode);
     }
 
+    // Owner, 27 Dec 2026: the top bar shows the company's own name (Company settings), not the platform registry label.
+    [InternalSqlFact]
+    public async Task SessionShowsTheCompanyNameFromCompanySettings()
+    {
+        await using var db = new SqlConnection(databases.TenantA);
+        var before = await db.ExecuteScalarAsync<string?>("SELECT TOP (1) name FROM dbo.company_details ORDER BY idcompany");
+        try
+        {
+            await using var host = new TenantApiHost(databases);
+            var user = await host.Seed("admin");
+            await db.ExecuteAsync("UPDATE dbo.company_details SET name=N'Demo Waste Services'");
+            using (var client = host.Client())
+            {
+                Assert.Equal("Demo Waste Services", (await host.Login(client, user)).Tenant!.Name);
+                Assert.Equal("Demo Waste Services", (await client.GetFromJsonAsync<SessionView>("/api/auth/me"))!.Tenant!.Name);
+                // A rename in Company settings shows without signing in again.
+                await db.ExecuteAsync("UPDATE dbo.company_details SET name=N'Sample Refuse Co'");
+                Assert.Equal("Sample Refuse Co", (await client.GetFromJsonAsync<SessionView>("/api/auth/me"))!.Tenant!.Name);
+            }
+            await db.ExecuteAsync("UPDATE dbo.company_details SET name=N'  '");
+            using (var client = host.Client())
+                Assert.Equal("tenant-a", (await host.Login(client, user)).Tenant!.Name);
+        }
+        finally { await db.ExecuteAsync("UPDATE dbo.company_details SET name=@before", new { before }); }
+    }
+
     [InternalSqlFact]
     public async Task MatchingUserIdsPasswordsAndStampsAcrossDatabasesRemainTenantBound()
     {

@@ -46,8 +46,7 @@ public sealed partial class SqlBillingStore
             INSERT dbo.mpesa_billing_payment(mpesaid,paymentid) VALUES(@id,@paymentId);
             UPDATE dbo.mpesa_details SET status=1 WHERE idvouchermpesa=@id;
             """, new { id, paymentId = payment.Id }, tx, cancellationToken: ct));
-        await EnqueueReceipt(c, tx, id, payment, ct);
-        return payment;
+        return payment with { Receipt = await EnqueueReceipt(c, tx, id, payment, automatic, ct) };
     }
 
     public async Task<RegularPaymentView?> MatchMpesa(int id, MpesaMatchInput input, Actor actor, CancellationToken ct)

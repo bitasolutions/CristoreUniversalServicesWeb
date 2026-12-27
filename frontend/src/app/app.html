@@ -46,7 +46,7 @@
       </details>
     } @else {
       <div class="e-appbar-spacer"></div>
-      <span class="topbar-caption">Your company workspace</span>
+      <span class="topbar-caption">{{ auth.companyName() || 'Your company workspace' }}</span>
     }
   </ejs-appbar>
   @if (navigating()) { <div class="route-progress" role="progressbar" aria-label="Opening the screen"><span></span></div> }
@@ -99,4 +99,11 @@
     }
   </main>
   <app-dialog-host />
+  <app-dialog [open]="idle.secondsLeft() !== null" title="Still there?" kind="alertdialog"
+    [description]="'You will be signed out in ' + (idle.secondsLeft() ?? 0) + ' seconds because nothing has been used for a while.'"
+    (dismissed)="idle.touch()">
+    <div dialog-actions>
+      <button type="button" class="primary" data-dialog-initial-focus (click)="idle.touch()">Stay signed in</button>
+    </div>
+  </app-dialog>
 </div>

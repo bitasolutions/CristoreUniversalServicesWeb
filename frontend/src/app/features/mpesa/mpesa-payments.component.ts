@@ -32,7 +32,7 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMo
       </label>
       <label class="flex items-center gap-2 py-2 text-sm"><input type="checkbox" class="h-4 w-4" [checked]="unmatched()" (change)="setUnmatched($any($event.target).checked)" />Unmatched only</label>
       <div class="ml-auto flex gap-2">
-        @if (canMatch()) { <button type="button" class="primary" (click)="bulkOpen.set(true)">Match several</button> }
+        @if (canMatch()) { <button type="button" class="primary" (click)="receiptNotice.set(null); bulkOpen.set(true)">Match several</button> }
         <button type="button" class="secondary" [disabled]="loading()" (click)="reload()">Refresh</button>
         <button type="button" class="secondary inline-flex items-center gap-1" [disabled]="exporting() || !total()" (click)="export()">
           <app-icon name="download" class="h-4 w-4" />{{ exporting() ? 'Exporting…' : 'Excel' }}
@@ -40,6 +40,13 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMo
       </div>
     </div>
     @if (exportError()) { <p role="alert" class="error-notice mx-4 mb-3">{{ exportError() }}</p> }
+    @if (receiptNotice(); as n) {
+      <div class="mx-4 mb-3 flex items-center gap-3 rounded-md border px-3 py-2 text-sm" role="status"
+        [class]="n.sending ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-900'">
+        <span class="min-w-0 flex-1">{{ n.text }}</span>
+        <button type="button" class="rounded px-2 text-base leading-none hover:bg-black/5" aria-label="Dismiss" (click)="receiptNotice.set(null)">&#x2715;</button>
+      </div>
+    }
     <section class="mx-4 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-slate-300 bg-white" aria-label="M-Pesa payments">
       <div class="flex items-stretch">
         <app-records-pager class="min-w-0 flex-1" [loaded]="items().length" [total]="total()" [hasMore]="items().length < (total() ?? 0)" [busy]="loading()" (more)="more()" />
@@ -118,6 +125,8 @@ export class MpesaPaymentsComponent implements OnInit, OnDestroy {
   readonly error = signal('');
   readonly exporting = signal(false);
   readonly exportError = signal('');
+  /** Owner, 27 Dec 2026: after a manual match, where the receipt SMS is going or why it is not sent. */
+  readonly receiptNotice = signal<{ sending: boolean; text: string } | null>(null);
   readonly deleteOpen = signal(false);
   readonly matchOpen = signal(false);
   readonly bulkOpen = signal(false);
@@ -172,8 +181,12 @@ export class MpesaPaymentsComponent implements OnInit, OnDestroy {
 
   askDelete(p: MpesaPayment): void { this.selected.set(p); this.deleteOpen.set(true); }
   onBulkClosed(changed: boolean): void { this.bulkOpen.set(false); if (changed) void this.reload(); }
-  askMatch(p: MpesaPayment): void { this.selected.set(p); this.matchOpen.set(true); }
+  askMatch(p: MpesaPayment): void { this.receiptNotice.set(null); this.selected.set(p); this.matchOpen.set(true); }
   onMatched(p: RegularPayment): void {
+    const r = p.receipt;
+    this.receiptNotice.set(!r ? null : r.sending
+      ? { sending: true, text: `Sending payment receipt to ${r.phone ?? 'the customer'}.` }
+      : { sending: false, text: `Payment receipt not sent: ${r.reason ?? 'unknown reason'}` });
     this.matchOpen.set(false); this.paymentId.set(p.id); this.paymentOpen.set(true); void this.reload();
   }
   onDeleted(p: MpesaPayment): void {

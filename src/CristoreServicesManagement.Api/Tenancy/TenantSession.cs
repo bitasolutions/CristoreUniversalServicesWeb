@@ -13,8 +13,12 @@ public static class TenantSession
     public const string TenantCodeClaim = "tenant_code";
     public const string BindingClaim = "tenant_binding";
 
+    /// <summary>The company's own name when the store supplied one (Company settings), else the platform registry name.</summary>
+    private static string DisplayName(SessionView session, TenantContext tenant) =>
+        string.IsNullOrWhiteSpace(session.Tenant?.Name) ? tenant.Name : session.Tenant.Name;
+
     public static SessionView Bind(SessionView session, TenantContext tenant) =>
-        session with { Tenant = new(tenant.Id, tenant.Code, tenant.Name) };
+        session with { Tenant = new(tenant.Id, tenant.Code, DisplayName(session, tenant)) };
 
     public static ClaimsPrincipal Principal(SessionView session, string stamp, TenantContext tenant)
     {
@@ -23,7 +27,7 @@ public static class TenantSession
             new(ClaimTypes.NameIdentifier, session.Id.ToString()), new(ClaimTypes.Name, session.Username),
             new("must_change_password", session.MustChangePassword ? "true" : "false"), new("stamp", stamp), new(ClaimTypes.Role, session.Role),
             new(TenantIdClaim, tenant.Id.ToString()), new(TenantCodeClaim, tenant.Code),
-            new(BindingClaim, tenant.BindingVersion), new("tenant_name", tenant.Name)
+            new(BindingClaim, tenant.BindingVersion), new("tenant_name", DisplayName(session, tenant))
         };
         claims.AddRange(session.Permissions.Select(p => new Claim("permission", p)));
         return new(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));

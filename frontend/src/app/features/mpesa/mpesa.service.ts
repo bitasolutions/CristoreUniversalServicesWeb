@@ -16,7 +16,9 @@ export interface BulkMatchRow {
   account: string | null; customerName: string | null; year: number; month: number | null; ready: boolean; reason: string; matchRevision: number;
 }
 export interface BulkMatchItem { id: number; account: string; month: number | null; expectedTransactionNumber: string; expectedAmount: number; expectedMatchRevision: number }
-export interface BulkMatchResult { matched: number; skipped: { id: number; transactionNumber: string; reason: string }[] }
+export interface BulkMatchSkip { id: number; transactionNumber: string; reason: string }
+/** receipts: absent when receipts on manual matching are off. */
+export interface BulkMatchResult { matched: number; skipped: BulkMatchSkip[]; receipts?: { sending: number; notSent: BulkMatchSkip[] } | null }
 
 /** M09 M-Pesa API: payments (filter, page, Excel, delete unmatched with a reason) and raw messages. */
 @Injectable({ providedIn: 'root' })

@@ -105,6 +105,8 @@ public sealed partial class SqlBillingStore
 
         var matched = 0;
         var skipped = new List<BulkMatchSkip>();
+        var receiptsOn = false; var sending = 0;
+        var notSent = new List<BulkMatchSkip>();
         await using var c = await Open(ct);
         foreach (var item in items)
         {
@@ -112,8 +114,12 @@ public sealed partial class SqlBillingStore
             await using var tx = await c.BeginTransactionAsync(ct);
             try
             {
-                var reason = await BulkMatchOne(c, tx, item, actor, ct);
-                if (reason is null) { await tx.CommitAsync(ct); matched++; }
+                var (reason, receipt) = await BulkMatchOne(c, tx, item, actor, ct);
+                if (reason is null)
+                {
+                    await tx.CommitAsync(ct); matched++;
+                    if (receipt is not null) { receiptsOn = true; if (receipt.Sending) sending++; else notSent.Add(new(item.Id, item.ExpectedTransactionNumber, receipt.Reason ?? "")); }
+                }
                 else { await tx.RollbackAsync(ct); skipped.Add(new(item.Id, item.ExpectedTransactionNumber, reason)); }
             }
             catch (Exception e) when (e is ArgumentException or ConcurrencyConflictException)
@@ -122,36 +128,36 @@ public sealed partial class SqlBillingStore
                 skipped.Add(new(item.Id, item.ExpectedTransactionNumber, e.Message));
             }
         }
-        return new(matched, skipped);
+        return new(matched, skipped, receiptsOn ? new BulkReceiptSummary(sending, notSent) : null);
     }
 
-    /// <summary>One ticked payment; null when posted, otherwise the reason it was skipped (the caller rolls back).</summary>
-    private async Task<string?> BulkMatchOne(SqlConnection c, DbTransaction tx, BulkMatchItem item, Actor actor, CancellationToken ct)
+    /// <summary>One ticked payment: Reason null when posted (with what happened to its receipt), otherwise why it was skipped (the caller rolls back).</summary>
+    private async Task<(string? Reason, ReceiptNotice? Receipt)> BulkMatchOne(SqlConnection c, DbTransaction tx, BulkMatchItem item, Actor actor, CancellationToken ct)
     {
         await BillingLock.Take(c, tx, ct);
         var s = await c.QuerySingleOrDefaultAsync<BulkSource>(new CommandDefinition(
             $"SELECT {BulkColumns} FROM dbo.mpesa_details WITH (UPDLOCK, HOLDLOCK) WHERE idvouchermpesa=@Id", new { item.Id }, tx, cancellationToken: ct));
-        if (s is null) return "The payment is no longer in the M-Pesa list";
-        if (s.Status == 1) return "Already matched";
+        if (s is null) return ("The payment is no longer in the M-Pesa list", null);
+        if (s.Status == 1) return ("Already matched", null);
         if (await c.ExecuteScalarAsync<int>(new CommandDefinition("""
             SELECT COUNT(*) FROM dbo.mpesa_billing_payment m
             WHERE m.mpesaid=@Id AND NOT EXISTS (SELECT 1 FROM dbo.regular_payment_reversal r WHERE r.paymentid=m.paymentid)
-            """, new { item.Id }, tx, cancellationToken: ct)) > 0) return "Already matched";
+            """, new { item.Id }, tx, cancellationToken: ct)) > 0) return ("Already matched", null);
         if (s.Amount is null || s.Amount != item.ExpectedAmount || !string.Equals(s.TransactionNumber, item.ExpectedTransactionNumber, StringComparison.Ordinal)
             || s.MatchRevision != item.ExpectedMatchRevision)
-            return "Changed since the list was made; find matches again";
+            return ("Changed since the list was made; find matches again", null);
 
         var found = await FindCustomer(c, tx, AsPending(s, await TenantPaybill(c, tx, ct)), ct);
         if (found.Customer is not { } customer || !string.Equals(customer.Account, item.Account, StringComparison.OrdinalIgnoreCase))
-            return "The customer match changed; match it by hand";
+            return ("The customer match changed; match it by hand", null);
 
         var today = Today;
         var month = item.Month;
         if (month is null)
         {
             var (billed, open) = await OpenMonths(c, tx, customer.Account, today.Year, ct);
-            if (!billed) return $"No {today.Year} billing";
-            if (open.Count == 0) return $"No unpaid billed month in {today.Year}";
+            if (!billed) return ($"No {today.Year} billing", null);
+            if (open.Count == 0) return ($"No unpaid billed month in {today.Year}", null);
             month = open[0];
         }
         var payment = await PostMatch(c, tx, s.Id, s.TransactionNumber, s.Amount.Value, customer.Account,
@@ -160,6 +166,6 @@ public sealed partial class SqlBillingStore
             new { paymentId = payment.Id, payment.Number, payment.Account, payment.Year, payment.Month, payment.Date, payment.Amount, s.TransactionNumber, s.EntryDate, bulk = true }, ct);
         await AutomationLogSql.Write(c, tx, new(AutomationKinds.Match, "done", customer.Id, customer.Account, s.Tel, s.TransactionNumber,
             $"Matched to {customer.Account} {customer.Name} for {BillingRules.MonthName(month.Value)} {today.Year} by {found.Reason} (Match several)", actor.Id), clock, ct);
-        return null;
+        return (null, payment.Receipt);
     }
 }

@@ -13,13 +13,13 @@ namespace CristoreServicesManagement.Infrastructure.SqlServer;
 /// </summary>
 internal static class ReceiptSql
 {
-    private sealed record Company(bool SendPaymentReceipt, bool AutoMatch, string Name, string Tel);
+    private sealed record Company(bool SendPaymentReceipt, bool ManualMatchReceipt, bool AutoMatch, string Name, string Tel);
     private sealed record Payment(string TransactionNumber, string? Tel, string? Name, decimal? Amount);
     private sealed record Payer(int Id, string Account, string Name, string? Contact1, bool SmsAllowed, string? SystemAccountNo);
 
     private static Task<Company?> ReadCompany(SqlConnection c, DbTransaction tx, CancellationToken ct) =>
         c.QuerySingleOrDefaultAsync<Company>(new CommandDefinition("""
-            SELECT TOP (1) ISNULL(SendPaymentReceipt,0) AS SendPaymentReceipt, AutoMatch, ISNULL(name,'') AS Name, ISNULL(contact,'') AS Tel
+            SELECT TOP (1) ISNULL(SendPaymentReceipt,0) AS SendPaymentReceipt, ManualMatchReceipt, AutoMatch, ISNULL(name,'') AS Name, ISNULL(contact,'') AS Tel
             FROM dbo.company_details ORDER BY idcompany
             """, transaction: tx, cancellationToken: ct));
 
@@ -31,6 +31,13 @@ internal static class ReceiptSql
             SELECT transaction_number AS TransactionNumber, NULLIF(LTRIM(RTRIM(tel)),'') AS Tel, NULLIF(LTRIM(RTRIM(customer_name)),'') AS Name, amount AS Amount
             FROM dbo.mpesa_details WHERE idvouchermpesa = @mpesaId
             """, new { mpesaId }, tx, cancellationToken: ct));
+
+    /// <summary>Settings refusal when a receipt switch is turned on without the template.</summary>
+    public static readonly string MissingTemplate = $"Create an SMS template titled {MessageTemplateRules.PaymentReceiptTitle} in Messages › Message templates first.";
+
+    /// <summary>True when the PAYMENT RECEIPT SMS template exists and has text (required to turn either receipt switch on).</summary>
+    public static async Task<bool> HasReceiptTemplate(SqlConnection c, DbTransaction tx, CancellationToken ct) =>
+        !string.IsNullOrWhiteSpace(await Template(c, tx, MessageTemplateRules.PaymentReceiptTitle, ct));
 
     private static Task<string?> Template(SqlConnection c, DbTransaction tx, string title, CancellationToken ct) =>
         c.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
@@ -45,19 +52,22 @@ internal static class ReceiptSql
     }
 
     /// <summary>
-    /// Receipt for a matched payment when "Send payment receipt" is on. Paybill: the matched customer's tel number. Buy Goods: the paying
-    /// number when it is a real mobile, else the customer's. Refusals (SMS not allowed, no template, no mobile) are queued as skipped and logged.
+    /// Receipt for a matched payment when its switch is on: "Send receipts for automatic matches" (SendPaymentReceipt) for automatic
+    /// matching, "Send receipts when matching by hand" (ManualMatchReceipt) for a manual match or Match several. Paybill: the matched
+    /// customer's tel number. Buy Goods: the paying number when it is a real mobile, else the customer's. Refusals (SMS not allowed, no
+    /// template, no mobile) are queued as skipped and logged. Returns what happened, for the screen; null when the switch is off.
     /// </summary>
-    public static async Task EnqueueReceipt(SqlConnection c, DbTransaction tx, TimeProvider clock, int mpesaId, RegularPaymentView paid, CancellationToken ct)
+    public static async Task<ReceiptNotice?> EnqueueReceipt(SqlConnection c, DbTransaction tx, TimeProvider clock, int mpesaId, RegularPaymentView paid,
+        bool automatic, CancellationToken ct)
     {
         var company = await ReadCompany(c, tx, ct);
-        if (company is not { SendPaymentReceipt: true }) return;
+        if (company is null || !(automatic ? company.SendPaymentReceipt : company.ManualMatchReceipt)) return null;
         var payment = await ReadPayment(c, tx, mpesaId, ct);
         var customer = await c.QuerySingleOrDefaultAsync<Payer>(new CommandDefinition("""
             SELECT idcustomer AS Id, account AS Account, ISNULL(name,'') AS Name, contact1 AS Contact1, ISNULL(smsallowed,0) AS SmsAllowed, SystemAccountNo
             FROM dbo.customer WHERE account = @account
             """, new { account = StoreSql.Ansi(paid.Account, 45) }, tx, cancellationToken: ct));
-        if (payment is null || customer is null) return;
+        if (payment is null || customer is null) return null;
 
         // A simulated payment saved for real (M26) sends its receipt to the number the tester entered, never to the customer.
         var mobile = await SimulatedSmsTo(c, tx, payment.TransactionNumber, ct)
@@ -79,9 +89,14 @@ internal static class ReceiptSql
             skip = SmsReminderRules.Measure(message).Error;
         }
 
-        if (!await Insert(c, tx, clock, mpesaId, payment.TransactionNumber, customer.Account, customer.Id, mobile, message, "receipt", skip is null ? "pending" : "skipped", skip, ct)) return;
+        if (!await Insert(c, tx, clock, mpesaId, payment.TransactionNumber, customer.Account, customer.Id, mobile, message, "receipt", skip is null ? "pending" : "skipped", skip, ct))
+            return new(false, null, "A receipt was already sent for this payment.");
         if (skip is not null)
+        {
             await AutomationLogSql.Write(c, tx, new(AutomationKinds.Receipt, "skipped", customer.Id, customer.Account, mobile ?? customer.Contact1, payment.TransactionNumber, skip, null), clock, ct);
+            return new(false, null, skip);
+        }
+        return new(true, PaymentIntakeRules.RealPhone(mobile) ?? mobile, null);
     }
 
     /// <summary>

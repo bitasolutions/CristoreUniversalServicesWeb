@@ -183,6 +183,6 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
     }
 
     /// <summary>M24: the receipt is queued in the matching transaction, so a match that rolls back queues nothing.</summary>
-    private Task EnqueueReceipt(SqlConnection c, DbTransaction tx, int mpesaId, RegularPaymentView payment, CancellationToken ct) =>
-        ReceiptSql.EnqueueReceipt(c, tx, clock, mpesaId, payment, ct);
+    private Task<ReceiptNotice?> EnqueueReceipt(SqlConnection c, DbTransaction tx, int mpesaId, RegularPaymentView payment, bool automatic, CancellationToken ct) =>
+        ReceiptSql.EnqueueReceipt(c, tx, clock, mpesaId, payment, automatic, ct);
 }
