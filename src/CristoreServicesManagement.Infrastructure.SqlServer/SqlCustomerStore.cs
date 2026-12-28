@@ -210,6 +210,44 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
         return after;
     }
 
+    public async Task<CustomerView?> UpdateContact(int id, CustomerContactUpdate update, Actor actor, CancellationToken ct)
+    {
+        if (update is null) throw new ArgumentException("The tel number is required.");
+        await using var c = await Open(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var before = await Load(c, tx, id, ct, locked: true);
+        if (before is null) { await tx.RollbackAsync(ct); return null; }
+        var stored = before.Contact1?.Trim() ?? "";
+        if (!string.Equals(stored, (update.OriginalContact1 ?? "").Trim(), StringComparison.Ordinal))
+        { await tx.RollbackAsync(ct); throw new ConcurrencyConflictException("This customer was changed since you opened it. Reload it and try again."); }
+        // Only the number is checked: 07 form, not the second tel, not used by another customer. The rest of the row is left as it is.
+        var contact1 = CustomerRules.NormalizePhone(update.Contact1, "Tel number", stored);
+        if (contact1.Length == 0) throw new ArgumentException("Enter the tel number.");
+        var key = CustomerRules.PhoneKey(contact1) ?? contact1;
+        if (key != (CustomerRules.PhoneKey(stored) ?? stored))
+        {
+            var second = before.Contact2?.Trim() ?? "";
+            if (second.Length > 0 && key == (CustomerRules.PhoneKey(second) ?? second)) throw new ArgumentException("Tel number must differ from the second tel number.");
+            await EnsurePhonesFree(c, tx, id, [contact1], contact1, ct);
+        }
+        var name = (update.Name ?? "").Trim();
+        if (name.Length == 0) name = before.Name;
+        if (name.Length > 100) throw new ArgumentException("Name: up to 100 characters.");
+        // An ID number is taken only when none is stored; a required one must then be given.
+        var idNo = before.IdNo;
+        if (string.IsNullOrWhiteSpace(before.IdNo))
+        {
+            idNo = SystemAccountRules.NormalizeIdNo(update.IdNo);
+            await EnsureIdNo(c, tx, id, idNo, ct);
+        }
+        await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.customer SET name=@name,contact1=@contact1,IdNo=@idNo WHERE idcustomer=@id",
+            new { id, name = Ansi(name, 100), contact1 = Ansi(contact1, 10), idNo }, tx, cancellationToken: ct));
+        var after = (await Load(c, tx, id, ct))!;
+        await Audit(c, tx, actor, "CustomerContactUpdated", id, new { before = new { before.Name, before.Contact1, before.IdNo }, after = new { after.Name, after.Contact1, after.IdNo } }, ct);
+        await tx.CommitAsync(ct);
+        return after;
+    }
+
     private static CustomerRules.Values Normalize(CustomerInput x) => CustomerRules.Normalize(x.Name, x.MpesaName, x.Contact1, x.Contact2, x.Status,
         x.AccountDate, x.Category, x.EstateId, x.HouseNo, x.Road, x.PaymentPeriod, x.Charges, x.PreviousPayDate, x.OpeningBalance,
         x.SmsAllowed, x.WhatsAppAllowed, x.FirstPaymentMonth);

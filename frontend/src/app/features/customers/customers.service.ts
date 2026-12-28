@@ -33,4 +33,8 @@ export class CustomersService {
   update(id: number, original: CustomerInput, changes: CustomerInput): Promise<Customer> {
     return this.api.request<Customer>(`/customers/${id}`, { original, changes }, 'PUT');
   }
+  /** Changes only the tel (checked), the name (blank keeps it) and a missing ID number; 409 if the tel changed since loaded. */
+  updateContact(id: number, input: { originalContact1: string; contact1: string; name: string; idNo: string | null }): Promise<Customer> {
+    return this.api.request<Customer>(`/customers/${id}/contact`, input, 'PUT');
+  }
 }

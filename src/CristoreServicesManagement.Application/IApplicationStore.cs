@@ -42,6 +42,8 @@ public interface ICustomerStore
     Task<CustomerView> Create(CustomerInput input, Actor actor, CancellationToken ct);
     /// <returns>null when not found; throws ConcurrencyConflictException when changed since loaded.</returns>
     Task<CustomerView?> Update(int id, CustomerUpdate update, Actor actor, CancellationToken ct);
+    /// <summary>Changes only name / tel / a missing required ID number; checks only those. null when not found; 409 when the tel changed since loaded.</summary>
+    Task<CustomerView?> UpdateContact(int id, CustomerContactUpdate update, Actor actor, CancellationToken ct);
 }
 
 /// <summary>M05 opening balances on canonical dbo.balance (desktop GeneralList + CustomerOpeningBalance port), one year row at a time.</summary>

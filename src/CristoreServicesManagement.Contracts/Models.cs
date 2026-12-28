@@ -20,6 +20,8 @@ public sealed record CustomerView(int Id, string Account, string Name, string? M
     decimal Charges, DateTime? PreviousPayDate, decimal CurrentBalance, bool SmsAllowed, bool WhatsAppAllowed, string FirstPaymentMonth,
     string? IdNo = null, string? SystemAccountNo = null);
 public sealed record CustomerUpdate(CustomerInput Original, CustomerInput Changes);
+/// <summary>Quick fix from the SMS screen: tel (validated), name (blank keeps it) and an ID number only when the company requires one and none is stored.</summary>
+public sealed record CustomerContactUpdate(string? OriginalContact1, string? Contact1, string? Name, string? IdNo);
 public sealed record CustomerPage(IReadOnlyList<CustomerView> Items, int Total);
 /// <summary>NextAccount is indicative only; the server assigns the real account at save.</summary>
 public sealed record CustomerDefaults(string NextAccount, DateTime Today, string FirstPaymentMonth);
