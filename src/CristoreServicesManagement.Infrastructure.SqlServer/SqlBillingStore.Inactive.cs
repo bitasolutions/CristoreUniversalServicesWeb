@@ -52,7 +52,7 @@ public sealed partial class SqlBillingStore
             "SELECT account AS Account, ISNULL(status,'') AS Status FROM dbo.customer WITH (UPDLOCK, HOLDLOCK) WHERE idcustomer=@customerId",
             new { customerId }, tx, cancellationToken: ct));
         if (customer is null) return null;
-        if (customer.Status == "Active") throw new ConcurrencyConflictException("The customer is already active.");
+        if (string.Equals(customer.Status.Trim(), "Active", StringComparison.OrdinalIgnoreCase)) throw new ConcurrencyConflictException("The customer is already active.");
         await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.customer SET status='Active' WHERE idcustomer=@customerId",
             new { customerId }, tx, cancellationToken: ct));
         var years = await c.QueryAsync<int>(new CommandDefinition("SELECT DISTINCT [year] FROM dbo.billing_run WHERE [year] >= @first ORDER BY [year]",

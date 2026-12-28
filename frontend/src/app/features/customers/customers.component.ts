@@ -3,6 +3,8 @@ import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular
 import { ColumnDirective, ColumnsDirective, GridComponent, GroupService, GroupSettingsModel, RecordDoubleClickEventArgs, ReorderService, ResizeService, RowDataBoundEventArgs, SortEventArgs, SortService } from '@syncfusion/ej2-angular-grids';
 import { ApiError, Customer, Estate } from '../../api';
 import { AuthService } from '../../core/auth.service';
+import { DialogService } from '../../shared/dialog.service';
+import { BillingService } from '../billing/billing.service';
 import { IconComponent } from '../../shared/icon.component';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
 import { CustomerDialogComponent, PERIODS } from './customer-dialog.component';
@@ -45,6 +47,7 @@ const PAGE = 15;
     </header>
     <section class="mx-4 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-slate-300 bg-white" aria-label="Customers list">
       <app-records-pager [loaded]="items().length" [total]="total()" [hasMore]="items().length < (total() ?? 0)" [busy]="loading()" (more)="more()" />
+      @if (notice()) { <p class="shrink-0 border-b border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900" role="status">{{ notice() }}</p> }
       @if (error()) {
         <div class="flex shrink-0 items-center gap-3 px-3 py-2 text-sm text-red-800" role="alert">{{ error() }}<button type="button" class="secondary" (click)="reload()">Try again</button></div>
       }
@@ -67,8 +70,8 @@ const PAGE = 15;
             <e-column field="status" headerText="Status" width="100" [allowGrouping]="false"><ng-template #template let-c><span class="rounded-full px-2 py-0.5 text-xs" [class]="c.status === 'Active' ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-600'">{{ c.status }}</span></ng-template></e-column>
             <e-column field="charges" headerText="Charges" width="110" textAlign="Right" format="N2" [allowGrouping]="false"></e-column>
             <e-column field="currentBalance" headerText="Opening bal." width="125" textAlign="Right" format="N2" [allowGrouping]="false"></e-column>
-            <e-column headerText="Actions" width="115" [allowGrouping]="false" [allowSorting]="false">
-              <ng-template #template let-c>@if (canStatement()) { <button type="button" class="row-action" (click)="statementAccount.set(c.account)" title="Customer statement" [attr.aria-label]="'Customer statement for ' + c.name"><app-icon name="balance" class="h-4 w-4" /></button> }<button type="button" class="row-action" (click)="openCustomer(c)" [attr.title]="canWrite() ? 'Edit' : 'View'" [attr.aria-label]="(canWrite() ? 'Edit customer ' : 'View customer ') + c.name"><app-icon [name]="canWrite() ? 'edit' : 'view'" class="h-4 w-4" /></button></ng-template>
+            <e-column headerText="Actions" width="200" [allowGrouping]="false" [allowSorting]="false">
+              <ng-template #template let-c>@if (canStatement()) { <button type="button" class="row-action" (click)="statementAccount.set(c.account)" title="Customer statement" [attr.aria-label]="'Customer statement for ' + c.name"><app-icon name="balance" class="h-4 w-4" /></button> }<button type="button" class="row-action" (click)="openCustomer(c)" [attr.title]="canWrite() ? 'Edit' : 'View'" [attr.aria-label]="(canWrite() ? 'Edit customer ' : 'View customer ') + c.name"><app-icon [name]="canWrite() ? 'edit' : 'view'" class="h-4 w-4" /></button>@if (canWrite() && c.status === 'InActive') { <button type="button" class="secondary ml-1 border-emerald-400 bg-emerald-50 px-2 py-0.5 text-xs text-emerald-900 hover:bg-emerald-100" [disabled]="reactivating() !== null" title="Set Active again and add the year rows and bills they missed" [attr.aria-label]="'Reactivate ' + c.name" (click)="reactivate(c)">{{ reactivating() === c.id ? 'Reactivating…' : 'Reactivate' }}</button> }</ng-template>
             </e-column>
           </e-columns>
           <ng-template #emptyRecordTemplate><span role="status">{{ loading() ? 'Loading customers…' : error() ? 'Customers could not be loaded. Try again.' : filtered() ? 'No customers match the current filters.' : 'No customers yet.' }}</span></ng-template>
@@ -97,6 +100,10 @@ export class CustomersComponent implements OnInit, OnDestroy {
   readonly total = signal<number | null>(null);
   readonly loading = signal(false);
   readonly error = signal('');
+  readonly notice = signal('');
+  readonly reactivating = signal<number | null>(null);
+  private readonly billing = inject(BillingService);
+  private readonly dialogs = inject(DialogService);
   readonly search = signal('');
   readonly status = signal('Active');
   readonly estateId = signal<number | null>(null);
@@ -131,6 +138,20 @@ export class CustomersComponent implements OnInit, OnDestroy {
 
   /** Reset paging and load the first page; stale responses from earlier filters are ignored. */
   async reload(): Promise<void> { await this.fetch(0); }
+
+  /** M32: InActive → Active, adding the year rows and bills they missed (server-side, under the billing lock). */
+  async reactivate(c: Customer): Promise<void> {
+    if (this.reactivating() !== null) return;
+    const ok = await this.dialogs.confirm(`Reactivate ${c.name}?`, 'They become Active and their missed year rows and bills are added.', 'Reactivate', 'Not now');
+    if (!ok) return;
+    this.reactivating.set(c.id); this.notice.set(''); this.error.set('');
+    try {
+      const r = await this.billing.reactivate(c.id);
+      this.notice.set(`${c.name} is active again. ` + (r.yearsAdded.length ? `Added: ${r.yearsAdded.join(', ')}.` : 'No year rows were needed.'));
+      await this.reload();
+    } catch (error) { this.error.set(error instanceof ApiError ? (error.detail || error.message) : 'The customer could not be reactivated.'); }
+    finally { this.reactivating.set(null); }
+  }
   async more(): Promise<void> { if (!this.loading()) await this.fetch(this.items().length); }
 
   private async fetch(skip: number): Promise<void> {

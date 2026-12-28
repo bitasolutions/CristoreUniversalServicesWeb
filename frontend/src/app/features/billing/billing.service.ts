@@ -3,7 +3,9 @@ import { Api, Estate } from '../../api';
 import { PdfHeader } from '../../shared/pdf/pdf-renderer.service';
 
 /** M13 regular-customer billing: preview and generate a year, run log, payments with what they updated, reversal. The server validates and audits. */
-export const BILLING_FLAGS = ['Credit carried', 'Paid nothing', 'Missing bills'] as const;
+export const BILLING_FLAGS = ['Credit carried', 'Paid nothing', 'No payment 12 months', 'Missing bills'] as const;
+/** M32: owing and nothing paid in the 12 months up to today; the Generate box can leave them out and set them InActive. */
+export const NO_RECENT_PAYMENT = 'No payment 12 months';
 export type BillingFlag = typeof BILLING_FLAGS[number];
 export interface BillingPreviewLine {
   account: string; name: string; estateName: string | null; houseNo: string; charges: number; startingMonth: number;
@@ -11,8 +13,13 @@ export interface BillingPreviewLine {
 }
 export interface BillingPreview {
   year: number; items: BillingPreviewLine[]; total: number; customers: number; billLines: number; totalBf: number; flagCounts: Record<string, number>;
+  /** With the exclude box ticked: how many would be set InActive (left out of the totals). */
+  toInactivate: number;
 }
-export interface BillingRun { id: number; year: number; username: string; recordedUtc: string; customers: number; rowsCreated: number; billLines: number; totalBf: number }
+export interface BillingRun { id: number; year: number; username: string; recordedUtc: string; customers: number; rowsCreated: number; billLines: number; totalBf: number; inactivated: number }
+export interface BillingRunInactiveLine { customerId: number | null; account: string; name: string; newBf: number; status: string; reactivatedUtc: string | null; reactivatedBy: string | null }
+export interface BillingRunInactivePage { items: BillingRunInactiveLine[]; total: number }
+export interface CustomerReactivation { customerId: number; account: string; yearsAdded: number[] }
 export interface BillingRunList { items: BillingRun[]; total: number }
 export interface BillingRunLine {
   account: string; name: string; balanceId: number; rowCreated: boolean; billLines: number; startingMonth: number;
@@ -89,8 +96,9 @@ export class BillingService {
   private readonly api = inject(Api);
 
   estateOptions(): Promise<Estate[]> { return this.api.request<Estate[]>('/billing/estate-options'); }
-  preview(year: number, estateId: number | null, flag: string, skip: number, take: number): Promise<BillingPreview> {
+  preview(year: number, estateId: number | null, flag: string, skip: number, take: number, excludeUnpaid = false): Promise<BillingPreview> {
     const q = new URLSearchParams({ year: String(year), skip: String(skip), take: String(take) });
+    if (excludeUnpaid) q.set('excludeUnpaid', 'true');
     if (estateId !== null) q.set('estateId', String(estateId));
     if (flag) q.set('flag', flag);
     return this.api.request<BillingPreview>(`/billing/preview?${q}`);
@@ -122,7 +130,12 @@ export class BillingService {
     if (f.account) q.set('account', f.account);
     return this.api.request<PaymentEntryPage>(`/billing/entries?${q}`);
   }
-  generate(year: number): Promise<BillingRun> { return this.api.request<BillingRun>('/billing/runs', { year }); }
+  generate(year: number, excludeUnpaid = false): Promise<BillingRun> { return this.api.request<BillingRun>('/billing/runs', { year, excludeUnpaid }); }
+  runInactive(id: number, skip: number, take: number): Promise<BillingRunInactivePage> {
+    return this.api.request<BillingRunInactivePage>(`/billing/runs/${id}/inactive?skip=${skip}&take=${take}`);
+  }
+  /** M32: InActive → Active, adding the rows and bills of the billed years they missed (customers.write). */
+  reactivate(customerId: number): Promise<CustomerReactivation> { return this.api.request<CustomerReactivation>(`/customers/${customerId}/reactivate`, {}); }
   runs(skip: number, take: number): Promise<BillingRunList> { return this.api.request<BillingRunList>(`/billing/runs?skip=${skip}&take=${take}`); }
   run(id: number, search: string, skip: number, take: number): Promise<BillingRunPage> {
     const q = new URLSearchParams({ skip: String(skip), take: String(take) });
