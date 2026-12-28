@@ -2,6 +2,7 @@ import { Component, effect, inject, input, output, signal, untracked } from '@an
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { ApiError, Customer, CustomerInput } from '../../api';
 import { DialogComponent } from '../../shared/dialog.component';
+import { AutomationService } from '../automation/automation.service';
 import { CustomersService } from '../customers/customers.service';
 import { PHONE_FORMAT, phoneKey } from '../customers/phone';
 
@@ -22,9 +23,13 @@ const day = (value: string | null | undefined) => (value ? value.slice(0, 10) : 
           @if (bad('name')) { <span class="field-error">Enter the client name.</span> }
         </label>
         <label>Tel number<span class="text-red-600" aria-hidden="true"> *</span>
-          <input class="mt-1" formControlName="contact1" maxlength="16" inputmode="tel" autocomplete="off" (blur)="checkPhone()"
+          <input class="mt-1" formControlName="contact1" maxlength="10" inputmode="tel" autocomplete="off" (blur)="checkPhone()"
             [attr.aria-invalid]="bad('contact1') || !!phoneNote()" aria-describedby="client-quick-edit-tel" />
           <span id="client-quick-edit-tel" class="field-error" [class.hidden]="!phoneNote() && !bad('contact1')" role="status">{{ phoneNote() || phoneFormat }}</span>
+        </label>
+        <label>ID number@if (idRequired()) {<span class="text-red-600" aria-hidden="true"> *</span>}
+          <input class="mt-1 uppercase" formControlName="idNo" maxlength="11" autocomplete="off" [attr.aria-invalid]="bad('idNo')" />
+          @if (bad('idNo')) { <span class="field-error">{{ form.controls.idNo.hasError('required') ? 'Enter the ID number.' : 'Up to 11 letters, digits, / or -.' }}</span> }
         </label>
         @if (error()) { <p role="alert" class="text-sm text-red-800">{{ error() }}</p> }
       </form>
@@ -38,6 +43,9 @@ const day = (value: string | null | undefined) => (value ? value.slice(0, 10) : 
 })
 export class ClientQuickEditComponent {
   private readonly customers = inject(CustomersService);
+  private readonly automation = inject(AutomationService);
+  /** Company setting "Require ID number"; the server enforces it on save either way. */
+  readonly idRequired = signal(false);
   /** The client to edit; null keeps the dialog closed. */
   readonly customerId = input<number | null>(null);
   readonly saved = output<Customer>();
@@ -58,14 +66,15 @@ export class ClientQuickEditComponent {
   };
   readonly form = new FormGroup({
     name: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(100), Validators.pattern(/\S/)] }),
-    contact1: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(16), Validators.pattern(/\S/), this.phoneRule] })
+    contact1: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(10), Validators.pattern(/\S/), this.phoneRule] }),
+    idNo: new FormControl('', { nonNullable: true, validators: [Validators.maxLength(11), Validators.pattern(/^[A-Za-z0-9/\- ]*$/)] })
   });
 
   constructor() {
     effect(() => { const id = this.customerId(); untracked(() => { if (id !== null) void this.load(); else this.reset(); }); });
   }
 
-  bad(name: 'name' | 'contact1'): boolean { const c = this.form.controls[name]; return c.invalid && (c.touched || this.submitted()); }
+  bad(name: 'name' | 'contact1' | 'idNo'): boolean { const c = this.form.controls[name]; return c.invalid && (c.touched || this.submitted()); }
 
   async load(): Promise<void> {
     const id = this.customerId(); if (id === null) return;
@@ -73,7 +82,7 @@ export class ClientQuickEditComponent {
     const ticket = ++this.ticket;
     this.busy.set(true); this.form.disable();
     try {
-      const c = await this.customers.get(id);
+      const [c, settings] = await Promise.all([this.customers.get(id), this.automation.settings().catch(() => null)]);
       if (ticket !== this.ticket) return;
       this.original = {
         name: c.name, mpesaName: c.mpesaName ?? '', contact1: c.contact1, contact2: c.contact2, status: c.status, accountDate: day(c.accountDate),
@@ -83,7 +92,11 @@ export class ClientQuickEditComponent {
       };
       this.customer.set(c);
       this.form.enable();
-      this.form.reset({ name: c.name, contact1: c.contact1 ?? '' });
+      this.idRequired.set(settings?.requireIdNo ?? false);
+      const idControl = this.form.controls.idNo;
+      idControl.setValidators([Validators.maxLength(11), Validators.pattern(/^[A-Za-z0-9/\- ]*$/), ...(this.idRequired() ? [Validators.required, Validators.pattern(/\S/)] : [])]);
+      // Stored +254 / 254 numbers are shown (and saved) in 07 form so they fit the 10-digit field.
+      this.form.reset({ name: c.name, contact1: phoneKey(c.contact1) ?? c.contact1 ?? '', idNo: c.idNo ?? '' });
     } catch (e) {
       if (ticket === this.ticket) this.error.set(e instanceof ApiError && e.status === 404 ? 'This client is no longer available.' : this.text(e, 'The client could not be loaded.'));
     } finally { if (ticket === this.ticket) this.busy.set(false); }
@@ -111,8 +124,8 @@ export class ClientQuickEditComponent {
     this.submitted.set(true); this.error.set(''); this.form.markAllAsTouched();
     if (this.form.invalid) return;
     const v = this.form.getRawValue();
-    const changes: CustomerInput = { ...original, name: v.name.trim(), contact1: v.contact1.trim() };
-    if (changes.name === original.name && changes.contact1 === original.contact1) { this.close(); return; }
+    const changes: CustomerInput = { ...original, name: v.name.trim(), contact1: v.contact1.trim(), idNo: v.idNo.trim() };
+    if (changes.name === original.name && changes.contact1 === original.contact1 && changes.idNo === original.idNo) { this.close(); return; }
     this.busy.set(true);
     try {
       const result = await this.customers.update(id, original, changes);
@@ -128,7 +141,7 @@ export class ClientQuickEditComponent {
 
   private reset(): void {
     this.ticket++; this.customer.set(null); this.original = null; this.error.set(''); this.conflict.set(false);
-    this.phoneNote.set(''); this.submitted.set(false); this.busy.set(false); this.form.reset({ name: '', contact1: '' });
+    this.phoneNote.set(''); this.submitted.set(false); this.busy.set(false); this.form.reset({ name: '', contact1: '', idNo: '' });
   }
   private text(e: unknown, fallback: string): string { return e instanceof ApiError ? e.detail || e.message : fallback; }
 }
