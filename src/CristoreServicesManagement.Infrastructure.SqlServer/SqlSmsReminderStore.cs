@@ -290,20 +290,18 @@ public sealed partial class SqlSmsReminderStore(ITenantConnectionFactory connect
             await tx.CommitAsync(ct); // durable claim BEFORE HTTP; never hold a database transaction over the gateway call
             if (blocked is not null) return (true, next.Id);
         }
-        string state; string description;
+        string state; string description; string? messageId = null;
         try
         {
             var result = await sender.Send(next.Mobile!, next.Message, saved.ConfigVersion, ct);
-            state = result.State;
-            description = state switch { "Accepted" => "Accepted by the SMS API; delivery is not confirmed.",
-                "Rejected" => "The SMS API rejected the message. It will not be retried.", _ => "The gateway outcome is unknown. Check with the provider before any new send." };
+            state = result.State; description = OutcomeText(state); messageId = result.MessageId;
         }
         catch (ArgumentException) { state = "Blocked"; description = "The SMS configuration changed or is unavailable. No HTTP send was attempted."; }
         catch (Exception e) when (e is OperationCanceledException or HttpRequestException)
         { state = "Unknown"; description = "The gateway outcome is unknown. Check with the provider before any new send."; }
         // Complete after cancellation too. A process/write failure leaves Dispatching, which is never resent.
-        await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.sms_reminder_item SET state=@state,description=@description,finishedutc=@now WHERE id=@itemId AND state='Dispatching'",
-            new { state, description, now = Now, itemId = next.Id }, cancellationToken: CancellationToken.None));
+        await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.sms_reminder_item SET state=@state,description=@description,finishedutc=@now,messageid=@messageId WHERE id=@itemId AND state='Dispatching'",
+            new { state, description, now = Now, itemId = next.Id, messageId }, cancellationToken: CancellationToken.None));
         if (saved.Automatic)
             await LogReminder(c, null, next, state == "Accepted" ? "done" : "failed",
                 state == "Accepted" ? SentLine(next.Balance) : description, CancellationToken.None);

@@ -79,4 +79,5 @@ internal sealed class NoSms : ISmsApiSender
     public Task<SmsApiConfiguration> Configuration(CancellationToken ct) => Task.FromResult(new SmsApiConfiguration("x", "SENDER", "No gateway in this test."));
     public Task<SmsApiResult> Send(string mobile, string message, string? expectedVersion, CancellationToken ct) => throw new InvalidOperationException("No SMS expected.");
     public Task<decimal?> Balance(CancellationToken ct) => Task.FromResult<decimal?>(null);
+    public Task<IReadOnlyDictionary<int, SmsApiResult>> SendBulk(IReadOnlyList<SmsBulkMessage> messages, string? expectedVersion, CancellationToken ct) => throw new InvalidOperationException("No SMS expected.");
 }

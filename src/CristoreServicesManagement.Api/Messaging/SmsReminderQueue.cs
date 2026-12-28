@@ -13,6 +13,8 @@ public sealed class SmsReminderQueue(IServiceScopeFactory scopes, ILogger<SmsRem
 {
     private readonly Channel<bool> wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private readonly HashSet<Guid> failing = [];
+    /// <summary>Owner rule: lists with more than 10 messages waiting are sent with the provider's bulk request.</summary>
+    public const int BulkThreshold = 10;
 
     /// <summary>Starts a drain soon instead of at the next poll (called after a list is confirmed).</summary>
     public void Wake() => wake.Writer.TryWrite(true);
@@ -53,7 +55,18 @@ public sealed class SmsReminderQueue(IServiceScopeFactory scopes, ILogger<SmsRem
         var store = scope.ServiceProvider.GetRequiredService<ISmsReminderStore>();
         var processed = 0;
         foreach (var batch in await store.QueuedBatches(ct))
-            while (!ct.IsCancellationRequested && await store.DispatchNext(batch, ct)) processed++;
+            while (!ct.IsCancellationRequested)
+            {
+                // More than BulkThreshold waiting: one sendbulk request (up to 1000); otherwise one message at a time.
+                if (await store.PendingCount(batch, ct) > BulkThreshold)
+                {
+                    var handled = await store.DispatchBulk(batch, 1000, ct);
+                    if (handled == 0) break;
+                    processed += handled;
+                }
+                else if (await store.DispatchNext(batch, ct)) processed++;
+                else break;
+            }
         return processed;
     }
 }

@@ -18,14 +18,22 @@ public interface ISmsReminderStore
     Task<IReadOnlyList<Guid>> QueuedBatches(CancellationToken ct);
     /// <summary>Background sender: claims and sends one Pending recipient; false when none is left.</summary>
     Task<bool> DispatchNext(Guid id, CancellationToken ct);
+    /// <summary>Background sender: Pending recipients left in the list.</summary>
+    Task<int> PendingCount(Guid id, CancellationToken ct);
+    /// <summary>Background sender: claims up to <paramref name="max"/> Pending recipients and sends them in one bulk request. Returns recipients handled.</summary>
+    Task<int> DispatchBulk(Guid id, int max, CancellationToken ct);
 }
 
 public sealed record SmsApiConfiguration(string Version, string SenderId, string? Error);
-public sealed record SmsApiResult(string State, string Description, string Host, int SettingsId);
+public sealed record SmsApiResult(string State, string Description, string Host, int SettingsId, string? MessageId = null);
+/// <summary>One message of a sendbulk request; ClientId is sent as clientsmsid and keys the answer.</summary>
+public sealed record SmsBulkMessage(int ClientId, string Mobile, string Message);
 public interface ISmsApiSender
 {
     Task<SmsApiConfiguration> Configuration(CancellationToken ct);
     Task<SmsApiResult> Send(string mobile, string message, string? expectedVersion, CancellationToken ct);
+    /// <summary>One sendbulk request (up to 1000). One result per ClientId; never retried. Throws ArgumentException when SMS is not set up.</summary>
+    Task<IReadOnlyDictionary<int, SmsApiResult>> SendBulk(IReadOnlyList<SmsBulkMessage> messages, string? expectedVersion, CancellationToken ct);
     /// <summary>Desktop GetSmsBalanceAsync: the provider's credit, or null when SMS is not set up or the provider did not answer 200.</summary>
     Task<decimal?> Balance(CancellationToken ct);
 }
