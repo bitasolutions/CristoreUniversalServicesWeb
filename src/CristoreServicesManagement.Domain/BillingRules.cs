@@ -20,8 +20,8 @@ public static class BillingRules
             throw new ArgumentException($"Monthly payments and matching are allowed only for the current year ({today.Year}).");
     }
 
-    public const string CreditCarried = "Credit carried", PaidNothing = "Paid nothing", NewCustomer = "New customer", MissingBills = "Missing bills";
-    public static readonly string[] AllFlags = [CreditCarried, PaidNothing, NewCustomer, MissingBills];
+    public const string CreditCarried = "Credit carried", PaidNothing = "Paid nothing", NewCustomer = "New customer", MissingBills = "Missing bills", NoRecentPayment = "No payment 12 months";
+    public static readonly string[] AllFlags = [CreditCarried, PaidNothing, NewCustomer, MissingBills, NoRecentPayment];
 
     private static readonly string[] Columns = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
@@ -45,13 +45,15 @@ public static class BillingRules
     /// <summary>A customer opened during the billed year is billed from that month; anyone else from January.</summary>
     public static int StartingMonth(int year, DateTime accountDate) => accountDate.Year == year ? accountDate.Month : 1;
 
-    public static string[] Flags(bool previousYearFound, decimal newBf, decimal prevReceived, bool rowExists)
+    /// <summary>noRecentPayment: nothing (net) paid in the 12 months up to the business date; flagged only when the customer owes.</summary>
+    public static string[] Flags(bool previousYearFound, decimal newBf, decimal prevReceived, bool rowExists, bool noRecentPayment = false)
     {
         if (rowExists) return [MissingBills];
         if (!previousYearFound) return [NewCustomer];
         var flags = new List<string>();
         if (newBf < 0) flags.Add(CreditCarried);
         if (prevReceived == 0) flags.Add(PaidNothing);
+        if (noRecentPayment && newBf > 0) flags.Add(NoRecentPayment);
         return [.. flags];
     }
 

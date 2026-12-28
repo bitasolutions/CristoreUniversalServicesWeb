@@ -106,6 +106,12 @@ C|balance|october|decimal(15,0)|not null|default ((0))
 C|balance|openingbalance|decimal(15,2)|not null|default ((0.00))
 C|balance|september|decimal(15,0)|not null|default ((0))
 C|balance|year|int|not null|default ((2000))
+C|billing_run_inactive|account|varchar(45)|not null
+C|billing_run_inactive|id|int|not null|identity
+C|billing_run_inactive|newbf|decimal(10,2)|not null
+C|billing_run_inactive|reactivatedby|nvarchar(45)|null
+C|billing_run_inactive|reactivatedutc|datetime2(7)|null
+C|billing_run_inactive|runid|int|not null
 C|billing_run_line|account|varchar(45)|not null
 C|billing_run_line|balanceid|int|not null
 C|billing_run_line|billlines|int|not null
@@ -752,6 +758,7 @@ C|user|password|varchar(100)|not null
 C|user|role|varchar(45)|not null
 C|user|status|varchar(45)|not null
 C|user|username|varchar(45)|not null
+F|billing_run_inactive|runid|billing_run|id|NO_ACTION|NO_ACTION
 F|billing_run_line|runid|billing_run|id|NO_ACTION|NO_ACTION
 F|customer_receipt_allocation|invoiceid|sales_invoice|id|NO_ACTION|NO_ACTION
 F|customer_receipt_allocation|receiptid|customer_receipt|id|NO_ACTION|NO_ACTION
@@ -774,6 +781,8 @@ F|sales_invoice|customerid|customer|idcustomer|NO_ACTION|NO_ACTION
 F|sms_reminder_item|batchid|sms_reminder_batch|id|NO_ACTION|NO_ACTION
 I|automation_log|recordedutc desc
 I|balance|account,year
+I|billing_run_inactive|account
+I|billing_run_inactive|runid,id
 I|billing_run_line|runid,id
 I|billing_run|year,id
 I|customer_receipt_allocation|invoiceid
@@ -803,6 +812,7 @@ K|accounts|idaccounts
 K|annualbalances|id
 K|automation_log|id
 K|balance|idbalance
+K|billing_run_inactive|id
 K|billing_run_line|id
 K|billing_run|id
 K|broadband|idbroadband
@@ -888,6 +898,7 @@ T|annualbalances
 T|automation_log
 T|balance
 T|billing_run
+T|billing_run_inactive
 T|billing_run_line
 T|broadband
 T|cash_cust

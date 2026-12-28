@@ -482,10 +482,12 @@ app.MapGet("/api/message-templates/{id:int}", async (int id, IMessageTemplateSto
 app.MapPost("/api/message-templates", async (MessageTemplateInput input, IMessageTemplateStore store, HttpContext ctx, CancellationToken ct) => { var t = await store.Create(input, GetActor(ctx), ct); return Results.Created($"/api/message-templates/{t.Id}", t); }).RequireAuthorization("messages.write");
 app.MapPut("/api/message-templates/{id:int}", async (int id, MessageTemplateUpdate update, IMessageTemplateStore store, HttpContext ctx, CancellationToken ct) => await store.Update(id, update, GetActor(ctx), ct) is { } t ? Results.Ok(t) : Results.NotFound()).RequireAuthorization("messages.write");
 // M13 regular-customer billing.
-app.MapGet("/api/billing/preview", async (int? year, int? estateId, string? flag, int? skip, int? take, IBillingStore store, CancellationToken ct) =>
-    Results.Ok(await store.Preview(year ?? BillingRules.DefaultYear(BusinessTime.Today(TimeProvider.System.GetUtcNow())), estateId, flag, skip ?? 0, take ?? 15, ct))).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/preview", async (int? year, int? estateId, string? flag, bool? excludeUnpaid, int? skip, int? take, IBillingStore store, CancellationToken ct) =>
+    Results.Ok(await store.Preview(year ?? BillingRules.DefaultYear(BusinessTime.Today(TimeProvider.System.GetUtcNow())), estateId, flag, excludeUnpaid ?? false, skip ?? 0, take ?? 15, ct))).RequireAuthorization("billing.read");
 app.MapPost("/api/billing/runs", async (BillingRunInput input, IBillingStore store, HttpContext ctx, CancellationToken ct) => { var r = await store.Generate(input, GetActor(ctx), ct); return Results.Created($"/api/billing/runs/{r.Id}", r); }).RequireAuthorization("billing.generate");
 app.MapGet("/api/billing/runs", async (int? skip, int? take, IBillingStore store, CancellationToken ct) => Results.Ok(await store.Runs(skip ?? 0, take ?? 15, ct))).RequireAuthorization("billing.read");
+app.MapGet("/api/billing/runs/{id:int}/inactive", async (int id, int? skip, int? take, IBillingStore store, CancellationToken ct) =>
+    await store.RunInactive(id, skip ?? 0, take ?? 50, ct) is { } page ? Results.Ok(page) : Results.NotFound()).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/runs/{id:int}", async (int id, string? search, int? skip, int? take, IBillingStore store, CancellationToken ct) =>
     await store.Run(id, search, skip ?? 0, take ?? 15, ct) is { } r ? Results.Ok(r) : Results.NotFound()).RequireAuthorization("billing.read");
 app.MapGet("/api/billing/estate-options", async (IApplicationStore store, CancellationToken ct) => Results.Ok(await store.Estates(ct))).RequireAuthorization("billing.read");

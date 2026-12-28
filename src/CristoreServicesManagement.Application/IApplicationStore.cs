@@ -210,8 +210,11 @@ public interface IBillingStore
     /// <summary>M28 Match several: posts each ticked payment in its own transaction; skipped ones carry the reason.</summary>
     Task<BulkMatchResult> BulkMatch(BulkMatchRequest request, Actor actor, CancellationToken ct);
     /// <summary>flag: one of BillingRules.AllFlags or null.</summary>
-    Task<BillingPreview> Preview(int year, int? estateId, string? flag, int skip, int take, CancellationToken ct);
+    /// <summary>excludeUnpaid: totals leave out the "No payment 12 months" customers and ToInactivate counts them (M32).</summary>
+    Task<BillingPreview> Preview(int year, int? estateId, string? flag, bool excludeUnpaid, int skip, int take, CancellationToken ct);
     Task<BillingRunView> Generate(BillingRunInput input, Actor actor, CancellationToken ct);
+    /// <summary>M32: the customers a run set InActive; null when the run does not exist.</summary>
+    Task<BillingRunInactivePage?> RunInactive(int id, int skip, int take, CancellationToken ct);
     Task<BillingRunList> Runs(int skip, int take, CancellationToken ct);
     Task<BillingRunPage?> Run(int id, string? search, int skip, int take, CancellationToken ct);
     /// <summary>The desktop GeneralList: active customers' rows for a year, month by month, by estate, house number and name.

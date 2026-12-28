@@ -181,9 +181,15 @@ public sealed record ReceivablePage(IReadOnlyList<ReceivableView> Items, int Tot
 public sealed record BillingPreviewLine(string Account, string Name, string? EstateName, string HouseNo, decimal Charges, int StartingMonth,
     decimal? PreviousBf, decimal? PreviousReceived, decimal NewBf, int BillLines, string[] Flags);
 public sealed record BillingPreview(int Year, IReadOnlyList<BillingPreviewLine> Items, int Total, int Customers, int BillLines, decimal TotalBf,
-    IReadOnlyDictionary<string, int> FlagCounts);
-public sealed record BillingRunInput(int Year);
-public sealed record BillingRunView(int Id, int Year, string Username, DateTime RecordedUtc, int Customers, int RowsCreated, int BillLines, decimal TotalBf);
+    IReadOnlyDictionary<string, int> FlagCounts, int ToInactivate = 0);
+/// <summary>ExcludeUnpaid: customers with no payment in 12 months who owe get no row and are set InActive (M32).</summary>
+public sealed record BillingRunInput(int Year, bool ExcludeUnpaid = false);
+public sealed record BillingRunView(int Id, int Year, string Username, DateTime RecordedUtc, int Customers, int RowsCreated, int BillLines, decimal TotalBf, int Inactivated = 0);
+/// <summary>M32: a customer a run set InActive, and when and by whom they were reactivated.</summary>
+public sealed record BillingRunInactiveLine(int? CustomerId, string Account, string Name, decimal NewBf, string Status, DateTime? ReactivatedUtc, string? ReactivatedBy);
+public sealed record BillingRunInactivePage(IReadOnlyList<BillingRunInactiveLine> Items, int Total);
+/// <summary>M32: the customer is Active again; YearsAdded are the billing years whose row and bills were added.</summary>
+public sealed record CustomerReactivation(int CustomerId, string Account, IReadOnlyList<int> YearsAdded);
 public sealed record BillingRunList(IReadOnlyList<BillingRunView> Items, int Total);
 public sealed record BillingRunLineView(string Account, string Name, int BalanceId, bool RowCreated, int BillLines, int StartingMonth,
     decimal? PreviousCharges, decimal? PreviousBf, decimal? PreviousReceived, decimal NewBf, string Flags);
