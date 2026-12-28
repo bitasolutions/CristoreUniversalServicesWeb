@@ -131,6 +131,30 @@ public sealed class SmsApiSender(HttpClient http, ITenantConnectionFactory conne
         }
         catch (Exception e) when (e is HttpRequestException or JsonException || (e is OperationCanceledException && !ct.IsCancellationRequested)) { return null; }
     }
+    public async Task<SmsDelivery?> Delivery(string messageId, CancellationToken ct)
+    {
+        var s = await Load(ct);
+        if (Error(s) is not null || string.IsNullOrWhiteSpace(messageId)) return null;
+        string key;
+        try { key = protector.Unprotect(s!.ApiKey!); }
+        catch (Exception e) when (e is not OperationCanceledException) { return null; }
+        var url = $"{Address(s!)!.GetLeftPart(UriPartial.Authority)}/api/services/getdlr?apikey={Uri.EscapeDataString(key)}&partnerID={Uri.EscapeDataString(s!.PartnerId ?? "")}&messageID={Uri.EscapeDataString(messageId)}";
+        try
+        {
+            using var response = await http.GetAsync(url, ct);
+            if ((int)response.StatusCode != 200) return null;
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("response-code", out var code)) return null;
+            var value = Text(code);
+            if (value is "1008" or "1009") return new(null, null); // no delivery report yet
+            if (value != "200") return null;
+            var description = root.TryGetProperty("delivery-description", out var d) ? Text(d) : null;
+            var time = root.TryGetProperty("delivery-time", out var t) ? Text(t) : null;
+            return new(description is { Length: > 0 } ? (description.Length > 60 ? description[..60] : description) : null, time is { Length: > 0 and <= 30 } ? time : null);
+        }
+        catch (Exception e) when (e is HttpRequestException or JsonException || (e is OperationCanceledException && !ct.IsCancellationRequested)) { return null; }
+    }
     private static string? Id(JsonElement? e) => e is { } v && Text(v) is { Length: > 0 and <= 50 } id ? id : null;
     private static string? Text(JsonElement e) => e.ValueKind switch { JsonValueKind.String => e.GetString()?.Trim(), JsonValueKind.Number => e.GetRawText(), _ => null };
     private static string? Clip(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim().Length > 200 ? v.Trim()[..200] : v.Trim();

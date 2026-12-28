@@ -207,7 +207,8 @@ public sealed partial class SqlSmsReminderStore(ITenantConnectionFactory connect
         var saved = await SavedBatch(c, tx, id, actor, ct);
         if (saved is null) return null;
         var items = (await c.QueryAsync<SmsReminderItem>(new CommandDefinition("""
-            SELECT id AS Id,rowid AS RowId,account AS Account,name AS Name,balance AS Balance,mobile AS Mobile,message AS Message,state AS State,description AS Description,customerid AS CustomerId
+            SELECT id AS Id,rowid AS RowId,account AS Account,name AS Name,balance AS Balance,mobile AS Mobile,message AS Message,state AS State,description AS Description,customerid AS CustomerId,
+                delivery AS Delivery,deliverytime AS DeliveryTime
             FROM dbo.sms_reminder_item WHERE batchid=@id AND (@itemId IS NULL OR id=@itemId) ORDER BY id
             """, new { id, itemId }, tx, cancellationToken: ct))).AsList();
         return new(saved.Id, saved.Year, saved.TemplateTitle, saved.SenderId, saved.CreatedUtc, saved.ExpiresUtc, items);

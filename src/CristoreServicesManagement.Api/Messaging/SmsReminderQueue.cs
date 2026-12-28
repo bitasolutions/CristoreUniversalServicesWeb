@@ -15,6 +15,8 @@ public sealed class SmsReminderQueue(IServiceScopeFactory scopes, ILogger<SmsRem
     private readonly HashSet<Guid> failing = [];
     /// <summary>Owner rule: lists with more than 10 messages waiting are sent with the provider's bulk request.</summary>
     public const int BulkThreshold = 10;
+    /// <summary>Most getdlr calls per tenant per pass (the provider answers one message per request).</summary>
+    public const int DeliveryChecksPerPass = 200;
 
     /// <summary>Starts a drain soon instead of at the next poll (called after a list is confirmed).</summary>
     public void Wake() => wake.Writer.TryWrite(true);
@@ -67,6 +69,7 @@ public sealed class SmsReminderQueue(IServiceScopeFactory scopes, ILogger<SmsRem
                 else if (await store.DispatchNext(batch, ct)) processed++;
                 else break;
             }
+        await store.CheckDeliveries(DeliveryChecksPerPass, ct);
         return processed;
     }
 }

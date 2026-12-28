@@ -22,10 +22,10 @@ public sealed class SmsBulkTests(IsolatedTenantDatabases databases)
         public override DateTimeOffset GetUtcNow() => Instant;
     }
 
-    /// <summary>Routes by path: sendsms, sendbulk, getdlr. Message ids are 9000 + a running number.</summary>
+    /// <summary>Routes by path: sendsms, sendbulk, getdlr. Message ids are a random start + a running number.</summary>
     private sealed class Gateway : HttpMessageHandler
     {
-        private int next = 9000;
+        private int next = Random.Shared.Next(10_000_000, 900_000_000); // unique per test: the tenant database is shared
         public List<(string Path, string Query, string Body)> Requests { get; } = [];
         public Func<JsonElement, string>? Bulk { get; set; }
         public Func<string, string>? Dlr { get; set; }
@@ -130,7 +130,8 @@ public sealed class SmsBulkTests(IsolatedTenantDatabases databases)
         });
         var read = await s.Read(batch.Id);
         Assert.All(read.Items, i => Assert.Equal("Accepted", i.State));
-        Assert.All((await MessageIds(batch.Id)).Values, id => Assert.StartsWith("90", id));
+        var ids = (await MessageIds(batch.Id)).Values.ToList();
+        Assert.All(ids, id => Assert.False(string.IsNullOrEmpty(id))); Assert.Equal(12, ids.Distinct().Count());
         Assert.DoesNotContain("synthetic-reminder-key", JsonSerializer.Serialize(read));
     }
 
@@ -217,4 +218,82 @@ public sealed class SmsBulkTests(IsolatedTenantDatabases databases)
         }
         finally { await db.ExecuteAsync("REVERT"); }
     }
+    private int DlrCalls(Setup s, string messageId)
+    {
+        lock (s.Gateway.Requests) return s.Gateway.Requests.Count(r => r.Path.EndsWith("/getdlr") && System.Web.HttpUtility.ParseQueryString(r.Query)["messageID"] == messageId);
+    }
+    private async Task<string> SendOne(Setup s, Guid tenant)
+    {
+        var batch = await s.Create();
+        await s.Drain(tenant);
+        return (await MessageIds(batch.Id)).Values.Single()!;
+    }
+
+    [InternalSqlFact]
+    public async Task DeliveryIsCheckedFromTwoMinutesAndStopsWhenFinal()
+    {
+        await using var s = await Start(1);
+        var start = s.Clock.Instant;
+        var id = await SendOne(s, databases.TenantAId);
+        s.Gateway.Dlr = m => m == id ? """{"response-code":200,"message-id":"x","response-description":"Success","delivery-status":32,"delivery-description":"DeliveredToTerminal","delivery-tat":"00:02:30","delivery-networkid":1,"delivery-time":"2026-08-29 15:03:10"}""" : """{"response-code":1008}""";
+        Assert.Equal(0, DlrCalls(s, id));
+        s.Clock.Instant = start.AddMinutes(1); await s.Drain(databases.TenantAId);
+        Assert.Equal(0, DlrCalls(s, id));
+        s.Clock.Instant = start.AddMinutes(3); await s.Drain(databases.TenantAId);
+        Assert.Equal(1, DlrCalls(s, id));
+        lock (s.Gateway.Requests) Assert.Contains(s.Gateway.Requests, r => r.Path.EndsWith("/getdlr") && r.Query.Contains("partnerID=1234") && r.Query.Contains("messageID=" + id));
+        await using (var db = new SqlConnection(databases.TenantA))
+        {
+            var batch = await db.ExecuteScalarAsync<Guid>("SELECT batchid FROM dbo.sms_reminder_item WHERE messageid=@id", new { id });
+            var item = Assert.Single((await s.Read(batch)).Items);
+            Assert.Equal("DeliveredToTerminal", item.Delivery); Assert.Equal("2026-08-29 15:03:10", item.DeliveryTime);
+        }
+        s.Clock.Instant = start.AddDays(1); await s.Drain(databases.TenantAId);
+        Assert.Equal(1, DlrCalls(s, id));
+    }
+
+    [InternalSqlFact]
+    public async Task NoReportYetIsCheckedAgainWithBackoffAndNotAfter26Hours()
+    {
+        await using var s = await Start(1);
+        var start = s.Clock.Instant;
+        var id = await SendOne(s, databases.TenantAId);
+        s.Clock.Instant = start.AddMinutes(3); await s.Drain(databases.TenantAId);
+        Assert.Equal(1, DlrCalls(s, id));
+        await using (var db = new SqlConnection(databases.TenantA))
+            Assert.Null(await db.ExecuteScalarAsync<string?>("SELECT delivery FROM dbo.sms_reminder_item WHERE messageid=@id", new { id }));
+        s.Clock.Instant = start.AddMinutes(8); await s.Drain(databases.TenantAId);
+        Assert.Equal(1, DlrCalls(s, id));
+        s.Clock.Instant = start.AddMinutes(14); await s.Drain(databases.TenantAId);
+        Assert.Equal(2, DlrCalls(s, id));
+        s.Clock.Instant = start.AddHours(27); await s.Drain(databases.TenantAId);
+        Assert.Equal(2, DlrCalls(s, id));
+    }
+
+    [InternalSqlFact]
+    public async Task SentToNetworkIsNotFinal()
+    {
+        await using var s = await Start(1);
+        var start = s.Clock.Instant;
+        var id = await SendOne(s, databases.TenantAId);
+        s.Gateway.Dlr = _ => """{"response-code":200,"delivery-description":"SentToNetwork","delivery-time":"2026-08-29 15:01:00"}""";
+        s.Clock.Instant = start.AddMinutes(3); await s.Drain(databases.TenantAId);
+        await using (var db = new SqlConnection(databases.TenantA))
+            Assert.Equal("SentToNetwork", await db.ExecuteScalarAsync<string?>("SELECT delivery FROM dbo.sms_reminder_item WHERE messageid=@id", new { id }));
+        s.Clock.Instant = start.AddMinutes(14); await s.Drain(databases.TenantAId);
+        Assert.Equal(2, DlrCalls(s, id));
+    }
+
+    [InternalSqlFact]
+    public async Task MissingSettingsMeansNoCallsAndNoError()
+    {
+        await using var s = await Start(1);
+        var start = s.Clock.Instant;
+        var id = await SendOne(s, databases.TenantAId);
+        await using (var db = new SqlConnection(databases.TenantA)) await db.ExecuteAsync("DELETE dbo.tblsmssettings");
+        s.Clock.Instant = start.AddMinutes(3);
+        await s.Drain(databases.TenantAId);
+        Assert.Equal(0, DlrCalls(s, id));
+    }
 }
+

@@ -22,12 +22,16 @@ public interface ISmsReminderStore
     Task<int> PendingCount(Guid id, CancellationToken ct);
     /// <summary>Background sender: claims up to <paramref name="max"/> Pending recipients and sends them in one bulk request. Returns recipients handled.</summary>
     Task<int> DispatchBulk(Guid id, int max, CancellationToken ct);
+    /// <summary>Background: asks the provider for the delivery of accepted messages that are due a check. Returns checks made.</summary>
+    Task<int> CheckDeliveries(int max, CancellationToken ct);
 }
 
 public sealed record SmsApiConfiguration(string Version, string SenderId, string? Error);
 public sealed record SmsApiResult(string State, string Description, string Host, int SettingsId, string? MessageId = null);
 /// <summary>One message of a sendbulk request; ClientId is sent as clientsmsid and keys the answer.</summary>
 public sealed record SmsBulkMessage(int ClientId, string Mobile, string Message);
+/// <summary>A getdlr answer: Description null means the provider has no report yet. Time is the provider's local time text.</summary>
+public sealed record SmsDelivery(string? Description, string? Time);
 public interface ISmsApiSender
 {
     Task<SmsApiConfiguration> Configuration(CancellationToken ct);
@@ -36,6 +40,8 @@ public interface ISmsApiSender
     Task<IReadOnlyDictionary<int, SmsApiResult>> SendBulk(IReadOnlyList<SmsBulkMessage> messages, string? expectedVersion, CancellationToken ct);
     /// <summary>Desktop GetSmsBalanceAsync: the provider's credit, or null when SMS is not set up or the provider did not answer 200.</summary>
     Task<decimal?> Balance(CancellationToken ct);
+    /// <summary>getdlr for one message id; null when SMS is not set up or the provider could not be read (never throws for those).</summary>
+    Task<SmsDelivery?> Delivery(string messageId, CancellationToken ct);
 }
 
 /// <summary>M24: sends queued payment receipts and thank-yous (dbo.payment_receipt_queue) through the SMS API, each attempted once. Returns rows handled.</summary>

@@ -11,7 +11,7 @@ public sealed record SmsReminderRecipient(int? RowId, string Account, string Nam
 public sealed record SmsReminderPreview(int Year, DateTime BusinessDate, int TemplateId, string TemplateTitle,
     string SenderId, string? BlockedReason, string Version, IReadOnlyList<SmsReminderRecipient> Items);
 public sealed record SmsReminderItem(int Id, int? RowId, string Account, string Name, decimal? Balance, string? Mobile,
-    string Message, string State, string? Description, int? CustomerId = null);
+    string Message, string State, string? Description, int? CustomerId = null, string? Delivery = null, string? DeliveryTime = null);
 public sealed record SmsReminderBatch(Guid Id, int Year, string TemplateTitle, string SenderId, DateTime CreatedUtc,
     DateTime ExpiresUtc, IReadOnlyList<SmsReminderItem> Items);
 public sealed record SmsReminderSummary(Guid Id, int Year, string TemplateTitle, DateTime CreatedUtc, int Total, int Pending, int Accepted, int Unconfirmed);
