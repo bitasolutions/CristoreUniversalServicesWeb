@@ -1,4 +1,16 @@
-# Latest: M30 Companies (tenant provisioning) and SMS balance — ready for owner UI testing (27 December 2026)
+# Latest: M31 SMS bulk sending, delivery status and the client quick edit — ready for owner UI testing (28 December 2026)
+
+**Bulk:** reminder lists (hand-sent and monthly automatic) with **more than 10** messages waiting go out through the provider's `sendbulk` (up to 1000 per request), each recipient still re-checked and claimed before the call, never resent. 10 or fewer keep the single send. Accepted messages keep the provider's message id.
+
+**Delivery:** the background sender asks `getdlr` for accepted messages 2 min after sending, then 10 min, 30 min, 2 h, 6 h, 12 h, until a final result or 26 h (max 200 checks per company per pass). The **Last send list** shows a Delivery column (Delivered, Waiting, Number not active, Cannot deliver, Blocked our sender, Sent to network) and refreshes every minute while checks continue.
+
+**Client quick edit (SMS reminders):** pencil on each client row; `PUT /api/customers/{id}/contact` changes only name, tel and a missing required ID number, and checks only those. Status column hidden in the client list.
+
+**Migration:** `database/universal/029_sms_delivery.sql` (additive: messageid, delivery, deliverytime, dlrcheckedutc, dlrchecks on dbo.sms_reminder_item). Applied by the Development API at its next start.
+
+**Design / plan:** docs/superpowers/specs/2026-12-28-sms-bulk-and-delivery-design.md, docs/superpowers/plans/2026-12-28-sms-bulk-and-delivery.md.
+
+# Previous: M30 Companies (tenant provisioning) and SMS balance — ready for owner UI testing (27 December 2026)
 
 Peter (the superadmin, after his first password change) gets Settings › **Companies (all)**: list companies and create one. The server creates the database from a script (database/baseline/000_desktop_schema.sql, the desktop schema taken from KijaniWaste), applies every tenant migration, adds the company details and switches the company on. A failed setup shows the step and the error and can be retried. Other users get 404 from /api/platform. The top bar also shows the **SMS balance** (desktop getbalance call) for users who can read messages; click it to refresh. The top menu folds into its Menu button when it does not fit.
 
@@ -8,7 +20,7 @@ Peter (the superadmin, after his first password change) gets Settings › **Comp
 
 **Handoff:** docs/modules/M30-tenant-provisioning-handoff.md.
 
-# Previous: M29 receipt switches, idle sign-out, sign-in company code — ready for owner UI testing (27 December 2026)
+# Earlier: M29 receipt switches, idle sign-out, sign-in company code — ready for owner UI testing (27 December 2026)
 
 Two receipt switches in Company settings: *automatic matches* (existing SendPaymentReceipt) and *matching by hand* (new ManualMatchReceipt); either needs the PAYMENT RECEIPT SMS template. Manual match and Match several now say where receipts are going or why not. Idle sign-out after 5 minutes (30-second warning; username kept, cursor in password). The company code is remembered and locked on the sign-in screen (✕ clears after a confirm). The top bar shows the company's own name. The Syncfusion Google Fonts build warning is removed.
 
