@@ -86,7 +86,7 @@
     </div>
     <div class="min-h-0 flex-1 overflow-auto" [attr.aria-busy]="loading()">
       <table class="w-full whitespace-nowrap text-sm">
-        <thead class="sticky top-0 z-10 bg-slate-100 text-left"><tr><th class="px-3 py-2"><label class="flex items-center gap-1"><input class="h-4 w-4 p-0" type="checkbox" [checked]="allShownSelected()" [disabled]="busy() || loading() || !filtersMatch() || !visible().length" aria-label="Select all eligible clients in the table" title="Ticks clients with SMS allowed and a Safaricom number" (change)="toggleAllShown($any($event.target).checked)" />All</label></th><th class="px-3 py-2">Client</th><th class="px-3 py-2">Tel</th><th class="px-3 py-2">Estate / house</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">SMS?</th><th class="px-3 py-2">WhatsApp?</th><th class="px-3 py-2 text-right">Balance</th><th class="px-3 py-2">Preview</th></tr></thead>
+        <thead class="sticky top-0 z-10 bg-slate-100 text-left"><tr><th class="px-3 py-2"><label class="flex items-center gap-1"><input class="h-4 w-4 p-0" type="checkbox" [checked]="allShownSelected()" [disabled]="busy() || loading() || !filtersMatch() || !visible().length" aria-label="Select all eligible clients in the table" title="Ticks clients with SMS allowed and a Safaricom number" (change)="toggleAllShown($any($event.target).checked)" />All</label></th><th class="px-3 py-2">Client</th><th class="px-3 py-2">Tel</th><th class="px-3 py-2">Estate / house</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">SMS?</th><th class="px-3 py-2">WhatsApp?</th><th class="px-3 py-2 text-right">Balance</th><th class="px-3 py-2">Actions</th></tr></thead>
         <tbody>
           @for (row of visible(); track row.customerId) {
             <tr class="cursor-pointer border-t hover:bg-slate-50" [class.bg-blue-50]="focused()?.customerId === row.customerId" (click)="focusClient(row)">
@@ -94,7 +94,7 @@
               <td class="px-3 py-2">{{ row.name || '-' }}</td>@let risk = smsInScope() ? issue(row.contact) : null;<td class="px-3 py-2" [class.bg-amber-100]="risk" [class.text-amber-900]="risk" [attr.title]="risk ? (risk === 'Incomplete' ? 'Number is not 10 digits; SMS will likely fail' : risk + ' number; SMS via Safaricom will likely fail') : null">{{ row.contact || '-' }}@if (risk) { <span class="ml-1 rounded bg-amber-600 px-1 text-[10px] font-semibold text-white">{{ risk }}</span> }</td><td class="px-3 py-2">{{ row.estateName || '-' }} / {{ row.houseNo || '-' }}</td><td class="px-3 py-2">{{ row.status }}</td>
               <td class="px-3 py-2" [class.text-green-800]="row.smsAllowed">{{ row.smsAllowed ? 'Yes' : 'No' }}</td><td class="px-3 py-2" [class.text-green-800]="row.whatsAppAllowed">{{ row.whatsAppAllowed ? 'Yes' : 'No' }}</td>
               <td class="px-3 py-2 text-right">{{ row.balance === null ? '-' : (row.balance | number:'1.2-2') }}@if (row.balanceRows !== 1) { <span class="ml-1 text-xs text-amber-800">{{ row.balanceRows === 0 ? 'No current billing' : 'Duplicate billing' }}</span> }</td>
-              <td class="px-3 py-2"><button type="button" class="row-action" [disabled]="busy() || !filtersMatch()" title="Preview client message" [attr.aria-label]="'Preview message for ' + row.name" (click)="$event.stopPropagation(); focusClient(row)"><app-icon name="view" class="h-4 w-4" /></button></td>
+              <td class="px-3 py-2"><button type="button" class="row-action" [disabled]="busy() || !filtersMatch()" title="Preview client message" [attr.aria-label]="'Preview message for ' + row.name" (click)="$event.stopPropagation(); focusClient(row)"><app-icon name="view" class="h-4 w-4" /></button>@if (canEditClient()) {<button type="button" class="row-action ml-1" [disabled]="busy()" title="Update client name and tel" [attr.aria-label]="'Update client ' + row.name" (click)="$event.stopPropagation(); editClient(row)"><app-icon name="edit" class="h-4 w-4" /></button>}</td>
             </tr>
           } @empty { <tr><td colspan="9" class="px-4 py-8 text-center text-slate-500">{{ loading() ? 'Loading all clients…' : error() ? 'Clients could not be loaded.' : 'No clients match the selected location and filters.' }}</td></tr> }
         </tbody>
@@ -128,6 +128,7 @@
     }
   </section>
 </div>
+<app-client-quick-edit [customerId]="editId()" (saved)="clientSaved($event)" (closed)="editId.set(null)" />
 <app-dialog [open]="preview() !== null" title="Preview selected SMS messages" [extraWide]="true" [busy]="busy()" (dismissed)="closePreview()">
   @if (preview(); as p) {
     <p class="mb-2 text-sm"><strong>{{ p.year }} · {{ p.templateTitle }}</strong> · Sender: {{ p.senderId || '(default)' }} · {{ eligible() }} eligible / {{ p.items.length }} selected.</p>

@@ -2,7 +2,7 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Subscription } from 'rxjs';
-import { ApiError, Estate, MessageTemplate } from '../../api';
+import { ApiError, Customer, Estate, MessageTemplate } from '../../api';
 import { AuthService } from '../../core/auth.service';
 import { businessYear } from '../../core/business-time';
 import { DialogComponent } from '../../shared/dialog.component';
@@ -12,12 +12,13 @@ import { IconComponent } from '../../shared/icon.component';
 import { BillingService } from '../billing/billing.service';
 import { StatementExcelService } from '../billing/statement-excel.service';
 import { excelMoney, excelText } from '../billing/statement-workbook';
+import { ClientQuickEditComponent } from './client-quick-edit.component';
 import { MessageTemplatesService } from './message-templates.service';
 import { ReminderBatch, ReminderCustomer, ReminderCustomers, ReminderPreview, ReminderRecipient, ReminderSelection, ReminderState, SmsRemindersService } from './sms-reminders.service';
 
 @Component({
   selector: 'app-sms-reminders', host: { class: 'workspace-screen' },
-  imports: [DatePipe, DecimalPipe, ReactiveFormsModule, DialogComponent, EstatePickerComponent, IconComponent],
+  imports: [DatePipe, DecimalPipe, ReactiveFormsModule, DialogComponent, EstatePickerComponent, IconComponent, ClientQuickEditComponent],
   templateUrl: './sms-reminders.component.html',
   styles: [
     ':host{min-width:0;min-height:0}.messaging-panels{display:grid;grid-template-columns:minmax(24rem,40rem) minmax(0,1fr);gap:.75rem;min-height:0;flex:1}',
@@ -92,6 +93,9 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
   readonly clientPreviewError = signal('');
   readonly clientPreviewBusy = signal(false);
   readonly clientBlockedReason = signal<string | null>(null);
+  /** The client whose name / tel is being fixed in the quick edit dialog. */
+  readonly editId = signal<number | null>(null);
+  readonly canEditClient = computed(() => this.auth.can('customers.write'));
   readonly sourceText = computed(() => {
     const v = this.values();
     return v.mode === 'custom' ? v.customMessage : this.templates().find(t => t.id === v.templateId)?.template ?? '';
@@ -225,6 +229,16 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
     };
     try { this.excel.download(await this.excel.render({ worksheets: [sheet] }, 'sms-clients-' + new Date().toISOString().slice(0, 10))); }
     catch (e) { if (!this.dead) this.error.set(e instanceof Error ? e.message : this.message(e)); }
+  }
+  editClient(row: ReminderCustomer): void { if (!this.busy() && this.canEditClient()) this.editId.set(row.customerId); }
+  /** Puts the saved name and tel on the listed row; the focused message preview is rebuilt with them. */
+  clientSaved(c: Customer): void {
+    const patch = (x: ReminderCustomer): ReminderCustomer => x.customerId === c.id ? { ...x, name: c.name, contact: c.contact1 } : x;
+    this.rows.update(rows => rows.map(patch));
+    const f = this.focused();
+    if (f?.customerId === c.id) { this.focused.set(patch(f)); this.refreshClientPreview(); }
+    if (this.selected().has(c.id)) this.preview.set(null);
+    if (this.excludeRisky() && this.smsInScope() && phoneIssue(c.contact1)) { const s = new Set(this.selected()); s.delete(c.id); this.selected.set(s); }
   }
   clearSelection(): void { if (!this.busy()) { this.selected.set(new Set()); this.preview.set(null); this.clearFocus(); } }
   focusClient(row: ReminderCustomer): void {
