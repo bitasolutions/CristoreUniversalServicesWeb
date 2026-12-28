@@ -215,6 +215,8 @@ public interface IBillingStore
     Task<BillingRunView> Generate(BillingRunInput input, Actor actor, CancellationToken ct);
     /// <summary>M32: the customers a run set InActive; null when the run does not exist.</summary>
     Task<BillingRunInactivePage?> RunInactive(int id, int skip, int take, CancellationToken ct);
+    /// <summary>M32: an InActive customer becomes Active and gets the rows and bills of the billed years they missed; null when not found.</summary>
+    Task<CustomerReactivation?> Reactivate(int customerId, Actor actor, CancellationToken ct);
     Task<BillingRunList> Runs(int skip, int take, CancellationToken ct);
     Task<BillingRunPage?> Run(int id, string? search, int skip, int take, CancellationToken ct);
     /// <summary>The desktop GeneralList: active customers' rows for a year, month by month, by estate, house number and name.

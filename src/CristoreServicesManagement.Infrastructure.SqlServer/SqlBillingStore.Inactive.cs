@@ -1,4 +1,5 @@
 using System.Data.Common;
+using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Contracts;
 using Dapper;
 using Microsoft.Data.SqlClient;
@@ -36,6 +37,41 @@ public sealed partial class SqlBillingStore
         {
             year, today, account = Ansi(x.Account, 45), estateId = x.EstateId, billCharges = x.Charges, bf = x.NewBf, startingMonth = x.StartingMonth
         }, tx, cancellationToken: ct));
+
+    private sealed record CustomerState(string Account, string Status);
+
+    /// <summary>Sets an InActive customer Active, then for every billed year from the current business year on (oldest first, so each
+    /// year's brought-forward comes from the row just added) adds the row and bills Generate would give them. Null when not found.</summary>
+    public async Task<CustomerReactivation?> Reactivate(int customerId, Actor actor, CancellationToken ct)
+    {
+        var today = Today;
+        await using var c = await Open(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        await BillingLock.Take(c, tx, ct);
+        var customer = await c.QuerySingleOrDefaultAsync<CustomerState>(new CommandDefinition(
+            "SELECT account AS Account, ISNULL(status,'') AS Status FROM dbo.customer WITH (UPDLOCK, HOLDLOCK) WHERE idcustomer=@customerId",
+            new { customerId }, tx, cancellationToken: ct));
+        if (customer is null) return null;
+        if (customer.Status == "Active") throw new ConcurrencyConflictException("The customer is already active.");
+        await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.customer SET status='Active' WHERE idcustomer=@customerId",
+            new { customerId }, tx, cancellationToken: ct));
+        var years = await c.QueryAsync<int>(new CommandDefinition("SELECT DISTINCT [year] FROM dbo.billing_run WHERE [year] >= @first ORDER BY [year]",
+            new { first = today.Year }, tx, cancellationToken: ct));
+        var added = new List<int>();
+        foreach (var year in years)
+            foreach (var x in await Candidates(c, tx, year, today, ct, customer.Account))
+            {
+                var (_, created, lines, _) = await WriteYear(c, tx, x, year, today, ct);
+                if ((created || lines > 0) && !added.Contains(year)) added.Add(year);
+            }
+        var username = await Username(c, tx, actor, ct);
+        await c.ExecuteAsync(new CommandDefinition("""
+            UPDATE dbo.billing_run_inactive SET reactivatedutc=@nowUtc, reactivatedby=@username WHERE account=@account AND reactivatedutc IS NULL
+            """, new { nowUtc = NowUtc, username = Ansi(username, 45), account = Ansi(customer.Account, 45) }, tx, cancellationToken: ct));
+        await Audit(c, tx, clock, actor, "CustomerReactivated", "Customer", customerId, new { account = customer.Account, years = added }, ct);
+        await tx.CommitAsync(ct);
+        return new(customerId, customer.Account, added);
+    }
 
     public async Task<BillingRunInactivePage?> RunInactive(int id, int skip, int take, CancellationToken ct)
     {

@@ -145,4 +145,72 @@ public sealed class YearExcludeTests(IsolatedTenantDatabases databases)
         Assert.Equal(0, run.Inactivated);
         Assert.Empty((await M12.Read<BillingRunInactivePage>(await s.Client.GetAsync($"/api/billing/runs/{run.Id}/inactive"))).Items);
     }
+
+    private async Task<int> CustomerId(string account)
+    {
+        await using var db = new SqlConnection(databases.TenantA);
+        return await db.QuerySingleAsync<int>("SELECT idcustomer FROM dbo.customer WHERE account=@account", new { account });
+    }
+
+    private static Task<HttpResponseMessage> Reactivate(Setup s, int id) => s.Client.PostAsync($"/api/customers/{id}/reactivate", null);
+
+    private async Task<decimal> Bf(string account, int year)
+    {
+        await using var db = new SqlConnection(databases.TenantA);
+        return await db.QuerySingleAsync<decimal>("SELECT bf FROM dbo.balance WHERE account=@account AND [year]=@year", new { account, year });
+    }
+
+    [InternalSqlFact]
+    public async Task ReactivateSetsActiveAddsTheMissedYearAndMarksTheLine()
+    {
+        await using var s = await Start(2038);
+        var owing = await Customer(s);
+        var run = await Generate(s, true);
+        Assert.Equal(("InActive", 0, 0), await State(owing, s.Year));
+
+        var result = await M12.Read<CustomerReactivation>(await Reactivate(s, await CustomerId(owing)));
+        Assert.Equal([2038], result.YearsAdded);
+        Assert.Equal(owing, result.Account);
+        Assert.Equal(("Active", 1, 12), await State(owing, s.Year));
+        Assert.Equal(6000m, await Bf(owing, s.Year));
+        var line = Assert.Single((await M12.Read<BillingRunInactivePage>(await s.Client.GetAsync($"/api/billing/runs/{run.Id}/inactive"))).Items);
+        Assert.Equal("Active", line.Status);
+        Assert.NotNull(line.ReactivatedUtc);
+        Assert.False(string.IsNullOrEmpty(line.ReactivatedBy));
+    }
+
+    [InternalSqlFact]
+    public async Task ReactivatingAnActiveCustomerIs409()
+    {
+        await using var s = await Start(2039);
+        var active = await Customer(s);
+        Assert.Equal(HttpStatusCode.Conflict, (await Reactivate(s, await CustomerId(active))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Reactivate(s, int.MaxValue)).StatusCode);
+        Assert.Equal(("Active", 0, 0), await State(active, s.Year));
+    }
+
+    [InternalSqlFact]
+    public async Task ReactivateAddsYearsOldestFirst()
+    {
+        await using var s = await Start(2040, month: 12);
+        var owing = await Customer(s);
+        var paid = await Customer(s); await Pay(paid, new DateTime(2040, 9, 1), 500);
+        await Generate(s, true);
+        await M12.Read<BillingRunView>(await s.Client.PostAsJsonAsync("/api/billing/runs", new BillingRunInput(2041)), HttpStatusCode.Created);
+        Assert.Equal(("InActive", 0, 0), await State(owing, 2041));
+
+        var result = await M12.Read<CustomerReactivation>(await Reactivate(s, await CustomerId(owing)));
+        Assert.Equal([2040, 2041], result.YearsAdded);
+        Assert.Equal(6000m, await Bf(owing, 2040));
+        Assert.Equal(12000m, await Bf(owing, 2041)); // from the 2040 row just added: 6000 + 12 x 500, nothing received
+    }
+
+    [InternalSqlFact]
+    public async Task ReactivateWithoutCustomersWriteIs403()
+    {
+        await using var s = await Start(2042, ["billing.read", "customers.read"]);
+        var account = await M13.Customer(databases.TenantA, s.Estate, 500, status: "InActive");
+        Assert.Equal(HttpStatusCode.Forbidden, (await Reactivate(s, await CustomerId(account))).StatusCode);
+        Assert.Equal(("InActive", 0, 0), await State(account, s.Year));
+    }
 }
