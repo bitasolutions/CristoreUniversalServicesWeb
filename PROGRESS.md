@@ -1,4 +1,14 @@
-# Latest: M31 SMS bulk sending, delivery status and the client quick edit — ready for owner UI testing (28 December 2026)
+# Latest: M32 Generate a year can leave out customers who stopped paying, and Reactivate brings them back — ready for owner UI testing (28 December 2026)
+
+**Exclude box (Billing › Generate a year):** "Exclude customers with no payment in 12 months who owe (they become InActive)", off by default. A customer is excluded when the run would create their new row, their new B/F is above zero and their net `Payment` statement lines in the 12 months up to today (EAT) are zero or less (a reversed payment does not count). Customers in credit and existing rows with missing bills are never excluded. The new flag **No payment 12 months** is always shown and filterable; with the box ticked the totals leave those customers out and show "To be made inactive: N". Generate sets them InActive (no row, no bills) and records them on the run.
+
+**Reactivate:** the run details list "Made inactive (N)" with a Reactivate button per customer, and InActive rows on the Customers list have one too. `POST /api/customers/{id}/reactivate` (customers.write) sets the customer Active and, for every billed year from the current business year on (oldest first), adds the row and bills Generate would give them; 409 when already active. The run line shows when and by whom.
+
+**Migration:** `database/universal/030_billing_run_inactive.sql` (additive: dbo.billing_run_inactive). Applied by the Development API at its next start.
+
+**Design / plan:** docs/superpowers/specs/2026-12-28-year-exclude-unpaid-design.md, docs/superpowers/plans/2026-12-28-year-exclude-unpaid.md.
+
+# Previous: M31 SMS bulk sending, delivery status and the client quick edit — ready for owner UI testing (28 December 2026)
 
 **Bulk:** reminder lists (hand-sent and monthly automatic) with **more than 10** messages waiting go out through the provider's `sendbulk` (up to 1000 per request), each recipient still re-checked and claimed before the call, never resent. 10 or fewer keep the single send. Accepted messages keep the provider's message id.
 
@@ -10,7 +20,7 @@
 
 **Design / plan:** docs/superpowers/specs/2026-12-28-sms-bulk-and-delivery-design.md, docs/superpowers/plans/2026-12-28-sms-bulk-and-delivery.md.
 
-# Previous: M30 Companies (tenant provisioning) and SMS balance — ready for owner UI testing (27 December 2026)
+# Earlier: M30 Companies (tenant provisioning) and SMS balance — ready for owner UI testing (27 December 2026)
 
 Peter (the superadmin, after his first password change) gets Settings › **Companies (all)**: list companies and create one. The server creates the database from a script (database/baseline/000_desktop_schema.sql, the desktop schema taken from KijaniWaste), applies every tenant migration, adds the company details and switches the company on. A failed setup shows the step and the error and can be retried. Other users get 404 from /api/platform. The top bar also shows the **SMS balance** (desktop getbalance call) for users who can read messages; click it to refresh. The top menu folds into its Menu button when it does not fit.
 
