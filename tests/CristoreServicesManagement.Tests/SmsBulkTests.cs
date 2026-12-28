@@ -295,5 +295,26 @@ public sealed class SmsBulkTests(IsolatedTenantDatabases databases)
         await s.Drain(databases.TenantAId);
         Assert.Equal(0, DlrCalls(s, id));
     }
-}
 
+
+    [InternalSqlFact]
+    public async Task AnErrorForOneMessageDoesNotStopChecksForTheOthers()
+    {
+        await using var s = await Start(2);
+        var start = s.Clock.Instant;
+        var batch = await s.Create();
+        await s.Drain(databases.TenantAId);
+        await using var ids = new SqlConnection(databases.TenantA);
+        var both = (await ids.QueryAsync<string>("SELECT messageid FROM dbo.sms_reminder_item WHERE batchid=@id ORDER BY finishedutc, id", new { id = batch.Id })).ToList();
+        Assert.Equal(2, both.Count);
+        var (first, second) = (both[0], both[1]); // checked in this order
+        s.Gateway.Dlr = m => m == first ? """{"response-code":4093,"response-description":"Details Not Found"}"""
+            : m == second ? """{"response-code":200,"delivery-description":"DeliveredToTerminal","delivery-time":"2026-08-29 15:05:00"}""" : """{"response-code":1008}""";
+        s.Clock.Instant = start.AddMinutes(3); await s.Drain(databases.TenantAId);
+        Assert.Equal(1, DlrCalls(s, first));
+        Assert.Equal(1, DlrCalls(s, second));
+        await using var db = new SqlConnection(databases.TenantA);
+        Assert.Equal("DeliveredToTerminal", await db.ExecuteScalarAsync<string?>("SELECT delivery FROM dbo.sms_reminder_item WHERE messageid=@second", new { second }));
+        Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT dlrchecks FROM dbo.sms_reminder_item WHERE messageid=@first", new { first }));
+    }
+}

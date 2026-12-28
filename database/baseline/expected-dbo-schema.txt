@@ -624,9 +624,14 @@ C|sms_reminder_item|balance|decimal(28,2)|null
 C|sms_reminder_item|batchid|uniqueidentifier|not null
 C|sms_reminder_item|claimedutc|datetime2(7)|null
 C|sms_reminder_item|customerid|int|null
+C|sms_reminder_item|deliverytime|nvarchar(30)|null
+C|sms_reminder_item|delivery|nvarchar(60)|null
 C|sms_reminder_item|description|nvarchar(200)|null
+C|sms_reminder_item|dlrcheckedutc|datetime2(7)|null
+C|sms_reminder_item|dlrchecks|int|not null|default ((0))
 C|sms_reminder_item|finishedutc|datetime2(7)|null
 C|sms_reminder_item|id|int|not null|identity
+C|sms_reminder_item|messageid|varchar(50)|null
 C|sms_reminder_item|message|nvarchar(max)|not null
 C|sms_reminder_item|mobile|varchar(12)|null
 C|sms_reminder_item|name|nvarchar(200)|not null
@@ -791,6 +796,7 @@ I|sales_invoice|customerid,status
 I|simulated_payment|undoneutc,createdutc
 I|sms_reminder_batch|actorid,createdutc
 I|sms_reminder_item|batchid,state,id
+I|sms_reminder_item|state,finishedutc|include delivery,dlrcheckedutc,dlrchecks,messageid
 K|MpesaContacts|id
 K|QueuedMessage|Id
 K|accounts|idaccounts

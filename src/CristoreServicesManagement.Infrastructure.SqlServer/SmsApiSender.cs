@@ -148,7 +148,9 @@ public sealed class SmsApiSender(HttpClient http, ITenantConnectionFactory conne
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("response-code", out var code)) return null;
             var value = Text(code);
             if (value is "1008" or "1009") return new(null, null); // no delivery report yet
-            if (value != "200") return null;
+            // A provider error for this one message (e.g. 4093 Details Not Found) counts as a check without a report, so the pass
+            // moves on to the other messages; only a failure of the gateway itself (null) stops the pass.
+            if (value != "200") return int.TryParse(value, out _) ? new(null, null) : null;
             var description = root.TryGetProperty("delivery-description", out var d) ? Text(d) : null;
             var time = root.TryGetProperty("delivery-time", out var t) ? Text(t) : null;
             return new(description is { Length: > 0 } ? (description.Length > 60 ? description[..60] : description) : null, time is { Length: > 0 and <= 30 } ? time : null);
