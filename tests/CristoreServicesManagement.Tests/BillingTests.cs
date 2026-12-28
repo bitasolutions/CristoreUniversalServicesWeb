@@ -63,9 +63,9 @@ public sealed class BillingTests(IsolatedTenantDatabases databases)
         Assert.Equal(3, preview.Total);
         Assert.Equal(3, preview.Customers);
         var lines = preview.Items.ToDictionary(l => l.Account);
-        Assert.Equal((1200m, 12), (lines[a].NewBf, lines[a].BillLines)); Assert.Empty(lines[a].Flags);
+        Assert.Equal((1200m, 12), (lines[a].NewBf, lines[a].BillLines)); Assert.Equal(["No payment 12 months"], lines[a].Flags); // owing, no payment line in the last 12 months
         Assert.Equal(-1000m, lines[b].NewBf); Assert.Equal(["Credit carried"], lines[b].Flags);
-        Assert.Equal(6000m, lines[c].NewBf); Assert.Equal(["Paid nothing"], lines[c].Flags);
+        Assert.Equal(6000m, lines[c].NewBf); Assert.Equal(["Paid nothing", "No payment 12 months"], lines[c].Flags);
         Assert.DoesNotContain(d, lines.Keys); // Rollover uses the previous year's list; new registrations have their own current-year path.
         Assert.Equal(12 * 3, preview.BillLines);
         Assert.Equal(1200m - 1000m + 6000m, preview.TotalBf);
