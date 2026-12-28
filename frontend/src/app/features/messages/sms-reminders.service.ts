@@ -20,6 +20,8 @@ export type ReminderState = 'Pending' | 'Skipped' | 'Blocked' | 'Dispatching' | 
 export interface ReminderItem {
   id: number; rowId: number | null; account: string; name: string; balance: number | null; mobile: string | null;
   message: string; state: ReminderState; description: string | null; customerId: number | null;
+  /** Provider delivery report (e.g. DeliveredToTerminal) and its time as the provider gives it (EAT); null until known. */
+  delivery?: string | null; deliveryTime?: string | null;
 }
 export interface ReminderBatch {
   id: string; year: number; templateTitle: string; senderId: string; createdUtc: string; expiresUtc: string; items: ReminderItem[];

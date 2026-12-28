@@ -111,17 +111,17 @@
       @if (batch(); as b) {
         <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs"><span>{{ b.items.length }} in list</span><span>{{ pending() }} pending</span><span>{{ accepted() }} API accepted</span><span>{{ attempted() }} attempted</span><strong [class.text-amber-800]="unconfirmed() > 0">{{ unconfirmed() }} unconfirmed</strong></div>
         <p role="status" class="mt-1 text-xs font-medium" [class.text-sky-800]="pending()" [class.text-green-800]="!pending()">{{ pending() ? 'Sending in the background on the server. You can leave this screen; statuses refresh every few seconds.' : 'Finished. Your next send replaces this list.' }}</p>
-        <p class="mt-1 text-xs text-slate-500">Accepted means the SMS API took the message; delivery is not confirmed. Unknown may already have sent: check with the provider. Pending messages expire at the end of the business day (EAT).</p>
+        <p class="mt-1 text-xs text-slate-500">Accepted means the SMS API took the message. Delivery is checked automatically for 26 hours after sending. Unknown may already have sent: check with the provider. Pending messages expire at the end of the business day (EAT).</p>
       }
       @if (batchError()) { <p role="alert" class="mt-1 text-xs text-red-800">{{ batchError() }}</p> }
     </div>
     <div class="min-h-0 flex-1 overflow-auto">
       <table class="w-full text-sm">
-        <thead class="sticky top-0 z-10 bg-slate-100 text-left"><tr><th class="px-3 py-2">Client</th><th class="px-3 py-2">Mobile</th><th class="px-3 py-2 text-right">Balance</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Details</th><th class="px-3 py-2">Message</th></tr></thead>
+        <thead class="sticky top-0 z-10 bg-slate-100 text-left"><tr><th class="px-3 py-2">Client</th><th class="px-3 py-2">Mobile</th><th class="px-3 py-2 text-right">Balance</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Delivery</th><th class="px-3 py-2">Details</th><th class="px-3 py-2">Message</th></tr></thead>
         <tbody>
           @for (row of batch()?.items ?? []; track row.id) {
-            <tr class="border-t align-top"><td class="whitespace-nowrap px-3 py-2">{{ row.name || '-' }}</td><td class="whitespace-nowrap px-3 py-2">{{ row.mobile || '-' }}</td><td class="whitespace-nowrap px-3 py-2 text-right">{{ row.balance === null ? '-' : (row.balance | number:'1.2-2') }}</td><td class="px-3 py-2"><span class="rounded px-1.5 py-0.5 text-xs font-semibold" [class]="stateClass(row.state)">{{ row.state }}</span></td><td class="max-w-xs px-3 py-2 text-xs">{{ row.description || '-' }}</td><td class="min-w-52 max-w-md whitespace-pre-wrap break-words px-3 py-2 text-xs">{{ row.message || '-' }}</td></tr>
-          } @empty { <tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">{{ batchError() ? 'The last list could not be loaded.' : 'No list sent yet. Review and send to create one.' }}</td></tr> }
+            <tr class="border-t align-top"><td class="whitespace-nowrap px-3 py-2">{{ row.name || '-' }}</td><td class="whitespace-nowrap px-3 py-2">{{ row.mobile || '-' }}</td><td class="whitespace-nowrap px-3 py-2 text-right">{{ row.balance === null ? '-' : (row.balance | number:'1.2-2') }}</td><td class="px-3 py-2"><span class="rounded px-1.5 py-0.5 text-xs font-semibold" [class]="stateClass(row.state)">{{ row.state }}</span></td><td class="whitespace-nowrap px-3 py-2 text-xs">@let d = deliveryLabel(row);<span class="font-semibold" [class]="deliveryClass(row)" [attr.title]="row.delivery">{{ d }}</span>@if (row.deliveryTime) { <br /><span class="text-slate-500">{{ row.deliveryTime }} EAT</span> }</td><td class="max-w-xs px-3 py-2 text-xs">{{ row.description || '-' }}</td><td class="min-w-52 max-w-md whitespace-pre-wrap break-words px-3 py-2 text-xs">{{ row.message || '-' }}</td></tr>
+          } @empty { <tr><td colspan="7" class="px-4 py-8 text-center text-slate-500">{{ batchError() ? 'The last list could not be loaded.' : 'No list sent yet. Review and send to create one.' }}</td></tr> }
         </tbody>
       </table>
     </div>

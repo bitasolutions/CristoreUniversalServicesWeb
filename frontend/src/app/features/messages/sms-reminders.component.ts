@@ -14,7 +14,7 @@ import { StatementExcelService } from '../billing/statement-excel.service';
 import { excelMoney, excelText } from '../billing/statement-workbook';
 import { ClientQuickEditComponent } from './client-quick-edit.component';
 import { MessageTemplatesService } from './message-templates.service';
-import { ReminderBatch, ReminderCustomer, ReminderCustomers, ReminderPreview, ReminderRecipient, ReminderSelection, ReminderState, SmsRemindersService } from './sms-reminders.service';
+import { ReminderBatch, ReminderCustomer, ReminderItem, ReminderCustomers, ReminderPreview, ReminderRecipient, ReminderSelection, ReminderState, SmsRemindersService } from './sms-reminders.service';
 
 @Component({
   selector: 'app-sms-reminders', host: { class: 'workspace-screen' },
@@ -112,6 +112,12 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
   readonly pending = computed(() => this.batch()?.items.filter(x => x.state === 'Pending').length ?? 0);
   readonly accepted = computed(() => this.batch()?.items.filter(x => x.state === 'Accepted').length ?? 0);
   readonly unconfirmed = computed(() => this.batch()?.items.filter(x => x.state === 'Unknown' || x.state === 'Dispatching').length ?? 0);
+  /** Accepted messages whose delivery is still being checked (the server stops 26 hours after sending). */
+  readonly awaitingDelivery = computed(() => {
+    const b = this.batch(); if (!b) return 0;
+    const fresh = Date.now() - new Date(this.utc(b.createdUtc)).getTime() < 26 * 3600_000;
+    return fresh ? b.items.filter(x => x.state === 'Accepted' && !finalDelivery.has(x.delivery ?? '')).length : 0;
+  });
   readonly attempted = computed(() => this.batch()?.items.filter(x => ['Dispatching', 'Accepted', 'Rejected', 'Unknown'].includes(x.state)).length ?? 0);
   private dead = false;
   private listTicket = 0;
@@ -301,11 +307,18 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
     catch (e) { if (!this.dead) this.batchError.set(this.message(e)); }
   }
   showLast(): void { this.view.set('last'); void this.refreshBatch(); }
-  /** Re-reads the list every 3 seconds while recipients are still pending on the server. */
+  /** Re-reads the list every 3 seconds while recipients are still pending, then every minute while delivery is being checked. */
   private schedulePoll(): void {
     if (this.pollTimer !== null) { clearTimeout(this.pollTimer); this.pollTimer = null; }
-    if (this.dead || !this.batch() || !this.pending()) return;
-    this.pollTimer = setTimeout(() => { this.pollTimer = null; void this.refreshBatch(); }, 3000);
+    if (this.dead || !this.batch() || (!this.pending() && !this.awaitingDelivery())) return;
+    this.pollTimer = setTimeout(() => { this.pollTimer = null; void this.refreshBatch(); }, this.pending() ? 3000 : 60_000);
+  }
+  deliveryLabel(item: ReminderItem): string {
+    if (item.delivery) return deliveryLabels[item.delivery] ?? item.delivery;
+    return item.state === 'Accepted' ? 'Waiting' : '-';
+  }
+  deliveryClass(item: ReminderItem): string {
+    return item.delivery === 'DeliveredToTerminal' ? 'text-green-800' : failedDelivery.has(item.delivery ?? '') ? 'text-red-800' : 'text-slate-600';
   }
   async refreshBatch(): Promise<void> {
     const b = this.batch();
@@ -331,6 +344,13 @@ export class SmsRemindersComponent implements OnInit, OnDestroy {
   private message(e: unknown): string { return e instanceof ApiError ? e.detail || e.message : 'The request failed. Refresh the saved results before continuing.'; }
 }
 
+/** Provider delivery descriptions in plain words. */
+const deliveryLabels: Record<string, string> = {
+  DeliveredToTerminal: 'Delivered', AbsentSubscriber: 'Number not active', DeliveryImpossible: 'Cannot deliver',
+  'SenderName Blacklisted': 'Blocked our sender', SentToNetwork: 'Sent to network', Scheduled: 'Scheduled', Unknown: 'Unknown (network)'
+};
+const failedDelivery = new Set(['AbsentSubscriber', 'DeliveryImpossible', 'SenderName Blacklisted']);
+const finalDelivery = new Set(['DeliveredToTerminal', ...failedDelivery]);
 const networks: [string, string, string][] = [
   ['0100', '0108', 'Airtel'], ['0730', '0739', 'Airtel'], ['0750', '0756', 'Airtel'], ['0762', '0762', 'Airtel'], ['0780', '0789', 'Airtel'],
   ['0763', '0766', 'Equitel'], ['0770', '0779', 'Telkom'], ['0120', '0129', 'Telkom']
