@@ -14,7 +14,7 @@ public static partial class AccessRules
     public const int RoleNameMax = 50;
     public const int UsernameMin = 3, UsernameMax = 50;
     /// <summary>Same bounds as the self-service change-password endpoint.</summary>
-    public const int PasswordMin = 12, PasswordMax = 128;
+    public const int PasswordMin = 4, PasswordMax = 128; // owner rule (29 Dec 2026): at least 4 characters, nothing else (128 is only a size guard)
 
     public static bool IsBuiltIn(string code) => code is AdminRole or UserRole;
 
@@ -49,7 +49,7 @@ public static partial class AccessRules
     public static string Password(string? password)
     {
         if (string.IsNullOrWhiteSpace(password) || password.Length < PasswordMin || password.Length > PasswordMax)
-            throw new ArgumentException($"Use a temporary password of {PasswordMin} to {PasswordMax} characters.");
+            throw new ArgumentException($"Use a password of at least {PasswordMin} characters.");
         return password;
     }
 

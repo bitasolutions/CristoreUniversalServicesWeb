@@ -41,7 +41,7 @@ const USERNAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
                 aria-required="true" [attr.aria-invalid]="invalid('password')" aria-describedby="user-password-help" />
               <button type="button" class="secondary" [disabled]="busy()" (click)="generate()">Generate</button>
             </span>
-            <span id="user-password-help" class="mt-1 block text-xs text-slate-500">12 to 128 characters. Give it to the user privately.</span>
+            <span id="user-password-help" class="mt-1 block text-xs text-slate-500">At least 4 characters. Give it to the user privately.</span>
           </label>
         } @else {
           <label class="flex items-center gap-2 text-sm font-normal">
@@ -112,7 +112,7 @@ export class UserDialogComponent {
   readonly form = new FormGroup({
     username: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(3), Validators.maxLength(50), Validators.pattern(USERNAME)] }),
     role: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-    password: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(12), Validators.maxLength(128)] }),
+    password: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(4), Validators.maxLength(128)] }),
     enabled: new FormControl(true, { nonNullable: true })
   });
 
@@ -129,7 +129,7 @@ export class UserDialogComponent {
     const c = this.form.controls;
     if (c.username.invalid) return 'Username: 3 to 50 characters, starting with a letter or digit; letters, digits, ".", "_" and "-" only.';
     if (c.role.invalid) return 'Choose a role.';
-    return 'Temporary password: 12 to 128 characters.';
+    return 'Temporary password: at least 4 characters.';
   }
 
   fromRole(code: string): boolean { return this.selectedRole()?.permissions.includes(code) ?? false; }

@@ -19,9 +19,9 @@ import { AccessService, temporaryPassword } from './access.service';
                 aria-required="true" [attr.aria-invalid]="password.invalid && submitted()" data-dialog-initial-focus />
               <button type="button" class="secondary" [disabled]="busy()" (click)="generate()">Generate</button>
             </span>
-            <span class="mt-1 block text-xs text-slate-500">12 to 128 characters. Give it to the user privately.</span>
+            <span class="mt-1 block text-xs text-slate-500">At least 4 characters. Give it to the user privately.</span>
           </label>
-          @if (submitted() && password.invalid) { <p class="field-error" role="alert">Use a temporary password of 12 to 128 characters.</p> }
+          @if (submitted() && password.invalid) { <p class="field-error" role="alert">Use a temporary password of at least 4 characters.</p> }
           @if (error()) { <p role="alert" class="error-notice">{{ error() }}</p> }
         </form>
       }
@@ -40,7 +40,7 @@ export class ResetPasswordDialogComponent {
   readonly busy = signal(false);
   readonly submitted = signal(false);
   readonly error = signal('');
-  readonly password = new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(12), Validators.maxLength(128)] });
+  readonly password = new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(4), Validators.maxLength(128)] });
 
   constructor() {
     effect(() => { if (this.open()) { this.password.reset(''); this.submitted.set(false); this.error.set(''); } });

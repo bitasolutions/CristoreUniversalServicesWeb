@@ -99,7 +99,7 @@ public sealed class AccessTests(IsolatedTenantDatabases databases)
         Assert.True(session.MustChangePassword); Assert.Equal("user", session.Role);
         Assert.Equal(Permissions.All.Where(p => p != "users.manage").Order(), session.Permissions.Order());
         foreach (var bad in new[] { new UserCreate(username.ToUpperInvariant(), "user", NewPassword(), []), new UserCreate("a b", "user", NewPassword(), []),
-                     new UserCreate("ab", "user", NewPassword(), []), new UserCreate("web." + Guid.NewGuid().ToString("N")[..8], "user", "short", []),
+                     new UserCreate("ab", "user", NewPassword(), []), new UserCreate("web." + Guid.NewGuid().ToString("N")[..8], "user", "abc", []),
                      new UserCreate("web." + Guid.NewGuid().ToString("N")[..8], "no-such-role", NewPassword(), []) })
             Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/users", bad)).StatusCode);
 
@@ -143,7 +143,7 @@ public sealed class AccessTests(IsolatedTenantDatabases databases)
         Assert.Equal(HttpStatusCode.Unauthorized, (await helperClient.GetAsync("/api/auth/me")).StatusCode);
         using (var fresh = host.Client()) { await TestHost.Csrf(fresh); Assert.Equal(HttpStatusCode.Unauthorized, (await fresh.PostAsJsonAsync("/api/auth/login", new LoginRequest(helperName, helperPassword, "tenant-a"))).StatusCode); }
         Assert.True((await host.Login(helperClient, new(helper.Id, helperName, newPassword))).MustChangePassword);
-        Assert.Equal(HttpStatusCode.BadRequest, (await manager.PostAsJsonAsync($"/api/users/{helper.Id}/reset-password", new UserPasswordReset(stale, "too-short"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.PostAsJsonAsync($"/api/users/{helper.Id}/reset-password", new UserPasswordReset(stale, "abc"))).StatusCode);
 
         // Disable is immediate; stale edits are refused.
         var before = await Account(manager, helper.Id);

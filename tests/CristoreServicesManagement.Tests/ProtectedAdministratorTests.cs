@@ -24,8 +24,8 @@ public class ProtectedAdministratorTests
         Assert.True((await peter.GetFromJsonAsync<SessionView>("/api/auth/me"))!.MustChangePassword);
         await TestHost.Csrf(peter);
         Assert.Equal(HttpStatusCode.BadRequest, (await peter.PostAsJsonAsync("/api/auth/change-password", new ChangePasswordRequest("wrong", "a-new-strong-password"))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await peter.PostAsJsonAsync("/api/auth/change-password", new ChangePasswordRequest(initial.Password, "short"))).StatusCode);
-        var password = Guid.NewGuid() + "!owner";
+        Assert.Equal(HttpStatusCode.BadRequest, (await peter.PostAsJsonAsync("/api/auth/change-password", new ChangePasswordRequest(initial.Password, "abc"))).StatusCode);
+        var password = Guid.NewGuid().ToString("N")[..4]; // owner rule (29 Dec 2026): at least 4 characters, nothing else
         Assert.Equal(HttpStatusCode.NoContent, (await peter.PostAsJsonAsync("/api/auth/change-password", new ChangePasswordRequest(initial.Password, password))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await previousSession.GetAsync("/api/auth/me")).StatusCode);
         session = await host.Login(peter, initial with { Password = password }); Assert.False(session.MustChangePassword);

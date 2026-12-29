@@ -216,8 +216,8 @@ app.MapPost("/api/auth/logout", async (HttpContext ctx, IApplicationStore store,
 app.MapPost("/api/auth/change-password", async (ChangePasswordRequest request, HttpContext ctx, IApplicationStore store, IPasswordHasher<UserRecord> hasher, CancellationToken ct) =>
 {
     if (string.IsNullOrEmpty(request.CurrentPassword) || request.CurrentPassword.Length > 1024 ||
-        string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 12 || request.NewPassword.Length > 128)
-        return Results.Problem(statusCode: 400, title: "Use a new password of 12 to 128 characters.");
+        string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < AccessRules.PasswordMin || request.NewPassword.Length > AccessRules.PasswordMax)
+        return Results.Problem(statusCode: 400, title: "Use a new password of at least 4 characters.");
     var user = await store.FindUser(ctx.User.Identity!.Name!, ct);
     if (user is null || user.Id != GetActor(ctx).Id) return Results.Unauthorized();
     var valid = hasher.VerifyHashedPassword(user, user.PasswordHash, request.CurrentPassword) != PasswordVerificationResult.Failed;
