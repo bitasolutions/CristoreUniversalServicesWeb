@@ -98,16 +98,22 @@ public sealed class SqlApplicationStore : IApplicationStore
     }
     public async Task<EstateView> CreateEstate(EstateInput input, Actor actor, CancellationToken ct)
     {
-        var v = EstateRules.Normalize(input.Code, input.Name, input.StartNo, input.Charges);
         await using var c = await Open(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
+        var estate = await CreateEstateIn(c, tx, input, actor, ct);
+        await tx.CommitAsync(ct); return estate;
+    }
+    /// <summary>M34: New estate on an open transaction (the Excel import runs every row through it).</summary>
+    internal async Task<EstateView> CreateEstateIn(SqlConnection c, System.Data.Common.DbTransaction tx, EstateInput input, Actor actor, CancellationToken ct)
+    {
+        var v = EstateRules.Normalize(input.Code, input.Name, input.StartNo, input.Charges);
         await EnsureEstateUnique(c, tx, 0, v, ct);
         var id = await c.QuerySingleAsync<int>(new CommandDefinition(
             "INSERT dbo.estate(estate_no,estate,start_no,charges) VALUES(@Code,@Name,@StartNo,@Charges); SELECT CONVERT(int,SCOPE_IDENTITY());",
             new { Code = Ansi(v.Code, EstateRules.CodeMax), Name = Ansi(v.Name, EstateRules.NameMax), v.StartNo, v.Charges }, tx, cancellationToken: ct));
         var estate = await c.QuerySingleAsync<EstateView>(new CommandDefinition($"SELECT {EstateColumns} FROM dbo.estate WHERE id=@id", new { id }, tx, cancellationToken: ct));
         await AuditEstate(c, tx, actor, "EstateCreated", id, new { after = estate }, ct);
-        await tx.CommitAsync(ct); return estate;
+        return estate;
     }
     public async Task<EstateView?> UpdateEstate(int id, EstateUpdate update, Actor actor, CancellationToken ct)
     {

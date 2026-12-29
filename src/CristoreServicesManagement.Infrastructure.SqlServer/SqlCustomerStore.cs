@@ -99,6 +99,16 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
 
     public async Task<CustomerView> Create(CustomerInput input, Actor actor, CancellationToken ct)
     {
+        await using var c = await Open(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var created = await CreateIn(c, tx, input, actor, ct);
+        await tx.CommitAsync(ct);
+        return created;
+    }
+
+    /// <summary>M34: New customer on an open transaction (the Excel import runs every row through it).</summary>
+    internal async Task<CustomerView> CreateIn(SqlConnection c, DbTransaction tx, CustomerInput input, Actor actor, CancellationToken ct)
+    {
         var v = Normalize(input ?? throw new ArgumentException("Customer details are required."));
         // Deviation: the desktop crashed after inserting a customer without an estate (FlagEstateCode on a null estate),
         // leaving no statement/balance. An estate is therefore required to create a customer.
@@ -109,8 +119,6 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
         var phones = CustomerRules.Phones(v.Contact1, v.Contact2);
         var idNo = SystemAccountRules.NormalizeIdNo(input.IdNo);
         var pickupDay = CustomerRules.NormalizePickupDay(input.PickupDay);
-        await using var c = await Open(ct);
-        await using var tx = await c.BeginTransactionAsync(ct);
         // M21: the counter is locked first (as AssignNumbers does) so number assignment and creates never deadlock.
         var systemAccount = await SqlAutomationStore.NextSystemAccount(c, tx, ct);
         await EnsureIdNo(c, tx, 0, idNo, ct);
@@ -178,7 +186,6 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
 
         var created = (await Load(c, tx, id, ct))!;
         await Audit(c, tx, actor, "CustomerCreated", id, new { after = created, statement = new { invoice = $"OB/{account}", v.OpeningBalance, billYear = now.Year }, balance }, ct);
-        await tx.CommitAsync(ct);
         return created;
     }
 
