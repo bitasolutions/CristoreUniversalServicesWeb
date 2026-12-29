@@ -4,6 +4,7 @@ import { ColumnDirective, ColumnsDirective, GridComponent, GroupService, GroupSe
 import { ApiError, Customer, Estate } from '../../api';
 import { AuthService } from '../../core/auth.service';
 import { DialogService } from '../../shared/dialog.service';
+import { ImportDialogComponent } from '../../shared/import-dialog.component';
 import { BillingService } from '../billing/billing.service';
 import { IconComponent } from '../../shared/icon.component';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
@@ -21,7 +22,7 @@ const PAGE = 15;
  * account column hidden, account date shown; icon row actions.
  */
 @Component({
-  selector: 'app-customers', imports: [DatePipe, IconComponent, RecordsPagerComponent, CustomerDialogComponent, EstatePickerComponent, CustomerStatementDialogComponent, PhoneIssuesDialogComponent, GridComponent, ColumnsDirective, ColumnDirective], providers: [SortService, ReorderService, ResizeService, GroupService], host: { class: 'workspace-screen' },
+  selector: 'app-customers', imports: [DatePipe, IconComponent, RecordsPagerComponent, CustomerDialogComponent, EstatePickerComponent, CustomerStatementDialogComponent, PhoneIssuesDialogComponent, ImportDialogComponent, GridComponent, ColumnsDirective, ColumnDirective], providers: [SortService, ReorderService, ResizeService, GroupService], host: { class: 'workspace-screen' },
   template: `
     <header class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 pb-3">
       <h1 class="flex min-w-0 items-center gap-2 text-lg font-semibold"><app-icon name="customers" class="h-6 w-6 text-blue-700" />Customers</h1>
@@ -47,6 +48,7 @@ const PAGE = 15;
         <label class="flex items-center gap-2 whitespace-nowrap text-sm"><input type="checkbox" [checked]="grouped()" (change)="groupEstate($any($event.target).checked)" />Group by estate</label>
         <button type="button" class="secondary" [disabled]="loading()" (click)="reload()">Refresh</button>
         @if (canWrite()) { <button type="button" class="secondary" (click)="phoneIssuesOpen.set(true)">Phone numbers to fix</button> }
+        @if (canWrite()) { <button type="button" class="secondary" (click)="importOpen.set(true)">Import from Excel</button> }
         @if (canWrite()) { <button type="button" class="primary" (click)="openNew()">New customer</button> }
       </div>
     </header>
@@ -87,6 +89,7 @@ const PAGE = 15;
     <app-customer-statement-dialog [open]="statementAccount() !== null" [account]="statementAccount()" (closed)="statementAccount.set(null)" />
     <app-phone-issues-dialog [open]="phoneIssuesOpen()" [isAdmin]="isAdmin()" (edit)="editFromIssues($event.id)" (closed)="phoneIssuesOpen.set(false)" />
     <app-customer-dialog [open]="dialogOpen()" [customer]="selected()" [canWrite]="canWrite()" [canSend]="canSend()" (saved)="onSaved($event)" (closed)="dialogOpen.set(false)" />
+    <app-import-dialog [open]="importOpen()" kind="customers" title="Import customers from Excel" (closed)="importOpen.set(false)" (saved)="imported($event)" />
   `
 })
 export class CustomersComponent implements OnInit, OnDestroy {
@@ -120,6 +123,12 @@ export class CustomersComponent implements OnInit, OnDestroy {
   readonly estatesLoading = signal(false);
   readonly filtered = computed(() => !!this.search() || this.estateId() !== null || this.status() !== '' || this.pickupDay() !== '');
   readonly dialogOpen = signal(false);
+  readonly importOpen = signal(false);
+  /** M34: the whole file was saved; show the new customers. */
+  imported(count: number): void {
+    this.importOpen.set(false); void this.reload();
+    this.dialogs.showMessage('Customers imported', `${count} ${count === 1 ? 'customer' : 'customers'} imported.`);
+  }
   readonly selected = signal<Customer | null>(null);
   private request = 0;
   private searchTimer: ReturnType<typeof setTimeout> | undefined;

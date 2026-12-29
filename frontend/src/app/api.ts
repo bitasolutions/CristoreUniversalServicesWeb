@@ -88,6 +88,10 @@ export interface MpesaApiSettingsInput {
 }
 
 export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL', { providedIn: 'root', factory: () => '/api' });
+/** M34: Excel import. content = base64 of the .xlsx; row = Excel row number; column = template header ("" when the message names the field). */
+export interface ImportFile { fileName: string; content: string }
+export interface ImportError { row: number; column: string; message: string }
+export interface ImportResult { rows: number; errors: ImportError[]; saved: number }
 export class ApiError extends Error {
   /** detail: the server's own safe validation/conflict message (400/409 only), for display inside the active form. */
   constructor(public readonly status: number, message: string, public readonly detail = '') { super(message); }

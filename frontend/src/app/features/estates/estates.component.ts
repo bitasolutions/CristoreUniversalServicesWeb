@@ -6,12 +6,14 @@ import { IconComponent } from '../../shared/icon.component';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
 import { EstateDialogComponent } from './estate-dialog.component';
 import { EstatesService } from './estates.service';
+import { ImportDialogComponent } from '../../shared/import-dialog.component';
+import { DialogService } from '../../shared/dialog.service';
 
 const PAGE = 15;
 
 /** Port of desktop EstatesList: grid of Id/Estate No/Estate/Numbering/Charges, filter, New, View/double-click. */
 @Component({
-  selector: 'app-estates', imports: [DecimalPipe, IconComponent, RecordsPagerComponent, EstateDialogComponent], host: { class: 'workspace-screen' },
+  selector: 'app-estates', imports: [DecimalPipe, IconComponent, RecordsPagerComponent, EstateDialogComponent, ImportDialogComponent], host: { class: 'workspace-screen' },
   template: `
     <header class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 pb-3">
       <h1 class="flex min-w-0 items-center gap-2 text-lg font-semibold"><app-icon name="estates" class="h-6 w-6 text-blue-700" />Estates</h1>
@@ -20,6 +22,7 @@ const PAGE = 15;
           <input type="search" placeholder="Search code or name" [value]="filter()" (input)="setFilter($any($event.target).value)" autocomplete="off" />
         </label>
         <button type="button" class="secondary" [disabled]="loading()" (click)="load()">Refresh</button>
+        @if (canWrite()) { <button type="button" class="secondary" (click)="importOpen.set(true)">Import from Excel</button> }
         @if (canWrite()) { <button type="button" class="primary" (click)="openNew()">New estate</button> }
       </div>
     </header>
@@ -67,6 +70,7 @@ const PAGE = 15;
       </div>
     </section>
     <app-estate-dialog [open]="dialogOpen()" [estate]="selected()" [canWrite]="canWrite()" (saved)="onSaved($event)" (closed)="dialogOpen.set(false)" />
+    <app-import-dialog [open]="importOpen()" kind="estates" title="Import estates from Excel" (closed)="importOpen.set(false)" (saved)="imported($event)" />
   `
 })
 export class EstatesComponent implements OnInit {
@@ -80,6 +84,13 @@ export class EstatesComponent implements OnInit {
   readonly filter = signal('');
   readonly shown = signal(PAGE);
   readonly dialogOpen = signal(false);
+  readonly importOpen = signal(false);
+  private readonly dialogs = inject(DialogService);
+  /** M34: the whole file was saved; show the new estates. */
+  imported(count: number): void {
+    this.importOpen.set(false); void this.load();
+    this.dialogs.showMessage('Estates imported', `${count} ${count === 1 ? 'estate' : 'estates'} imported.`);
+  }
   readonly selected = signal<Estate | null>(null);
   readonly filtered = computed(() => {
     const term = this.filter().trim().toLowerCase();
