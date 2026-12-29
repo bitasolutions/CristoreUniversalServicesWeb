@@ -30,7 +30,7 @@ public interface IApplicationStore
 public interface ICustomerStore
 {
     /// <summary>Sorted by estate, house no., house code. houseNo is a prefix filter on gate_house_no.</summary>
-    Task<CustomerPage> Customers(string? search, string? status, int? estateId, string? houseNo, int skip, int take, CancellationToken ct, string? sort = null, bool descending = false, bool groupByEstate = false);
+    Task<CustomerPage> Customers(string? search, string? status, int? estateId, string? houseNo, int skip, int take, CancellationToken ct, string? sort = null, bool descending = false, bool groupByEstate = false, string? pickupDay = null);
     Task<PhoneCheck> PhoneInUse(string? number, int? exceptId, CancellationToken ct);
     /// <summary>M28: shared, entered-twice and not-in-07-form numbers.</summary>
     Task<IReadOnlyList<PhoneIssue>> PhoneIssues(CancellationToken ct);

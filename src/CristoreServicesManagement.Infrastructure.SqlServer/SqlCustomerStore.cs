@@ -22,7 +22,7 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
         c.status AS Status, c.account_date AS AccountDate, c.category AS Category, c.estateid AS EstateId, e.estate AS EstateName,
         c.estate_no AS HouseCode, c.gate_house_no AS HouseNo, c.CustomerRd AS Road, c.paymentperiod AS PaymentPeriod, c.charges AS Charges,
         c.previouspaydate AS PreviousPayDate, c.currentbalance AS CurrentBalance, c.smsallowed AS SmsAllowed, c.whatsappallowed AS WhatsAppAllowed,
-        c.FirstPaymentMonth AS FirstPaymentMonth, c.IdNo AS IdNo, c.SystemAccountNo AS SystemAccountNo
+        c.FirstPaymentMonth AS FirstPaymentMonth, c.IdNo AS IdNo, c.SystemAccountNo AS SystemAccountNo, c.PickupDay AS PickupDay
         """;
     private const string From = "FROM dbo.customer c LEFT JOIN dbo.estate e ON e.id=c.estateid";
     // Owner order: estate, house no., then house code; customers without an estate and blank house nos. sort last.
@@ -36,7 +36,7 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
     private static DbString Ansi(string? value, int length) => new() { Value = value, IsAnsi = true, Length = length };
     private async Task<SqlConnection> Open(CancellationToken ct) => (SqlConnection)await connections.OpenAsync(ct);
 
-    public async Task<CustomerPage> Customers(string? search, string? status, int? estateId, string? houseNo, int skip, int take, CancellationToken ct, string? sort = null, bool descending = false, bool groupByEstate = false)
+    public async Task<CustomerPage> Customers(string? search, string? status, int? estateId, string? houseNo, int skip, int take, CancellationToken ct, string? sort = null, bool descending = false, bool groupByEstate = false, string? pickupDay = null)
     {
         // Only server-owned SQL expressions may participate in ordering; never interpolate a browser field.
         var column = sort switch
@@ -45,6 +45,8 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
             "houseNo" => "c.gate_house_no", "houseCode" => "c.estate_no", "accountDate" => "c.account_date",
             "paymentPeriod" => "c.paymentperiod", "status" => "c.status", "charges" => "c.charges", "currentBalance" => "c.currentbalance",
             "idNo" => "c.IdNo", "systemAccountNo" => "LEN(c.SystemAccountNo)",
+            // M33: week order, not set last.
+            "pickupDay" => "CASE c.PickupDay WHEN 'Monday' THEN 1 WHEN 'Tuesday' THEN 2 WHEN 'Wednesday' THEN 3 WHEN 'Thursday' THEN 4 WHEN 'Friday' THEN 5 WHEN 'Saturday' THEN 6 ELSE 7 END",
             _ => throw new ArgumentException("Unknown customer sort field.")
         };
         var direction = descending ? "DESC" : "ASC";
@@ -57,6 +59,9 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
         if (term is { Length: > 100 }) throw new ArgumentException("Search must be at most 100 characters.");
         if (status is not null && !CustomerRules.Statuses.Contains(status)) throw new ArgumentException("Unknown status filter.");
         var house = string.IsNullOrWhiteSpace(houseNo) ? null : houseNo.Trim();
+        // M33: a weekday, or "none" for customers without a pickup day.
+        var noDay = string.Equals(pickupDay?.Trim(), "none", StringComparison.OrdinalIgnoreCase);
+        var day = noDay ? null : CustomerRules.NormalizePickupDay(pickupDay);
         if (house is { Length: > 45 }) throw new ArgumentException("House no. filter must be at most 45 characters.");
         // Desktop filter: name, M-Pesa name, tel 1, tel 2; extended with account and house code. Server-side because the list is large.
         var pattern = term is null ? null : "%" + Like(term) + "%";
@@ -67,8 +72,9 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
               OR c.contact1 LIKE @pattern OR c.contact2 LIKE @pattern OR c.account LIKE @pattern OR c.estate_no LIKE @pattern
               OR c.SystemAccountNo LIKE @pattern OR c.IdNo LIKE @pattern)
               AND (@estateId IS NULL OR c.estateid=@estateId) AND (@housePattern IS NULL OR c.gate_house_no LIKE @housePattern)
+              AND (@day IS NULL OR c.PickupDay=@day) AND (@noDay=0 OR c.PickupDay IS NULL)
             """;
-        var args = new { status = Ansi(status, 45), pattern = Ansi(pattern, 255), estateId, housePattern = Ansi(housePattern, 100), skip, take }; // DbString with a null value binds as SQL NULL
+        var args = new { status = Ansi(status, 45), pattern = Ansi(pattern, 255), estateId, housePattern = Ansi(housePattern, 100), day = Ansi(day, 9), noDay, skip, take }; // DbString with a null value binds as SQL NULL
         await using var c = await Open(ct);
         var total = await c.QuerySingleAsync<int>(new CommandDefinition($"SELECT COUNT(*) {From} {where}", args, cancellationToken: ct));
         var items = (await c.QueryAsync<CustomerView>(new CommandDefinition(
@@ -102,6 +108,7 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
         var fpYear = CustomerRules.FirstPaymentYear(v.AccountDate, v.FirstPaymentMonth, input.FirstPaymentYear);
         var phones = CustomerRules.Phones(v.Contact1, v.Contact2);
         var idNo = SystemAccountRules.NormalizeIdNo(input.IdNo);
+        var pickupDay = CustomerRules.NormalizePickupDay(input.PickupDay);
         await using var c = await Open(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         // M21: the counter is locked first (as AssignNumbers does) so number assignment and creates never deadlock.
@@ -119,11 +126,11 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
 
         var id = await c.QuerySingleAsync<int>(new CommandDefinition("""
             INSERT dbo.customer(account,name,contact1,contact2,status,account_date,category,estate_no,gate_house_no,paymentperiod,charges,
-              previouspaydate,mpesaname,estateid,currentbalance,smsallowed,whatsappallowed,CustomerRd,FirstPaymentMonth,IdNo,SystemAccountNo)
+              previouspaydate,mpesaname,estateid,currentbalance,smsallowed,whatsappallowed,CustomerRd,FirstPaymentMonth,IdNo,SystemAccountNo,PickupDay)
             VALUES(@account,@Name,@Contact1,@Contact2,@Status,@AccountDate,@Category,@houseCode,@HouseNo,@PaymentPeriod,@Charges,
-              @PreviousPayDate,@MpesaName,@EstateId,@OpeningBalance,@SmsAllowed,@WhatsAppAllowed,@Road,@FirstPaymentMonth,@idNo,@systemAccount);
+              @PreviousPayDate,@MpesaName,@EstateId,@OpeningBalance,@SmsAllowed,@WhatsAppAllowed,@Road,@FirstPaymentMonth,@idNo,@systemAccount,@pickupDay);
             SELECT CONVERT(int,SCOPE_IDENTITY());
-            """, Parameters(v, new { account = Ansi(account, 45), houseCode = Ansi(houseCode, 255), idNo, systemAccount = Ansi(systemAccount, 20) }), tx, cancellationToken: ct));
+            """, Parameters(v, new { account = Ansi(account, 45), houseCode = Ansi(houseCode, 255), idNo, systemAccount = Ansi(systemAccount, 20), pickupDay = Ansi(pickupDay, 9) }), tx, cancellationToken: ct));
         // Desktop FlagAccountCodeAsync / FlagEstateCode.
         await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.system_code SET customer_acc=customer_acc+1 WHERE idsystem_code=@Id", new { code.Id }, tx, cancellationToken: ct));
         await c.ExecuteAsync(new CommandDefinition("UPDATE dbo.estate SET start_no=start_no+1 WHERE id=@Id", new { estate.Id }, tx, cancellationToken: ct));
@@ -198,6 +205,8 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
         // M21: an ID number left out (older browser copy) keeps the stored one; an empty one clears it. The system number is never edited.
         var idNo = x.IdNo is null ? before.IdNo : SystemAccountRules.NormalizeIdNo(x.IdNo);
         await EnsureIdNo(c, tx, id, idNo == before.IdNo ? null : idNo, ct, check: idNo is null);
+        // M33: left out (older browser copy) keeps the stored pickup day; "" clears it.
+        var pickupDay = x.PickupDay is null ? before.PickupDay : CustomerRules.NormalizePickupDay(x.PickupDay);
         // Desktop defect fixed: edits no longer replace the house code with the bare estate code. Owner decision:
         // unchanged estate keeps the house code; a different estate assigns that estate's next number.
         var houseCode = before.HouseCode;
@@ -213,9 +222,9 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
             UPDATE dbo.customer SET name=@Name,mpesaname=@MpesaName,contact1=@Contact1,contact2=@Contact2,status=@Status,account_date=@AccountDate,
               category=@Category,estateid=@EstateId,estate_no=@houseCode,gate_house_no=@HouseNo,CustomerRd=@Road,paymentperiod=@PaymentPeriod,
               charges=@Charges,previouspaydate=@PreviousPayDate,smsallowed=@SmsAllowed,whatsappallowed=@WhatsAppAllowed,FirstPaymentMonth=@FirstPaymentMonth,
-              IdNo=@idNo
+              IdNo=@idNo,PickupDay=@pickupDay
             WHERE idcustomer=@id
-            """, Parameters(v, new { id, houseCode = Ansi(houseCode, 255), idNo }), tx, cancellationToken: ct));
+            """, Parameters(v, new { id, houseCode = Ansi(houseCode, 255), idNo, pickupDay = Ansi(pickupDay, 9) }), tx, cancellationToken: ct));
         var after = (await Load(c, tx, id, ct))!;
         await Audit(c, tx, actor, "CustomerUpdated", id, new { before, after }, ct);
         await tx.CommitAsync(ct);
@@ -286,7 +295,9 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
             && S(b.Road, o.Road) && (b.PaymentPeriod ?? 0) == o.PaymentPeriod && b.Charges == o.Charges && b.PreviousPayDate?.Date == o.PreviousPayDate?.Date
             && b.SmsAllowed == o.SmsAllowed && b.WhatsAppAllowed == o.WhatsAppAllowed && S(b.FirstPaymentMonth, o.FirstPaymentMonth)
             // M21: a copy loaded before ID numbers existed carries none (null); "" and a stored NULL are equal.
-            && (o.IdNo is null || S(b.IdNo, o.IdNo));
+            && (o.IdNo is null || S(b.IdNo, o.IdNo))
+            // M33: likewise a copy loaded before pickup days existed.
+            && (o.PickupDay is null || S(b.PickupDay, o.PickupDay));
     }
 
     /// <summary>

@@ -3,6 +3,7 @@ CK|company_details|([ReminderDay]>=(1) AND [ReminderDay]<=(28))
 CK|customer_receipt_allocation|([amount]>(0))
 CK|customer_receipt|([amount]>(0))
 CK|customer_receipt|([mode]='Bank transfer' OR [mode]='M-Pesa' OR [mode]='Cash')
+CK|customer|([PickupDay]='Saturday' OR [PickupDay]='Friday' OR [PickupDay]='Thursday' OR [PickupDay]='Wednesday' OR [PickupDay]='Tuesday' OR [PickupDay]='Monday')
 CK|document_counter|([nextnumber]>(0))
 CK|expense_payment|([amount]>(0))
 CK|money_account|([kind]='Bank' OR [kind]='MobileMoney' OR [kind]='Cash')
@@ -208,6 +209,7 @@ C|customer_statement|statementcomment|varchar(100)|null
 C|customer|CustomerRd|varchar(150)|null
 C|customer|FirstPaymentMonth|varchar(50)|not null|default ('January')
 C|customer|IdNo|nvarchar(30)|null
+C|customer|PickupDay|varchar(9)|null
 C|customer|SmsGatewayAllowed|bit|not null|default ((0))
 C|customer|SystemAccountNo|varchar(20)|null
 C|customer|account_date|date|not null

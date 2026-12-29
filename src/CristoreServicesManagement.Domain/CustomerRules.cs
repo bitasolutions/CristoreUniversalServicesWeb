@@ -37,6 +37,17 @@ public static class CustomerRules
         return Array.IndexOf(Months, firstPaymentMonth) + 1 < accountDate.Month ? year + 1 : year;
     }
 
+    /// <summary>M33: garbage pickup days, in week order.</summary>
+    public static readonly string[] PickupDays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+    /// <summary>M33: blank means not set (null); otherwise one of <see cref="PickupDays"/>, any letter case.</summary>
+    public static string? NormalizePickupDay(string? day)
+    {
+        if (string.IsNullOrWhiteSpace(day)) return null;
+        return PickupDays.FirstOrDefault(d => string.Equals(d, day.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw new ArgumentException("Pick a day from Monday to Saturday.");
+    }
+
     /// <summary>Desktop CurrentNumber: estate code + RIGHT(start_no, 3).</summary>
     public static string HouseCode(string estateCode, int startNo)
     {

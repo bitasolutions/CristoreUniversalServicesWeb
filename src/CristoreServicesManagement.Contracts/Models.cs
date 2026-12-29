@@ -19,7 +19,7 @@ public sealed record CustomerInput(string Name, string MpesaName, string Contact
 public sealed record CustomerView(int Id, string Account, string Name, string? MpesaName, string Contact1, string Contact2, string Status,
     DateTime AccountDate, string Category, int? EstateId, string? EstateName, string HouseCode, string HouseNo, string? Road, int? PaymentPeriod,
     decimal Charges, DateTime? PreviousPayDate, decimal CurrentBalance, bool SmsAllowed, bool WhatsAppAllowed, string FirstPaymentMonth,
-    string? IdNo = null, string? SystemAccountNo = null);
+    string? IdNo = null, string? SystemAccountNo = null, string? PickupDay = null);
 public sealed record CustomerUpdate(CustomerInput Original, CustomerInput Changes);
 /// <summary>Quick fix from the SMS screen: tel (validated), name (blank keeps it) and an ID number only when the company requires one and none is stored.</summary>
 public sealed record CustomerContactUpdate(string? OriginalContact1, string? Contact1, string? Name, string? IdNo);
