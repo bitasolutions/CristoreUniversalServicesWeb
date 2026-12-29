@@ -11,7 +11,7 @@ import { APP_VERSION } from '../../version';
   template: `
     <section class="login-card" aria-labelledby="login-title">
       <div class="login-card-body">
-        <p class="eyebrow mt-5">Cristore Services Management</p>
+        <p class="eyebrow mt-5 text-lg">Cristore Services Management</p>
 
         @if (auth.error()) {
           <p id="login-error" role="alert" class="error-notice mt-5">{{ auth.error() }}</p>
