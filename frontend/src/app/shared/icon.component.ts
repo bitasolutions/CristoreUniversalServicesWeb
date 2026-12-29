@@ -1,6 +1,6 @@
 import { Component, input } from '@angular/core';
 
-export type IconName = 'home' | 'dashboard' | 'estates' | 'customers' | 'balance' | 'access' | 'grid' | 'settings' | 'edit' | 'view' | 'opening' | 'charges' | 'messages' | 'mpesa' | 'delete' | 'download' | 'users' | 'key' | 'supplier' | 'chevron' | 'bank';
+export type IconName = 'home' | 'dashboard' | 'estates' | 'customers' | 'balance' | 'access' | 'grid' | 'settings' | 'edit' | 'view' | 'opening' | 'charges' | 'messages' | 'mpesa' | 'delete' | 'download' | 'users' | 'key' | 'supplier' | 'chevron' | 'bank' | 'help';
 @Component({
   selector: 'app-icon', host: { class: 'inline-flex shrink-0' },
   template: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-full w-full">
@@ -13,6 +13,7 @@ export type IconName = 'home' | 'dashboard' | 'estates' | 'customers' | 'balance
       @case ('access') { <path d="m12 2 8 3v6c0 5-4 8-8 11-4-3-8-6-8-11V5zM8 12l3 3 5-6" /> }
       @case ('grid') { <rect x="3" y="3" width="6" height="6" rx="1" /><rect x="15" y="3" width="6" height="6" rx="1" /><rect x="3" y="15" width="6" height="6" rx="1" /><rect x="15" y="15" width="6" height="6" rx="1" /> }
       @case ('edit') { <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zm9.5-13.5 4 4" /> }
+      @case ('help') { <circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14M12 17h.01" /> }
       @case ('view') { <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /> }
       @case ('opening') { <path d="M4 4h12l4 4v12H4zM8 10h8m-8 4h5" /><path d="M16 4v4h4" /> }
       @case ('messages') { <path d="M4 5h16v11H9l-5 4zM8 9h8m-8 3h5" /> }
