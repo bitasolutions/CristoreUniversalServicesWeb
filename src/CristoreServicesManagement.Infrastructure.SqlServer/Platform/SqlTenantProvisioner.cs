@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Application.Platform;
 using CristoreServicesManagement.Contracts;
+using CristoreServicesManagement.Domain;
 using CristoreServicesManagement.Infrastructure.SqlServer.Migrations;
 using CristoreServicesManagement.Infrastructure.SqlServer.Tenancy;
 using Dapper;
@@ -64,7 +65,7 @@ public sealed partial class SqlTenantProvisioner(TenantConnectionSettings settin
                 INSERT platform.Tenants(Id,Code,Name,ConnectionName,DatabaseServerName,DatabaseName,Enabled)
                 VALUES(@id,@code,@name,@connection,CONVERT(nvarchar(128),SERVERPROPERTY('ServerName')),@database,0)
                 """, new { id, code, name, connection = TenantConnectionSettings.TemplateConnectionFor(code), database }, cancellationToken: ct));
-            if (licence is not null) await SqlLicenceStore.Set(master, null, id, licence, "peter", ct);
+            await SqlLicenceStore.Set(master, null, id, licence, "peter", ct);
             return await Build(server, master, id, ct);
         }
         finally { await Unlock(master); }
@@ -122,10 +123,15 @@ public sealed partial class SqlTenantProvisioner(TenantConnectionSettings settin
         }
     }
 
-    /// <summary>Owner 29 Dec 2026: the first licence is optional, but all three values come together and are checked before anything is built.</summary>
-    private LicenceInput? FirstLicence(CreateTenantInput input)
+    /// <summary>
+    /// Owner 29 Dec 2026: the first licence's three values come together and are checked before anything is built.
+    /// Left out, the company gets the default licence: one day at KES 1,500 (LicenceRules).
+    /// </summary>
+    private LicenceInput FirstLicence(CreateTenantInput input)
     {
-        if (input.LicenceEndsOn is null && input.LicenceCharge is null && input.LicencePeriodMonths is null) return null;
+        if (input.LicenceEndsOn is null && input.LicenceCharge is null && input.LicencePeriodMonths is null)
+            return new LicenceInput(LicenceRules.DefaultEndsOn(BusinessTime.Today(clock.GetUtcNow())), LicenceRules.DefaultCharge,
+                LicenceRules.DefaultPeriodMonths, "Default 1-day licence");
         if (input.LicenceEndsOn is not { } endsOn || input.LicenceCharge is not { } charge || input.LicencePeriodMonths is not { } months)
             throw new ArgumentException("Licence: enter the end date, charge and period together.");
         var licence = new LicenceInput(endsOn, charge, months, "First licence");

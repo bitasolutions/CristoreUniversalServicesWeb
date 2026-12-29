@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { ApiError, LicenceHistory, PlatformTenant } from '../../api';
-import { dayOf, extend, formatDay, licenceState, STATE_CLASS, STATE_LABEL } from '../../core/licence';
+import { dayOf, DEFAULT_CHARGE, DEFAULT_PERIOD_MONTHS, extend, formatDay, licenceState, STATE_CLASS, STATE_LABEL } from '../../core/licence';
 import { DialogComponent } from '../../shared/dialog.component';
 import { PlatformService } from './platform.service';
 
@@ -93,8 +93,8 @@ export class LicenceDialogComponent {
       const t = this.tenant();
       untracked(() => {
         this.error.set(''); this.busy.set(false); this.note.setValue(''); this.history.set([]);
-        this.charge.setValue(t?.licenceCharge ?? null);
-        this.months.setValue(t?.licencePeriodMonths ?? 1);
+        this.charge.setValue(t?.licenceCharge ?? DEFAULT_CHARGE);
+        this.months.setValue(t?.licencePeriodMonths ?? DEFAULT_PERIOD_MONTHS);
         this.endsOn.setValue(extend(t?.licenceEndsOn ?? null, t?.licencePeriodMonths ?? 1));
         if (t) void this.loadHistory(t.id);
       });

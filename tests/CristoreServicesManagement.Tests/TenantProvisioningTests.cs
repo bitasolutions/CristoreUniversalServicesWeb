@@ -71,6 +71,9 @@ public class TenantProvisioningTests(IsolatedTenantDatabases databases)
         Assert.Equal(AllSteps, result.Steps);
         Assert.True(result.Tenant.Ready);
         Assert.Equal("sample-co", result.Tenant.Code);
+        // No licence entered: the default one-day licence at KES 1,500 (owner 29 Dec 2026).
+        Assert.Equal((CristoreServicesManagement.Domain.BusinessTime.Today(DateTimeOffset.UtcNow).AddDays(1), 1500m, 1),
+            (result.Tenant.LicenceEndsOn, result.Tenant.LicenceCharge, result.Tenant.LicencePeriodMonths));
 
         await using var master = Master();
         var row = await master.QuerySingleAsync<(string ConnectionName, bool Enabled)>("SELECT ConnectionName, Enabled FROM platform.Tenants WHERE Code=N'sample-co'");

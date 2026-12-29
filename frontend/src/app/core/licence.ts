@@ -36,6 +36,14 @@ export function addMonths(day: string, months: number): string {
   return `${year}-${String(month + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
 }
 
+/** The default licence (LicenceRules.Default*): one day at KES 1,500, renewed monthly; it ends tomorrow. */
+export const DEFAULT_CHARGE = 1500;
+export const DEFAULT_PERIOD_MONTHS = 1;
+export function defaultEndsOn(today = todayEat()): string {
+  const next = new Date(utc(today) + 86_400_000);
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
+}
+
 /** One more period: from the current end date while it still runs, otherwise from today (LicenceRules.Extend). */
 export function extend(endsOn: string | null, months: number, today = todayEat()): string {
   const end = dayOf(endsOn);

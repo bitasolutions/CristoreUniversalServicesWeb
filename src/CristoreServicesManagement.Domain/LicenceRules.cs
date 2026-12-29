@@ -13,6 +13,15 @@ public static class LicenceRules
     public const int WarningDays = 5;
     public const int MaxPeriodMonths = 120;
 
+    // Owner 29 Dec 2026: a company without a licence gets this one: one day at KES 1,500, renewed monthly by default.
+    // Keep in step with master migration 0004_default_licences.sql.
+    public const decimal DefaultCharge = 1500m;
+    public const int DefaultDays = 1;
+    public const int DefaultPeriodMonths = 1;
+
+    /// <summary>The default licence's last usable day: tomorrow (EAT).</summary>
+    public static DateTime DefaultEndsOn(DateTime today) => today.Date.AddDays(DefaultDays);
+
     public static int? DaysLeft(DateTime? endsOn, DateTime today) => endsOn is { } end ? (end.Date - today.Date).Days : null;
 
     public static LicenceState State(DateTime? endsOn, DateTime today) => DaysLeft(endsOn, today) switch

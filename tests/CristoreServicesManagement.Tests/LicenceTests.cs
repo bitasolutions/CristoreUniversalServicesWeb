@@ -49,6 +49,14 @@ public class LicenceRulesTests
     }
 
     [Fact]
+    public void TheDefaultLicenceIsOneDayAtFifteenHundred()
+    {
+        // Owner 29 Dec 2026: a company without a licence gets one day, KES 1,500 (renewed monthly by default).
+        Assert.Equal(Today.AddDays(1), LicenceRules.DefaultEndsOn(Today));
+        Assert.Equal((1500m, 1), (LicenceRules.DefaultCharge, LicenceRules.DefaultPeriodMonths));
+    }
+
+    [Fact]
     public void ExpiredMessageNamesTheEndDate() =>
         Assert.Equal("Licence expired on 9 Mar 2027. View only — contact Cristore to renew.", LicenceRules.ExpiredMessage(Today.AddDays(-1)));
 
@@ -139,6 +147,36 @@ public class LicenceGateTests(IsolatedTenantDatabases databases)
             Assert.Equal("Expired", licence.State);
         }
         finally { await SetLicence(null); }
+    }
+
+    [InternalSqlFact]
+    public async Task UnlicensedCompaniesGetTheDefaultLicenceOnce()
+    {
+        var kept = DateTime.Today.AddMonths(2);
+        await SetLicence(kept);
+        await TestLicence.Set(databases.Master, databases.TenantBId, null);
+        try
+        {
+            // Twice: the second run must change nothing.
+            await IsolatedTenantDatabases.Script(databases.Master, "database/migrations/sqlserver/master/0004_default_licences.sql");
+            await IsolatedTenantDatabases.Script(databases.Master, "database/migrations/sqlserver/master/0004_default_licences.sql");
+            await using var db = new SqlConnection(databases.Master);
+            var rows = (await db.QueryAsync<(Guid TenantId, DateTime EndsOn, decimal Charge, int PeriodMonths)>(
+                "SELECT TenantId,EndsOn,Charge,PeriodMonths FROM platform.TenantLicences WHERE TenantId IN @ids",
+                new { ids = new[] { databases.TenantAId, databases.TenantBId } })).ToDictionary(r => r.TenantId);
+            Assert.Equal(kept, rows[databases.TenantAId].EndsOn);
+            var tomorrow = BusinessTime.Today(DateTimeOffset.UtcNow).AddDays(1);
+            Assert.Equal((tomorrow, 1500m, 1), (rows[databases.TenantBId].EndsOn, rows[databases.TenantBId].Charge, rows[databases.TenantBId].PeriodMonths));
+            Assert.Equal(1, await db.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM platform.TenantLicenceHistory WHERE TenantId=@id AND RecordedBy=N'system'", new { id = databases.TenantBId }));
+            Assert.Equal(0, await db.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM platform.TenantLicenceHistory WHERE TenantId=@id", new { id = databases.TenantAId }));
+        }
+        finally
+        {
+            await SetLicence(null);
+            await TestLicence.Set(databases.Master, databases.TenantBId, null);
+        }
     }
 
     private sealed class FixedClock(DateTimeOffset instant) : TimeProvider

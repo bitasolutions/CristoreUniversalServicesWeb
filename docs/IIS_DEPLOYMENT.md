@@ -81,6 +81,10 @@ pools, and if the site already exists it only checks it.
    - Licensing (29 Dec 2026) adds `database/migrations/sqlserver/master/0003_tenant_licences.sql` to the **master**
      only. Until it is applied, no company has a licence and nothing is locked. After it, set each company's licence
      in Settings › Companies (all) › Licence (peter).
+   - Default licence (29 Dec 2026) adds `database/migrations/sqlserver/master/0004_default_licences.sql` (master only,
+     after 0003). Every company **without** a licence gets one day at KES 1,500: it works today and tomorrow, then is
+     view only until peter renews it. **Set or renew each live company's licence the same day you run it.** Companies
+     created from Settings without a licence get the same default.
 2. Copy the new `site-root` over the server's site root (`-Part Api` / `-Part Frontend` for one half). The server's
    `appsettings.Production.json` and `App_Data\keys` stay as they are.
 3. Users see "Version X is available. Save your work, then reload."; nothing reloads by itself.

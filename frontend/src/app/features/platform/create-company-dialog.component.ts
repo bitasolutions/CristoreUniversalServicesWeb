@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, input, output, signal, untracked }
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { ApiError, PlatformTenant, ProvisionResult } from '../../api';
 import { DialogComponent } from '../../shared/dialog.component';
-import { addMonths, todayEat } from '../../core/licence';
+import { addMonths, DEFAULT_CHARGE, DEFAULT_PERIOD_MONTHS, defaultEndsOn, todayEat } from '../../core/licence';
 import { defaultDatabaseName, PlatformService, PROVISION_STEPS, PROVISIONING_OFF } from './platform.service';
 
 type StepState = 'pending' | 'done' | 'failed';
@@ -42,7 +42,7 @@ type StepState = 'pending' | 'done' | 'failed';
             <label>Ends on<span class="text-red-600" aria-hidden="true"> *</span>
               <input class="mt-1" type="date" [formControl]="endsOn" (input)="endsOnEdited.set(true)" />
             </label>
-            <span class="text-xs text-slate-500 sm:col-span-3">Each company pays its own amount. The end date is the last day it works; after that it is view only until you renew it.</span>
+            <span class="text-xs text-slate-500 sm:col-span-3">Starts as a 1-day licence at KES 1,500; change it if agreed. Each company pays its own amount. The end date is the last day it works; after that it is view only until you renew it.</span>
           </fieldset>
         }
         @if (busy()) {
@@ -124,7 +124,7 @@ export class CreateCompanyDialogComponent {
       const retry = this.retryOf();
       untracked(() => {
         this.code.setValue(''); this.name.setValue(''); this.database.setValue(''); this.databaseEdited.set(false);
-        this.charge.setValue(null); this.months.setValue(1); this.endsOn.setValue(addMonths(todayEat(), 1)); this.endsOnEdited.set(false);
+        this.charge.setValue(DEFAULT_CHARGE); this.months.setValue(DEFAULT_PERIOD_MONTHS); this.endsOn.setValue(defaultEndsOn()); this.endsOnEdited.set(false);
         this.started.set(false); this.outcome.set(null); this.error.set(''); this.busy.set(false);
         this.retryId.set(retry?.id ?? null);
       });

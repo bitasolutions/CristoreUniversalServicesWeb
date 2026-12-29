@@ -13,7 +13,7 @@ reactivate a tenant from the tenant panel." Owner chose **read-only** for an exp
 ## Non-goals / anti-goals
 - No payment collection for licences, no invoices to tenants, no packages or feature tiers.
 - Must not lose customer money: M-Pesa callbacks and pulls keep storing payments while expired.
-- Must not lock existing companies on deploy: no licence set = active until peter sets one.
+- Must not lock existing companies on deploy: no licence set = active until peter sets one. **Superseded 29 Dec 2026 (owner):** a company without a licence gets the default — one day at KES 1,500, period 1 month (master migration 0004 for existing companies; new companies created without one). 0004 is applied by hand, so live companies are only affected when the owner runs it.
 - Company admins must not be able to change their own licence (it lives in the control database only).
 
 ## Approaches considered
