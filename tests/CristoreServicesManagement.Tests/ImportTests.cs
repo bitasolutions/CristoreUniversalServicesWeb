@@ -95,4 +95,111 @@ public sealed class ImportTests(IsolatedTenantDatabases databases)
         Assert.Equal(HttpStatusCode.BadRequest, noSheet.StatusCode);
         Assert.Contains("Estates", await noSheet.Content.ReadAsStringAsync());
     }
+
+    private static readonly object?[] CustomerHeader = ["Name", "M-Pesa name", "Tel", "Second tel", "ID number", "Type", "Estate", "House no.", "Road",
+        "Payment period", "Charges", "Account date", "First payment month", "First payment year", "Opening balance", "Last pay date", "SMS allowed",
+        "WhatsApp allowed", "Pickup day"];
+
+    private static string Tel() => "07" + Random.Shared.Next(0, 100_000_000).ToString("D8");
+
+    /// <summary>A customer row: name, tel, type, estate; the rest blank unless given.</summary>
+    private static object?[] Customer(string name, object tel, string type, string estate, string? accountDate = null, decimal? opening = null, string? pickup = null) =>
+        [name, name.ToUpperInvariant(), tel, null, null, type, estate, "H1", null, null, null, accountDate, null, null, opening, null, null, null, pickup];
+
+    private async Task<(int Id, string Code)> NewEstate()
+    {
+        var id = await M13.Estate(databases.TenantA);
+        await using var db = new SqlConnection(databases.TenantA);
+        return (id, await db.QuerySingleAsync<string>("SELECT estate_no FROM dbo.estate WHERE id=@id", new { id }));
+    }
+
+    [InternalSqlFact]
+    public async Task CustomersTemplateHasHeadersAndEstateList()
+    {
+        var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
+        var (_, code) = await NewEstate();
+        var response = await client.GetAsync("/api/imports/customers/template");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var book = new XLWorkbook(await response.Content.ReadAsStreamAsync());
+        var ws = book.Worksheet("Customers");
+        Assert.Equal(CustomerHeader.Cast<string>(), Enumerable.Range(1, CustomerHeader.Length).Select(c => ws.Cell(1, c).GetString()));
+        Assert.Contains(book.Worksheet("Lists").CellsUsed(), c => c.GetString() == code);
+        Assert.True(book.TryGetWorksheet("Instructions", out _));
+    }
+
+    [InternalSqlFact]
+    public async Task CustomersCheckFindsRowErrors()
+    {
+        var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
+        var (_, code) = await NewEstate();
+        var tel = Tel();
+        var file = Book("Customers", CustomerHeader,
+            Customer("import ok", tel, "Cash", code),
+            Customer("import no estate", Tel(), "Cash", "NOPE9"),
+            Customer("import bad type", Tel(), "Monthly", code),
+            Customer("import same tel", tel, "Cash", code),
+            Customer("import bad date", Tel(), "Cash", code, accountDate: "31/31/2026"));
+        var result = await M12.Read<ImportResult>(await client.PostAsJsonAsync("/api/imports/customers/check", file));
+        Assert.Equal(5, result.Rows);
+        Assert.Equal([3, 4, 5, 6], result.Errors.Select(e => e.Row));
+        Assert.Equal(["Estate", "Type", "", "Account date"], result.Errors.Select(e => e.Column));
+        Assert.Contains("already used", result.Errors[2].Message);
+        Assert.Equal(0, result.Saved);
+        await using var db = new SqlConnection(databases.TenantA);
+        Assert.Equal(0, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM dbo.customer WHERE contact1=@tel", new { tel }));
+    }
+
+    [InternalSqlFact]
+    public async Task CustomersSaveLikeNewCustomer()
+    {
+        var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
+        var (estateId, code) = await NewEstate();
+        var digits = Random.Shared.Next(10_000_000, 100_000_000); // typed as a number: Excel drops the leading 0
+        var credit = Tel();
+        var file = Book("Customers", CustomerHeader,
+            Customer("import cash", 700_000_000L + digits, "Cash", code.ToLowerInvariant(), opening: 500, pickup: "monday"),
+            Customer("import credit", credit, "Invoice", code));
+        var result = await M12.Read<ImportResult>(await client.PostAsJsonAsync("/api/imports/customers/save", file));
+        Assert.Empty(result.Errors); Assert.Equal(2, result.Saved);
+
+        await using var db = new SqlConnection(databases.TenantA);
+        var cash = await db.QuerySingleAsync<(string Account, string Category, decimal Charges, string PickupDay, int EstateId)>(
+            "SELECT account, category, charges, PickupDay, estateid FROM dbo.customer WHERE contact1=@tel", new { tel = "07" + digits });
+        Assert.Equal(("Cash", 100m, "Monday", estateId), (cash.Category, cash.Charges, cash.PickupDay, cash.EstateId));
+        Assert.Equal(500m, await db.QuerySingleAsync<decimal>("SELECT amount FROM dbo.customer_statement WHERE invoice_no=@i", new { i = "OB/" + cash.Account }));
+        Assert.Equal(1, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM dbo.balance WHERE account=@a", new { a = cash.Account }));
+        var creditRow = await db.QuerySingleAsync<(string Account, string Category)>("SELECT account, category FROM dbo.customer WHERE contact1=@credit", new { credit });
+        Assert.Equal("Credit", creditRow.Category);
+        Assert.Equal(0, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM dbo.balance WHERE account=@a", new { a = creditRow.Account }));
+    }
+
+    [InternalSqlFact]
+    public async Task CustomersImportNeedsCustomersWrite()
+    {
+        var (host, client) = await M12.SignIn(databases, "customers.read"); await using var _h = host; using var _c = client;
+        var file = Book("Customers", CustomerHeader, Customer("import x", Tel(), "Cash", "X"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/imports/customers/check", file)).StatusCode);
+    }
+
+    [InternalSqlFact]
+    public async Task MissingRequiredHeaderIsOneError()
+    {
+        var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
+        var file = Book("Customers", ["Name", "M-Pesa name", "Type", "Estate"], ["import y", "IMPORT Y", "Cash", "X"]);
+        var result = await M12.Read<ImportResult>(await client.PostAsJsonAsync("/api/imports/customers/check", file));
+        var error = Assert.Single(result.Errors);
+        Assert.Equal((1, "Tel"), (error.Row, error.Column));
+    }
+
+    [InternalSqlFact]
+    public async Task HeadersInAnyOrderOrCaseAndRealExcelDates()
+    {
+        var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
+        var (_, code) = await NewEstate();
+        var today = DateTime.Today;
+        var file = Book("Customers", ["estate", "TYPE", " tel ", "m-pesa NAME", "Name*", "Account Date"],
+            [code, "cash", Tel(), "IMPORT Z", "import z", new DateTime(today.Year, 1, 1)]);
+        var result = await M12.Read<ImportResult>(await client.PostAsJsonAsync("/api/imports/customers/check", file));
+        Assert.Empty(result.Errors); Assert.Equal(1, result.Rows);
+    }
 }
