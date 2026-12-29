@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using CristoreServicesManagement.Domain;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -116,6 +117,10 @@ builder.Services.AddCors(o => o.AddPolicy("BrowserApp", p =>
 {
     if (corsOrigins.Length > 0) p.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials();
 }));
+// IIS: keep the cookie/CSRF encryption keys in a folder (relative paths are under the site), so a recycle does not sign everyone out.
+if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
+    builder.Services.AddDataProtection().SetApplicationName("CristoreServicesManagement")
+        .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(builder.Environment.ContentRootPath, keysPath)));
 builder.Services.AddAntiforgery(o => { o.HeaderName = "X-CSRF-TOKEN"; o.Cookie.SecurePolicy = CookieSecurePolicy.Always; o.Cookie.SameSite = SameSiteMode.Strict; });
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {

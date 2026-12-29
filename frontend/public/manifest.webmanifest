@@ -1,7 +1,7 @@
 {
   "name": "Cristore Services",
   "short_name": "Cristore",
-  "start_url": "/",
+  "start_url": "./",
   "display": "standalone",
   "background_color": "#f1f4f5",
   "theme_color": "#0f2a44",
@@ -23,6 +23,6 @@
       "purpose": "maskable"
     }
   ],
-  "scope": "/",
+  "scope": "./",
   "description": "Cristore Services: customers, billing, M-Pesa and messages for your company."
 }
