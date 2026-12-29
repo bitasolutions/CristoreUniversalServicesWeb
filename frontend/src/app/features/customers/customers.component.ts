@@ -7,7 +7,7 @@ import { DialogService } from '../../shared/dialog.service';
 import { BillingService } from '../billing/billing.service';
 import { IconComponent } from '../../shared/icon.component';
 import { RecordsPagerComponent } from '../../shared/records-pager.component';
-import { CustomerDialogComponent, PERIODS } from './customer-dialog.component';
+import { CustomerDialogComponent, PERIODS, PICKUP_DAYS } from './customer-dialog.component';
 import { CustomerStatementDialogComponent } from '../billing/customer-statement-dialog.component';
 import { CustomersService } from './customers.service';
 import { EstatePickerComponent } from '../../shared/estate-picker.component';
@@ -39,6 +39,11 @@ const PAGE = 15;
             <option value="Active">Active</option><option value="InActive">InActive</option><option value="">All statuses</option>
           </select>
         </label>
+        <label class="w-32"><span class="sr-only">Pickup day</span>
+          <select [value]="pickupDay()" (change)="onPickupDay($any($event.target).value)">
+            <option value="">All days</option>@for (d of pickupDays; track d) { <option [value]="d">{{ d }}</option> }<option value="none">Not set</option>
+          </select>
+        </label>
         <label class="flex items-center gap-2 whitespace-nowrap text-sm"><input type="checkbox" [checked]="grouped()" (change)="groupEstate($any($event.target).checked)" />Group by estate</label>
         <button type="button" class="secondary" [disabled]="loading()" (click)="reload()">Refresh</button>
         @if (canWrite()) { <button type="button" class="secondary" (click)="phoneIssuesOpen.set(true)">Phone numbers to fix</button> }
@@ -66,6 +71,7 @@ const PAGE = 15;
             <e-column field="houseNo" headerText="House no." width="100" [allowGrouping]="false"><ng-template #template let-c>{{ c.houseNo || '-' }}</ng-template></e-column>
             <e-column field="houseCode" headerText="House code" width="110" [allowGrouping]="false"><ng-template #template let-c>{{ c.houseCode || '-' }}</ng-template></e-column>
             <e-column field="accountDate" headerText="Account date" width="135" [allowGrouping]="false"><ng-template #template let-c>{{ c.accountDate | date: 'dd MMM yyyy' }}</ng-template></e-column>
+            <e-column field="pickupDay" headerText="Pickup day" width="115" [allowGrouping]="false"><ng-template #template let-c>{{ c.pickupDay || '-' }}</ng-template></e-column>
             <e-column field="paymentPeriod" headerText="Period" width="100" [allowGrouping]="false"><ng-template #template let-c>{{ period(c.paymentPeriod) }}</ng-template></e-column>
             <e-column field="status" headerText="Status" width="100" [allowGrouping]="false"><ng-template #template let-c><span class="rounded-full px-2 py-0.5 text-xs" [class]="c.status === 'Active' ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-600'">{{ c.status }}</span></ng-template></e-column>
             <e-column field="charges" headerText="Charges" width="110" textAlign="Right" format="N2" [allowGrouping]="false"></e-column>
@@ -108,9 +114,11 @@ export class CustomersComponent implements OnInit, OnDestroy {
   readonly status = signal('Active');
   readonly estateId = signal<number | null>(null);
   readonly houseNo = signal('');
+  readonly pickupDay = signal('');
+  readonly pickupDays = PICKUP_DAYS;
   readonly estates = signal<Estate[]>([]);
   readonly estatesLoading = signal(false);
-  readonly filtered = computed(() => !!this.search() || this.estateId() !== null || this.status() !== '');
+  readonly filtered = computed(() => !!this.search() || this.estateId() !== null || this.status() !== '' || this.pickupDay() !== '');
   readonly dialogOpen = signal(false);
   readonly selected = signal<Customer | null>(null);
   private request = 0;
@@ -134,6 +142,7 @@ export class CustomersComponent implements OnInit, OnDestroy {
     void this.reload();
   }
   onStatus(value: string): void { this.status.set(value); void this.reload(); }
+  onPickupDay(value: string): void { this.pickupDay.set(value); void this.reload(); }
   private debounce(): void { clearTimeout(this.searchTimer); this.searchTimer = setTimeout(() => void this.reload(), 300); }
 
   /** Reset paging and load the first page; stale responses from earlier filters are ignored. */
@@ -159,7 +168,7 @@ export class CustomersComponent implements OnInit, OnDestroy {
     this.loading.set(true); this.error.set('');
     if (skip === 0) { this.items.set([]); this.total.set(null); }
     try {
-      const page = await this.customers.list(this.search(), this.status(), this.estateId(), this.houseNo(), skip, PAGE, this.sortField, this.descending, this.grouped());
+      const page = await this.customers.list(this.search(), this.status(), this.estateId(), this.houseNo(), skip, PAGE, this.sortField, this.descending, this.grouped(), this.pickupDay());
       if (ticket !== this.request) return;
       this.items.set(skip === 0 ? page.items : [...this.items(), ...page.items.filter(i => !this.items().some(x => x.id === i.id))]);
       this.total.set(page.total);

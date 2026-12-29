@@ -20,6 +20,8 @@ export interface Customer {
   charges: number; previousPayDate: string | null; currentBalance: number; smsAllowed: boolean; whatsAppAllowed: boolean; firstPaymentMonth: string;
   /** M21: ID number (unique when set) and system account number (company letter + running number, e.g. K12; never edited). */
   idNo?: string | null; systemAccountNo?: string | null;
+  /** M33: garbage pickup day, Monday to Saturday; null = not set. */
+  pickupDay?: string | null;
 }
 /** openingBalance is used on create only. Dates are yyyy-MM-dd. */
 export interface CustomerInput {
@@ -28,6 +30,10 @@ export interface CustomerInput {
   smsAllowed: boolean; whatsAppAllowed: boolean; firstPaymentMonth: string;
   /** M21: omitted by older copies (server keeps the stored value); "" clears it. */
   idNo?: string | null;
+  /** M33: create only; omitted = server default (next year when the month is before the account date's month). */
+  firstPaymentYear?: number | null;
+  /** M33: omitted keeps the stored day; "" clears it. */
+  pickupDay?: string | null;
 }
 export interface CustomerPage { items: Customer[]; total: number }
 export interface CustomerDefaults { nextAccount: string; today: string; firstPaymentMonth: string }

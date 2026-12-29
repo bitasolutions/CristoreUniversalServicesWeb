@@ -6,12 +6,13 @@ import { Api, Customer, CustomerDefaults, CustomerInput, CustomerPage, Estate, P
 export class CustomersService {
   private readonly api = inject(Api);
   /** Default server order: estate, house no., house code; optional whitelisted column sorting and Estate grouping apply before paging. houseNo (prefix) is only sent with an estate. */
-  list(search: string, status: string, estateId: number | null, houseNo: string, skip: number, take: number, sort = '', descending = false, groupByEstate = false): Promise<CustomerPage> {
+  list(search: string, status: string, estateId: number | null, houseNo: string, skip: number, take: number, sort = '', descending = false, groupByEstate = false, pickupDay = ''): Promise<CustomerPage> {
     const query = new URLSearchParams({ skip: String(skip), take: String(take) });
     if (sort) { query.set('sort', sort); query.set('descending', String(descending)); }
     if (groupByEstate) query.set('groupByEstate', 'true');
     if (search.trim()) query.set('search', search.trim());
     if (status) query.set('status', status);
+    if (pickupDay) query.set('pickupDay', pickupDay); // M33: a weekday, or 'none' for not set
     if (estateId !== null) { query.set('estateId', String(estateId)); if (houseNo.trim()) query.set('houseNo', houseNo.trim()); }
     return this.api.request<CustomerPage>(`/customers?${query}`);
   }
