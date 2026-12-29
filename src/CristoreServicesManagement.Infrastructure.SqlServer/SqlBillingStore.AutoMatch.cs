@@ -117,22 +117,23 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
             return Skip(found.Count == 0 ? "No match" : $"{found.Count} candidates");
 
         var today = Today;
+        year = await PayableYear(c, tx, customer.Account, today, ct); // next year's list, once generated, takes the payments
         var balance = await c.QueryFirstOrDefaultAsync<(int StartingMonth, decimal M1, decimal M2, decimal M3, decimal M4, decimal M5, decimal M6,
             decimal M7, decimal M8, decimal M9, decimal M10, decimal M11, decimal M12)?>(new CommandDefinition("""
             SELECT TOP (1) CASE WHEN StartingMonth BETWEEN 1 AND 12 THEN StartingMonth ELSE 1 END,
                    ISNULL(january,0), ISNULL(february,0), ISNULL(march,0), ISNULL(april,0), ISNULL(may,0), ISNULL(june,0),
                    ISNULL(july,0), ISNULL(august,0), ISNULL(september,0), ISNULL(october,0), ISNULL(november,0), ISNULL(december,0)
             FROM dbo.balance WHERE account = @account AND [year] = @year ORDER BY idbalance
-            """, new { account = StoreSql.Ansi(customer.Account, 45), year = today.Year }, tx, cancellationToken: ct));
-        if (balance is not { } b) return Skip($"No {today.Year} billing", customer);
+            """, new { account = StoreSql.Ansi(customer.Account, 45), year }, tx, cancellationToken: ct));
+        if (balance is not { } b) return Skip($"No {year} billing", customer);
         var month = AutoMatchRules.FirstOpenMonth(b.StartingMonth, [b.M1, b.M2, b.M3, b.M4, b.M5, b.M6, b.M7, b.M8, b.M9, b.M10, b.M11, b.M12]);
-        if (month is null) return Skip($"No unpaid billed month in {today.Year}", customer);
+        if (month is null) return Skip($"No unpaid billed month in {year}", customer);
 
         await tx.SaveAsync("automatch", ct);
         try
         {
             await PostMatch(c, tx, row.MpesaId.Value, row.TransactionNumber, row.Amount.Value, customer.Account,
-                AutoMatchRules.PostingDate(row.TransactionDate, today), today.Year, month.Value, new Actor(0, "auto-match"), true, ct);
+                AutoMatchRules.PostingDate(row.TransactionDate, today), year, month.Value, new Actor(0, "auto-match"), true, ct);
         }
         catch (Exception e) when (e is ArgumentException or ConcurrencyConflictException)
         {
@@ -140,8 +141,8 @@ public sealed partial class SqlBillingStore : IAutoMatchStore
             return Skip(e.Message, customer);
         }
         return new("done", new(AutomationKinds.Match, "done", customer.Id, customer.Account, row.Tel, row.TransactionNumber,
-            $"Matched to {customer.Account} {customer.Name} for {BillingRules.MonthName(month.Value)} {today.Year} by {found.Reason}", null),
-            customer.Account, customer.Name, found.Reason, today.Year, month.Value, found.All, row);
+            $"Matched to {customer.Account} {customer.Name} for {BillingRules.MonthName(month.Value)} {year} by {found.Reason}", null),
+            customer.Account, customer.Name, found.Reason, year, month.Value, found.All, row);
     }
 
     internal static async Task<Found> FindCustomer(SqlConnection c, DbTransaction tx, PendingMatch row, CancellationToken ct)

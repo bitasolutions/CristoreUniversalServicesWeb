@@ -20,6 +20,22 @@ public static class BillingRules
             throw new ArgumentException($"Monthly payments and matching are allowed only for the current year ({today.Year}).");
     }
 
+    /// <summary>
+    /// Owner 29 Dec 2026: a monthly payment or match goes to the customer's latest billed year from the current year on
+    /// (<paramref name="payableYear"/>); once next year's list exists, the current year takes no more payments. The date stays in today's year.
+    /// </summary>
+    public static void RequirePaymentYear(int year, int payableYear, DateTime date, DateTime today)
+    {
+        if (payableYear <= today.Year) { RequireCurrentPaymentYear(year, date, today); return; }
+        if (date.Year != today.Year)
+            throw new ArgumentException($"Monthly payments and matching need a payment date in the current year ({today.Year}).");
+        if (year != payableYear)
+            throw new ArgumentException($"{payableYear} billing has been generated for this customer. Monthly payments can only be for {payableYear}.");
+    }
+
+    /// <summary>The year a monthly payment goes to: the customer's latest billing year when it is later than today's, otherwise today's.</summary>
+    public static int PayableYear(int? latestBilledYear, DateTime today) => latestBilledYear is { } y && y > today.Year ? y : today.Year;
+
     public const string CreditCarried = "Credit carried", PaidNothing = "Paid nothing", NewCustomer = "New customer", MissingBills = "Missing bills", NoRecentPayment = "No payment 12 months";
     public static readonly string[] AllFlags = [CreditCarried, PaidNothing, NewCustomer, MissingBills, NoRecentPayment];
 

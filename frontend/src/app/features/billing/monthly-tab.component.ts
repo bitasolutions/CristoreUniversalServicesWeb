@@ -268,8 +268,8 @@ export class MonthlyTabComponent implements OnInit, OnDestroy {
     cell.classList.add(`bm-${state}`);
     if (this.canEdit()) cell.classList.add('bm-editable');
     cell.setAttribute('title', `${MONTH_NAMES[i]}: ${STATE_TEXT[state] ?? state}${this.canEdit() ? ' · double-click to change' : ''}`);
+    // Owner 29 Dec 2026: every generated month shows its value, 0 included; only months before the first billed month show a dot.
     if (state === 'none' && !row.months[i]) cell.textContent = '·';
-    else if ((state === 'future' || state === 'covered') && !row.months[i]) cell.textContent = '';
   }
 
 /** A month: change it (billing.edit). Anywhere else on the row: that customer's payment history. */

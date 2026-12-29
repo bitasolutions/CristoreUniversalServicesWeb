@@ -34,9 +34,9 @@ import { RegularCustomerPickerComponent } from './regular-customer-picker.compon
           @if (loadingMonths()) { <p class="text-sm text-slate-500 sm:col-span-2" role="status">Loading open months…</p> }
           @else if (openYears().length === 0) {
             <p class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 sm:col-span-2" role="note">
-              No open month in {{ currentYear() }}. Generate this year's billing if missing, or review its existing payments. Payments are restricted to the current year.</p>
+              No open month to pay for. Generate this year's billing if missing, or review its existing payments. Payments go to the latest billing year (from {{ currentYear() }}).</p>
           } @else {
-            <div><span class="text-sm">Billing year</span><p class="mt-1 font-semibold">{{ currentYear() }} <span class="text-xs font-normal text-slate-500">Current year only</span></p></div>
+            <div><span class="text-sm">Billing year</span><p class="mt-1 font-semibold">{{ form.controls.year.value }} <span class="text-xs font-normal text-slate-500">{{ form.controls.year.value === currentYear() ? 'Current year' : 'Latest list generated' }}</span></p></div>
             <label>Month paid for<span class="text-red-600" aria-hidden="true"> *</span>
               <select class="mt-1" formControlName="month" [attr.aria-invalid]="submitted() && form.controls.month.invalid">
                 <option [ngValue]="null">Choose the month</option>
@@ -111,12 +111,12 @@ export class ReceiveRegularPaymentDialogComponent {
     if (c) void this.loadMonths(c.account);
   }
 
-  /** Only the current business year's open months; never fall back to another year. */
+  /** The server offers only the payable year: the current one, or next year once its list exists. Never an older year. */
   private async loadMonths(account: string): Promise<void> {
     const ticket = ++this.monthsTicket;
     this.loadingMonths.set(true);
     try {
-      const years = (await this.billing.openMonths(account)).filter(y => y.year === this.currentYear() && y.open.length > 0);
+      const years = (await this.billing.openMonths(account)).filter(y => y.year >= this.currentYear() && y.open.length > 0);
       if (ticket !== this.monthsTicket) return;
       this.openYears.set(years);
       const pick = years[0] ?? null;
@@ -135,7 +135,7 @@ export class ReceiveRegularPaymentDialogComponent {
     if (c.amount.invalid) return 'Enter the amount received.';
     if (!Number.isInteger(c.amount.value)) return 'Enter the amount in whole shillings.';
     if (c.date.invalid) return 'Enter the date received.';
-    if (c.year.value !== this.currentYear() || Number(c.date.value.slice(0, 4)) !== this.currentYear()) return `Payments are allowed only for the current year (${this.currentYear()}).`;
+    if ((c.year.value ?? 0) < this.currentYear() || Number(c.date.value.slice(0, 4)) !== this.currentYear()) return `The payment date must be in the current year (${this.currentYear()}).`;
     if (c.payment.controls.accountId.invalid) return 'Choose the bank account the money went into.';
     if (c.payment.controls.reference.invalid) return c.payment.controls.paymentMode.value === 'M-Pesa' ? 'Enter the M-Pesa code.' : 'Enter the bank reference.';
     return '';

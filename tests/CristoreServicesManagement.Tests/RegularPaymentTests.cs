@@ -74,18 +74,22 @@ public sealed class RegularPaymentTests(IsolatedTenantDatabases databases)
     }
 
     [InternalSqlFact]
-    public async Task CurrentYearPaymentAdjustsEveryGeneratedLaterYear()
+    public async Task OnceLaterYearsAreGeneratedOnlyTheLatestYearTakesPayments()
     {
+        // Owner 29 Dec 2026 (supersedes "a current-year payment adjusts every generated later year"): the latest list takes the payment.
         var account = await CustomerWithRows(2026, 2027, 2028);
         var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
-        var paid = await M12.Read<RegularPaymentView>(await Pay(client, account, 300, August29, month: 12), HttpStatusCode.Created);
+        foreach (var year in new[] { 2026, 2027 })
+        {
+            var refused = await Pay(client, account, 300, August29, month: 12, year: year);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            Assert.Contains("only be for 2028", await refused.Content.ReadAsStringAsync());
+        }
+        var paid = await M12.Read<RegularPaymentView>(await Pay(client, account, 300, August29, month: 12, year: 2028), HttpStatusCode.Created);
+        Assert.Equal((2028, 12), (paid.Year, paid.Month));
         await using var db = new SqlConnection(databases.TenantA);
-        Assert.Equal(300m, await db.QuerySingleAsync<decimal>("SELECT december FROM dbo.balance WHERE account=@account AND [year]=2026", new { account }));
-        var later = (await db.QueryAsync<(decimal Bf, decimal Opening, decimal CBalance)>(
-            "SELECT bf, openingbalance, cbalance FROM dbo.balance WHERE account=@account AND [year]>2026 ORDER BY [year]", new { account })).ToList();
-        Assert.Equal([(700m, 700m, 700m), (700m, 700m, 700m)], later);
-        var view = await M12.Read<RegularPaymentView>(await client.GetAsync($"/api/billing/payments/{paid.Id}"));
-        Assert.Equal(6, view.Effects.Count(e => e.Table == "balance" && e.Column is "bf" or "openingbalance" or "cbalance" && e is { Before: 1000m, After: 700m }));
+        Assert.Equal([0m, 0m, 300m], (await db.QueryAsync<decimal>("SELECT december FROM dbo.balance WHERE account=@account ORDER BY [year]", new { account })).ToList());
+        Assert.All(await db.QueryAsync<decimal>("SELECT bf FROM dbo.balance WHERE account=@account", new { account }), bf => Assert.Equal(1000m, bf));
     }
 
     [InternalSqlFact]
@@ -158,10 +162,12 @@ public sealed class RegularPaymentTests(IsolatedTenantDatabases databases)
     [InternalSqlFact]
     public async Task ReversalRestoresEveryTouchedValue()
     {
-        var account = await CustomerWithRows(2026, 2027, 2028);
+        var account = await CustomerWithRows(2026);
         var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
         var mobileBefore = await Balance(client, "MobileMoney");
         var paid = await M12.Read<RegularPaymentView>(await Pay(client, account, 300, August29, month: 12), HttpStatusCode.Created);
+        // Later years generated after the payment carry it (1000 - 300); reversing must give it back to them.
+        foreach (var y in new[] { 2027, 2028 }) await M13.Row(databases.TenantA, account, y, 500, bf: 700, received: 0);
         var reversed = await M12.Read<RegularPaymentView>(await Reverse(client, paid.Id, "Wrong customer"));
         Assert.Equal((true, "Wrong customer"), (reversed.Reversed, reversed.ReverseReason));
         Assert.Contains(reversed.Effects, e => e is { Reversal: true, Table: "balance", Column: "december", Before: 300m, After: 0m });

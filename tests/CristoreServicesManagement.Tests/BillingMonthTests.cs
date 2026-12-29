@@ -49,7 +49,7 @@ public sealed class BillingMonthTests(IsolatedTenantDatabases databases)
     [InternalSqlFact]
     public async Task PaymentIsFiledUnderTheChosenMonthOfTheCurrentYear()
     {
-        var (account, _) = await Customer(500, 1000, 2025, 2026, 2027);
+        var (account, _) = await Customer(500, 1000, 2025, 2026);
         var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
 
         var paid = await M12.Read<RegularPaymentView>(await RegularPaymentTests.Pay(client, account, 1500, August29, month: 12, year: 2026), HttpStatusCode.Created);
@@ -62,7 +62,6 @@ public sealed class BillingMonthTests(IsolatedTenantDatabases databases)
         Assert.Equal(("december/2026", 2026), await db.QuerySingleAsync<(string, int)>(
             "SELECT invoice_no, billyear FROM dbo.customer_statement WHERE cust_acc=@account AND statementcomment='Payment'", new { account }));
         Assert.Equal(12, await db.QuerySingleAsync<int>("SELECT paidmonth FROM dbo.regular_payment WHERE id=@Id", new { paid.Id }));
-        Assert.Equal(-500m, await db.QuerySingleAsync<decimal>("SELECT bf FROM dbo.balance WHERE account=@account AND [year]=2027", new { account }));
 
         await M12.Read<RegularPaymentView>(await client.PostAsJsonAsync($"/api/billing/payments/{paid.Id}/reverse", new RegularPaymentReverseInput("Wrong month")));
         Assert.Equal(0m, await db.QuerySingleAsync<decimal>("SELECT december FROM dbo.balance WHERE account=@account AND [year]=2026", new { account }));

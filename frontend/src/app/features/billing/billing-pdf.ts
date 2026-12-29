@@ -42,7 +42,7 @@ export function monthlyReport(header: PdfHeader, page: BillingMonthlyPage, scope
     return {
       header, title: `Month by month ${page.year}`, meta, orientation: 'landscape', fileName: `month-by-month-${page.year}`,
       head: ['Name', 'House', 'Charges', 'B/F', ...MONTHS, 'Paid', 'Balance'],
-      body: rows.map(r => [r.name, r.houseNo || '-', whole(r.charges), whole(r.bf), ...r.months.map((v, i) => r.states[i] === 'skipped' ? '0 !' : v ? whole(v) : ''), whole(r.paid), whole(r.balance)]),
+      body: rows.map(r => [r.name, r.houseNo || '-', whole(r.charges), whole(r.bf), ...r.months.map((v, i) => r.states[i] === 'skipped' ? '0 !' : r.states[i] === 'none' && !v ? '' : whole(v)), whole(r.paid), whole(r.balance)]),
       foot: ['Totals', '', '', '', ...page.monthTotals.map(whole), whole(paid), whole(balance)],
       numericColumns: Array.from({ length: 16 }, (_, i) => i + 2)
     };

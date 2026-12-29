@@ -302,7 +302,7 @@ const localDay = () => {
           type="number"
           inputmode="decimal"
           step="0.01"
-          min="0"
+          min="0.01"
           formControlName="charges"
           [attr.aria-invalid]="invalid('charges')"
       /></label>
@@ -393,7 +393,7 @@ const localDay = () => {
       @if (submitted() && form.invalid) {
         <p class="field-error sm:col-span-3" role="alert">
           Complete the highlighted entries: name, M-Pesa name, tel number (10 digits starting with
-          0), estate, payment period, charges (0 or more, 2 decimals) and first payment month are
+          0), estate, payment period, charges (more than 0, 2 decimals) and first payment month are
           required. Tel numbers must be unused, and a new account date must be in the current year,
           not in the future.
         </p>
@@ -535,7 +535,7 @@ export class CustomerDialogComponent {
     paymentPeriod: new FormControl<number | null>(1, [Validators.required]),
     charges: new FormControl<number | null>(null, [
       Validators.required,
-      Validators.min(0),
+      Validators.min(0.01),
       twoDecimals,
     ]),
     previousPayDate: new FormControl('', { nonNullable: true }),

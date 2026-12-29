@@ -35,6 +35,11 @@ public sealed partial class SqlBillingStore
         c.QuerySingleAsync<bool>(new CommandDefinition("SELECT ISNULL((SELECT TOP (1) IsPaybill FROM dbo.tblMpesaApiAuth ORDER BY Id), CAST(1 AS bit))",
             transaction: tx, cancellationToken: ct));
 
+    /// <summary>The year monthly payments for this customer go to (BillingRules.PayableYear): its latest balance year after today's, otherwise today's.</summary>
+    internal static async Task<int> PayableYear(SqlConnection c, DbTransaction? tx, string account, DateTime today, CancellationToken ct) =>
+        BillingRules.PayableYear(await c.ExecuteScalarAsync<int?>(new CommandDefinition(
+            "SELECT MAX([year]) FROM dbo.balance WHERE account = @account", new { account = StoreSql.Ansi(account, 45) }, tx, cancellationToken: ct)), today);
+
     /// <summary>The customer's balance row for the year: whether it exists, and its open months (nothing paid) from the starting month.</summary>
     internal static async Task<(bool Billed, IReadOnlyList<int> Open)> OpenMonths(SqlConnection c, DbTransaction tx, string account, int year, CancellationToken ct)
     {
@@ -58,7 +63,7 @@ public sealed partial class SqlBillingStore
         var term = string.IsNullOrWhiteSpace(q.Search) ? null : q.Search.Trim();
         if (term is { Length: > 100 }) throw new ArgumentException("Search must be at most 100 characters.");
         var pattern = term is null ? null : "%" + term.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";
-        var year = Today.Year;
+        var today = Today;
 
         await using var c = await Open(ct);
         await using var tx = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
@@ -75,21 +80,22 @@ public sealed partial class SqlBillingStore
         var rows = new List<BulkMatchRow>(sources.Count);
         foreach (var s in sources)
         {
-            BulkMatchRow Row(bool ready, string reason, MatchCandidate? who = null, int? month = null) =>
-                new(s.Id, s.TransactionNumber, s.EntryDate, s.Name, s.Tel, s.Amount, s.FromApi, who?.Account, who?.Name, year, month, ready, reason, s.MatchRevision);
+            BulkMatchRow Row(bool ready, string reason, MatchCandidate? who = null, int? month = null, int? forYear = null) =>
+                new(s.Id, s.TransactionNumber, s.EntryDate, s.Name, s.Tel, s.Amount, s.FromApi, who?.Account, who?.Name, forYear ?? today.Year, month, ready, reason, s.MatchRevision);
             if (s.Amount is null) { rows.Add(Row(false, "The payment has no amount")); continue; }
             var found = await FindCustomer(c, tx, AsPending(s, paybill), ct);
             if (found.Customer is not { } customer) { rows.Add(Row(false, found.Count == 0 ? "No match" : $"{found.Count} candidates")); continue; }
-            var (billed, open) = await OpenMonths(c, tx, customer.Account, year, ct);
-            if (!billed) { rows.Add(Row(false, $"No {year} billing", customer)); continue; }
+            var payable = await PayableYear(c, tx, customer.Account, today, ct);
+            var (billed, open) = await OpenMonths(c, tx, customer.Account, payable, ct);
+            if (!billed) { rows.Add(Row(false, $"No {payable} billing", customer, null, payable)); continue; }
             int? month = q.Month;
             if (month is null)
             {
                 var used = taken.GetValueOrDefault(customer.Account);
-                if (used >= open.Count) { rows.Add(Row(false, $"No unpaid billed month in {year}", customer)); continue; }
+                if (used >= open.Count) { rows.Add(Row(false, $"No unpaid billed month in {payable}", customer, null, payable)); continue; }
                 month = open[used]; taken[customer.Account] = used + 1;
             }
-            rows.Add(Row(true, "by " + found.Reason, customer, month));
+            rows.Add(Row(true, "by " + found.Reason, customer, month, payable));
         }
         await tx.RollbackAsync(ct);
         return rows;
@@ -153,19 +159,20 @@ public sealed partial class SqlBillingStore
 
         var today = Today;
         var month = item.Month;
+        var year = await PayableYear(c, tx, customer.Account, today, ct);
         if (month is null)
         {
-            var (billed, open) = await OpenMonths(c, tx, customer.Account, today.Year, ct);
-            if (!billed) return ($"No {today.Year} billing", null);
-            if (open.Count == 0) return ($"No unpaid billed month in {today.Year}", null);
+            var (billed, open) = await OpenMonths(c, tx, customer.Account, year, ct);
+            if (!billed) return ($"No {year} billing", null);
+            if (open.Count == 0) return ($"No unpaid billed month in {year}", null);
             month = open[0];
         }
         var payment = await PostMatch(c, tx, s.Id, s.TransactionNumber, s.Amount.Value, customer.Account,
-            AutoMatchRules.PostingDate(s.TransactionDate, today), today.Year, month.Value, actor, false, ct);
+            AutoMatchRules.PostingDate(s.TransactionDate, today), year, month.Value, actor, false, ct);
         await StoreSql.Audit(c, tx, clock, actor, "MpesaPaymentMatched", "MpesaPayment", s.Id,
             new { paymentId = payment.Id, payment.Number, payment.Account, payment.Year, payment.Month, payment.Date, payment.Amount, s.TransactionNumber, s.EntryDate, bulk = true }, ct);
         await AutomationLogSql.Write(c, tx, new(AutomationKinds.Match, "done", customer.Id, customer.Account, s.Tel, s.TransactionNumber,
-            $"Matched to {customer.Account} {customer.Name} for {BillingRules.MonthName(month.Value)} {today.Year} by {found.Reason} (Match several)", actor.Id), clock, ct);
+            $"Matched to {customer.Account} {customer.Name} for {BillingRules.MonthName(month.Value)} {year} by {found.Reason} (Match several)", actor.Id), clock, ct);
         return (null, payment.Receipt);
     }
 }

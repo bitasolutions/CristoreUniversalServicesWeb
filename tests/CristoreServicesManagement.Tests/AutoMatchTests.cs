@@ -285,6 +285,19 @@ public sealed class AutoMatchTests(IsolatedTenantDatabases databases)
     }
 
     [InternalSqlFact]
+    public async Task OnceNextYearIsGeneratedAutoMatchingPostsToIt()
+    {
+        await using var s = await Start(databases);
+        await M13.Row(s.Tenant, s.Account, 2033, 100, 0, 0);
+        var code = Code();
+        await s.Pay(Body(code, s.SysNo, null));
+        await s.Drain();
+        var r = await Result(s.Tenant, code);
+        Assert.Equal((1, 1, 2033), (r.Status, r.Month, r.Year));
+        Assert.Contains("January 2033", (await LastLog(s.Tenant)).Message);
+    }
+
+    [InternalSqlFact]
     public async Task ManualMatchAfterAutoIsRefused()
     {
         await using var s = await Start(databases);

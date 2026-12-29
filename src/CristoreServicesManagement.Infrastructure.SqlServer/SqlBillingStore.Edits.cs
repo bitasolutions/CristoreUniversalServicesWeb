@@ -112,7 +112,7 @@ public sealed partial class SqlBillingStore
                    ISNULL(january,0), ISNULL(february,0), ISNULL(march,0), ISNULL(april,0), ISNULL(may,0), ISNULL(june,0),
                    ISNULL(july,0), ISNULL(august,0), ISNULL(september,0), ISNULL(october,0), ISNULL(november,0), ISNULL(december,0)
             FROM dbo.balance WHERE account=@account AND [year]=@year ORDER BY idbalance
-            """, new { account = Ansi(accountNo, 45), year = Today.Year }, cancellationToken: ct));
+            """, new { account = Ansi(accountNo, 45), year = await PayableYear(c, null, accountNo, Today, ct) }, cancellationToken: ct));
         // A payment goes to the first row of its year (as in ReceivePayment), so only that row counts.
         return rows.GroupBy(r => r.Year).Select(g =>
         {

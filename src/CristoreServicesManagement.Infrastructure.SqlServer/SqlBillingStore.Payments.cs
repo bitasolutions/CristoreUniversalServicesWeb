@@ -104,14 +104,14 @@ public sealed partial class SqlBillingStore
         if (accountNo.Length is 0 or > 45) throw new ArgumentException("Choose a customer.");
         if (input.Month is not (>= 1 and <= 12)) throw new ArgumentException("Choose the month being paid for.");
         var month = input.Month.Value;
-        var year = input.Year ?? date.Year;
-        BillingRules.RequireCurrentPaymentYear(year, date, today);
-        if (year is < 2000 or > 2100) throw new ArgumentException("Choose the month being paid for.");
         var column = BillingRules.MonthColumn(month);
 
         var customer = await c.QuerySingleOrDefaultAsync<(string Account, string Name)?>(new CommandDefinition(
             "SELECT account, name FROM dbo.customer WHERE account=@accountNo", new { accountNo = Ansi(accountNo, 45) }, tx, cancellationToken: ct))
             ?? throw new ArgumentException("Choose a customer.");
+        var payable = await PayableYear(c, tx, customer.Account, today, ct);
+        var year = input.Year ?? payable;
+        BillingRules.RequirePaymentYear(year, payable, date, today);
         var row = await c.QuerySingleOrDefaultAsync<(int StartingMonth, decimal Paid)?>(new CommandDefinition($"""
             SELECT TOP (1) CASE WHEN StartingMonth BETWEEN 1 AND 12 THEN StartingMonth ELSE 1 END, ISNULL([{column}],0)
             FROM dbo.balance WITH (UPDLOCK, HOLDLOCK) WHERE account=@account AND [year]=@year ORDER BY idbalance
@@ -142,7 +142,7 @@ public sealed partial class SqlBillingStore
         await BillingLock.Take(c, tx, ct);
         if (await FullPayment(c, tx, id, ct) is not { } before) return null;
         if (before.Reversed) throw new ArgumentException("This payment is already reversed.");
-        BillingRules.RequireCurrentPaymentYear(before.Year, Today, Today);
+        if (before.Year < Today.Year) BillingRules.RequireCurrentPaymentYear(before.Year, Today, Today); // a later year (next year generated) may be reversed too
         // Reversing takes the amount back off the month; after a direct edit set that month, that would undo part of the edit.
         if (await c.ExecuteScalarAsync<int>(new CommandDefinition("""
                 SELECT COUNT(*) FROM dbo.regular_month_edit WHERE account=@Account AND [year]=@Year AND [month]=@Month AND recordedutc >= @RecordedUtc

@@ -19,7 +19,7 @@ import { MpesaMatchCandidate, MpesaService } from './mpesa.service';
         <div class="mb-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
           <p class="font-semibold">{{ p.transactionNumber }} · {{ p.amount | number: '1.2-2' }}</p>
           <p class="text-slate-600">M-Pesa payer: {{ p.customerName || '-' }} · {{ p.tel || '-' }}</p>
-          <p class="text-xs text-slate-500">Original receipt entry date: {{ p.entryDate ? (p.entryDate | date: 'dd MMM yyyy') : '-' }}. Credited to {{ currentYear() }}.</p>
+          <p class="text-xs text-slate-500">Original receipt entry date: {{ p.entryDate ? (p.entryDate | date: 'dd MMM yyyy') : '-' }}. Credited to {{ form.controls.year.value ?? currentYear() }}.</p>
         </div>
         <form id="mpesa-match-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
           <fieldset class="grid gap-3 sm:grid-cols-2" [disabled]="busy()">
@@ -46,8 +46,8 @@ import { MpesaMatchCandidate, MpesaService } from './mpesa.service';
               @if (customer(); as c) { <p class="mt-1 text-xs text-slate-600">Selected: {{ c.name }} · {{ c.account }} · {{ c.estateName || '-' }} {{ c.houseNo }} · {{ c.status }}</p> }
             </div>
             @if (loadingMonths()) { <p class="text-sm text-slate-500 sm:col-span-2" role="status">Loading open months…</p> }
-            @else if (customer() && !years().length) { <p class="text-sm text-amber-800 sm:col-span-2">No open billed month in {{ currentYear() }}. Generate this year's billing if missing, or review existing payments. Matching is restricted to the current year.</p> }
-            <div><span class="text-sm">Billing year</span><p class="mt-1 font-semibold">{{ currentYear() }} <span class="text-xs font-normal text-slate-500">Current year only</span></p></div>
+            @else if (customer() && !years().length) { <p class="text-sm text-amber-800 sm:col-span-2">No open billed month to match to. Generate this year's billing if missing, or review existing payments. Matching goes to the latest billing year (from {{ currentYear() }}).</p> }
+            <div><span class="text-sm">Billing year</span><p class="mt-1 font-semibold">{{ form.controls.year.value }} <span class="text-xs font-normal text-slate-500">{{ form.controls.year.value === currentYear() ? 'Current year' : 'Latest list generated' }}</span></p></div>
             <label>Month paid for *<select class="mt-1" formControlName="month"><option [ngValue]="null">Choose month</option>
               @for (m of months(); track m) { <option [ngValue]="m">{{ monthNames[m - 1] }}</option> }
             </select></label>
@@ -124,7 +124,7 @@ export class MpesaMatchDialogComponent {
     this.loadingMonths.set(!!customer);
     if (!customer) return;
     try {
-      const years = (await this.billing.openMonths(customer.account)).filter(y => y.year === this.currentYear() && y.open.length > 0);
+      const years = (await this.billing.openMonths(customer.account)).filter(y => y.year >= this.currentYear() && y.open.length > 0);
       if (ticket !== this.monthsTicket) return;
       this.years.set(years);
       this.form.controls.year.setValue(years[0]?.year ?? null);
@@ -139,7 +139,7 @@ export class MpesaMatchDialogComponent {
     if (!p || !customer || this.form.invalid) { this.error.set('Choose the customer, an open month and the date received.'); this.form.markAllAsTouched(); return; }
     if (p.amount === null || !Number.isInteger(p.amount) || p.amount <= 0) { this.error.set('This receipt must have a positive amount in whole shillings. Ask an administrator to check the source message.'); return; }
     if (v.date > this.today()) { this.error.set('Date received cannot be in the future.'); return; }
-    if (v.year !== this.currentYear() || Number(v.date.slice(0, 4)) !== this.currentYear()) { this.error.set(`Matching is allowed only for the current year (${this.currentYear()}).`); return; }
+    if ((v.year ?? 0) < this.currentYear() || Number(v.date.slice(0, 4)) !== this.currentYear()) { this.error.set(`The posting date must be in the current year (${this.currentYear()}).`); return; }
     this.busy.set(true);
     try {
       if (!await this.dialogs.confirm('Post M-Pesa payment?', `${p.transactionNumber}: ${p.amount.toLocaleString()} to ${customer.name} (${customer.account}), ${MONTH_NAMES[v.month! - 1]} ${v.year}. This records income into Mobile money.`, 'Post payment', 'Keep editing')) return;

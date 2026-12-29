@@ -39,7 +39,7 @@ public sealed class CurrentYearPaymentTests(IsolatedTenantDatabases databases)
     [InternalSqlFact]
     public async Task ReceivingRejectsOtherBillingYearsAndOtherPaymentDateYearsWithoutWrites()
     {
-        var (account, _) = await Customer(2025, 2026, 2027);
+        var (account, _) = await Customer(2025, 2026);
         var (host, client) = await Login(AugustClock()); await using var _h = host; using var _c = client;
         foreach (var (year, date) in new[] { (2025, "2026-08-29"), (2027, "2026-08-29"), (2026, "2025-12-31") })
             Assert.Equal(HttpStatusCode.BadRequest, (await Pay(client, account, year, date)).StatusCode);
@@ -53,7 +53,7 @@ public sealed class CurrentYearPaymentTests(IsolatedTenantDatabases databases)
     [InternalSqlFact]
     public async Task MatchingRejectsOtherBillingYearsAndPaymentDatesWithoutConsumingReceipt()
     {
-        var (account, _) = await Customer(2025, 2026, 2027);
+        var (account, _) = await Customer(2025, 2026);
         var code = "Y" + Guid.NewGuid().ToString("N")[..12];
         await using var db = new SqlConnection(databases.TenantA);
         var id = await db.ExecuteScalarAsync<int>("INSERT dbo.mpesa_details(transaction_number,entry_date,amount,status) OUTPUT inserted.idvouchermpesa VALUES(@code,'20260829',300,0)", new { code });
@@ -117,22 +117,56 @@ public sealed class CurrentYearPaymentTests(IsolatedTenantDatabases databases)
     [InternalSqlFact]
     public async Task OpenMonthsOnlyOffersTheCurrentYearAndNeverFallsBack()
     {
-        var (account, _) = await Customer(2025, 2026, 2027);
-        var (missing, _) = await Customer(2025, 2027);
+        var (account, _) = await Customer(2025, 2026);
+        var (missing, _) = await Customer(2025);
         var (host, client) = await Login(AugustClock()); await using var _h = host; using var _c = client;
         var years = await M12.Read<List<RegularOpenMonths>>(await client.GetAsync($"/api/billing/customers/{account}/months"));
         Assert.Equal([2026], years.Select(y => y.Year));
         Assert.Empty(await M12.Read<List<RegularOpenMonths>>(await client.GetAsync($"/api/billing/customers/{missing}/months")));
     }
 
+    // Owner 29 Dec 2026: once a later year's list exists for the customer, monthly payments go only to that latest year.
+    [InternalSqlFact]
+    public async Task OnceNextYearIsGeneratedPaymentsGoOnlyToThatYear()
+    {
+        var (account, _) = await Customer(2026, 2027);
+        var (host, client) = await Login(AugustClock()); await using var _h = host; using var _c = client;
+        var years = await M12.Read<List<RegularOpenMonths>>(await client.GetAsync($"/api/billing/customers/{account}/months"));
+        Assert.Equal([2027], years.Select(y => y.Year));
+        var refused = await Pay(client, account, 2026, "2026-08-29");
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("2027", await refused.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Pay(client, account, 2027, "2025-12-31")).StatusCode); // the date stays in today's year
+        var payment = await M12.Read<RegularPaymentView>(await Pay(client, account, 2027, "2026-08-29"), HttpStatusCode.Created);
+        Assert.Equal(2027, payment.Year);
+        var reversed = await client.PostAsJsonAsync($"/api/billing/payments/{payment.Id}/reverse", new RegularPaymentReverseInput("Wrong month"));
+        Assert.True(reversed.IsSuccessStatusCode, await reversed.Content.ReadAsStringAsync());
+    }
+
+    [InternalSqlFact]
+    public async Task OnceNextYearIsGeneratedMatchingGoesOnlyToThatYear()
+    {
+        var (account, _) = await Customer(2026, 2027);
+        var code = "Y" + Guid.NewGuid().ToString("N")[..12];
+        await using var db = new SqlConnection(databases.TenantA);
+        var id = await db.ExecuteScalarAsync<int>("INSERT dbo.mpesa_details(transaction_number,entry_date,amount,status) OUTPUT inserted.idvouchermpesa VALUES(@code,'20260829',300,0)", new { code });
+        var (host, client) = await Login(AugustClock()); await using var _h = host; using var _c = client;
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/mpesa/payments/{id}/match",
+            new MpesaMatchInput(account, 2026, 8, new DateTime(2026, 8, 29), code, 300, 0))).StatusCode);
+        var payment = await M12.Read<RegularPaymentView>(await client.PostAsJsonAsync($"/api/mpesa/payments/{id}/match",
+            new MpesaMatchInput(account, 2027, 1, new DateTime(2026, 8, 29), code, 300, 0)), HttpStatusCode.Created);
+        Assert.Equal((2027, 1), (payment.Year, payment.Month));
+    }
+
     [InternalSqlFact]
     public async Task CurrentYearRollsAtNairobiMidnightAndRejectsAStalePreviousYearRequest()
     {
         var clock = new Clock(new DateTimeOffset(2026, 12, 31, 20, 59, 0, TimeSpan.Zero));
-        var (account, _) = await Customer(2026, 2027);
+        var (account, _) = await Customer(2026);
         var (host, client) = await Login(clock); await using var _h = host; using var _c = client;
         var before = await M12.Read<List<RegularOpenMonths>>(await client.GetAsync($"/api/billing/customers/{account}/months"));
         Assert.Equal([2026], before.Select(y => y.Year));
+        await M13.Row(databases.TenantA, account, 2027, 300, 0, 0);
         clock.Instant = new DateTimeOffset(2026, 12, 31, 21, 1, 0, TimeSpan.Zero); // 1 January 2027 in Nairobi, still 2026 in UTC.
         var after = await M12.Read<List<RegularOpenMonths>>(await client.GetAsync($"/api/billing/customers/{account}/months"));
         Assert.Equal([2027], after.Select(y => y.Year));

@@ -17,7 +17,6 @@ public sealed class MpesaMatchingTests(IsolatedTenantDatabases databases)
         var estate = await M13.Estate(databases.TenantA);
         var account = await M13.Customer(databases.TenantA, estate, 300);
         await M13.Row(databases.TenantA, account, 2026, 300, 1000, 0);
-        await M13.Row(databases.TenantA, account, 2027, 300, 1000, 0);
         var code = "M" + Guid.NewGuid().ToString("N")[..12].ToUpperInvariant();
         await using var db = new SqlConnection(databases.TenantA);
         var id = await db.QuerySingleAsync<int>("""
@@ -42,7 +41,7 @@ public sealed class MpesaMatchingTests(IsolatedTenantDatabases databases)
         Assert.Equal((account, 900m, "M-Pesa", receipt.Code, 2026, 8), (payment.Account, payment.Amount, payment.Mode, payment.Reference, payment.Year, payment.Month));
         Assert.Contains(payment.Effects, e => e is { Table: "money_movement", After: 900m });
         await using var db = new SqlConnection(databases.TenantA);
-        Assert.Equal((900m, 100m), await db.QuerySingleAsync<(decimal, decimal)>("SELECT (SELECT august FROM dbo.balance WHERE account=@account AND [year]=2026),(SELECT bf FROM dbo.balance WHERE account=@account AND [year]=2027)", new { account }));
+        Assert.Equal(900m, await db.QuerySingleAsync<decimal>("SELECT august FROM dbo.balance WHERE account=@account AND [year]=2026", new { account }));
         Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT status FROM dbo.mpesa_details WHERE idvouchermpesa=@Id", receipt));
         Assert.Equal(payment.Id, await db.ExecuteScalarAsync<int>("SELECT paymentid FROM dbo.mpesa_billing_payment WHERE mpesaid=@Id", receipt));
         Assert.Equal(1, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM app.AuditEvents WHERE Action='MpesaPaymentMatched' AND EntityId=@Id", receipt));
@@ -113,7 +112,6 @@ public sealed class MpesaMatchingTests(IsolatedTenantDatabases databases)
             Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.paidtoday WHERE transactionno=@Code", receipt));
             Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.customer_statement WHERE memo=@Code", receipt));
             Assert.Equal(0m, await db.ExecuteScalarAsync<decimal>("SELECT august FROM dbo.balance WHERE account=@account AND [year]=2026", new { account }));
-            Assert.Equal(1000m, await db.ExecuteScalarAsync<decimal>("SELECT bf FROM dbo.balance WHERE account=@account AND [year]=2027", new { account }));
             Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT status FROM dbo.mpesa_details WHERE idvouchermpesa=@Id", receipt));
             Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.money_movement WHERE description LIKE @pattern", new { pattern = "%" + account + "%" }));
             Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM app.AuditEvents WHERE Action IN ('RegularPaymentReceived','MpesaPaymentMatched') AND Details LIKE @pattern", new { pattern = "%" + receipt.Code + "%" }));

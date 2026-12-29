@@ -97,7 +97,8 @@ public static class CustomerRules
         Limit(n, 100, "Name"); Limit(m, 255, "M-Pesa name"); Limit(t1, 10, "Tel number"); Limit(t2, 10, "Second tel number");
         Limit(h, 45, "House no."); Limit(r ?? "", 150, "Road");
         if (accountDate.Year < 1900 || accountDate.Year > 9999 || (previousPayDate is { } p && p.Year < 1900)) throw new ArgumentException("Use valid dates.");
-        if (charges < 0 || decimal.Round(charges, 2) != charges || charges > AmountMax) throw new ArgumentException("Charges must be zero or more, with at most two decimal places.");
+        // Owner 29 Dec 2026: charges are required and above zero.
+        if (charges <= 0 || decimal.Round(charges, 2) != charges || charges > AmountMax) throw new ArgumentException("Charges must be more than zero, with at most two decimal places.");
         if (decimal.Round(openingBalance, 2) != openingBalance || Math.Abs(openingBalance) > AmountMax) throw new ArgumentException("Opening balance must have at most two decimal places.");
         return new(n, m, t1, t2, s, accountDate.Date, c, estateId is > 0 ? estateId : null, h, r, paymentPeriod, charges, previousPayDate?.Date,
             openingBalance, smsAllowed, whatsAppAllowed, f);

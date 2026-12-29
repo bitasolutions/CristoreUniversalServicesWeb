@@ -117,7 +117,8 @@ public sealed class CustomerTests(IsolatedTenantDatabases databases)
             (ok with { Contact1 = taken }, $"Tel number {taken} is already used"),
             (ok with { EstateId = null }, "Select an estate."),
             (ok with { EstateId = 2147483000 }, "selected estate is not available"),
-            (ok with { Charges = -1 }, "Charges must be zero or more"),
+            (ok with { Charges = -1 }, "Charges must be more than zero"),
+            (ok with { Charges = 0 }, "Charges must be more than zero"),
             (ok with { OpeningBalance = 1.234m }, "Opening balance must have at most two decimal places."),
         };
         foreach (var (input, message) in cases)
