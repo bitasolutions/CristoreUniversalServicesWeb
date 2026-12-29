@@ -1,4 +1,18 @@
-# Latest: M32 Generate a year can leave out customers who stopped paying, and Reactivate brings them back — ready for owner UI testing (28 December 2026)
+# Latest: M33 First payment year, new customers not excluded, and pickup day — ready for owner UI testing (29 December 2026)
+
+**First payment year:** the New customer form shows a **Year** next to First payment month (this year or next) and "Billing starts <Month YYYY>". Default: next year when the month is before the account date's month (registered December, first payment January → January next year). A first payment next year creates only next year's balance row, billing from that month (nothing prepaid, no row for this year). This year is unchanged (desktop prepaid months). The server applies the same default when the year is left out and refuses other years (400). Note: the rule covers any earlier month, so a June registration with an April first payment also defaults to next April unless this year is picked.
+
+**New customers and the exclude box:** "No payment 12 months" is flagged only for customers whose account date is at least 12 months before today (EAT).
+
+**Pickup day:** optional Monday–Saturday on the customer form (create and edit, "Not set" allowed). Customers list: a sortable **Pickup day** column (week order, not set last) and a filter (All days, Monday…Saturday, Not set).
+
+**Migration:** `database/universal/031_customer_pickup_day.sql` (additive: dbo.customer.PickupDay, nullable, CHECK Monday–Saturday). Applied by the Development API at its next start.
+
+**Verification:** full backend suite **447/447 passed**; leftover test databases dropped. Strict TypeScript and Angular development build passed. Headless browser check with a stubbed API only (year default, Billing starts note, pickup day column and filter). No owner acceptance claimed.
+
+**Design / plan:** docs/superpowers/specs/2026-12-29-first-payment-year-and-pickup-day-design.md, docs/superpowers/plans/2026-12-29-first-payment-year-and-pickup-day.md.
+
+# Previous: M32 Generate a year can leave out customers who stopped paying, and Reactivate brings them back — ready for owner UI testing (28 December 2026)
 
 **Exclude box (Billing › Generate a year):** "Exclude customers with no payment in 12 months who owe (they become InActive)", off by default. A customer is excluded when the run would create their new row, their new B/F is above zero and their net `Payment` statement lines in the 12 months up to today (EAT) are zero or less (a reversed payment does not count). Customers in credit and existing rows with missing bills are never excluded. The new flag **No payment 12 months** is always shown and filterable; with the box ticked the totals leave those customers out and show "To be made inactive: N". Generate sets them InActive (no row, no bills) and records them on the run.
 
@@ -8,7 +22,7 @@
 
 **Design / plan:** docs/superpowers/specs/2026-12-28-year-exclude-unpaid-design.md, docs/superpowers/plans/2026-12-28-year-exclude-unpaid.md.
 
-# Previous: M31 SMS bulk sending, delivery status and the client quick edit — ready for owner UI testing (28 December 2026)
+# Earlier: M31 SMS bulk sending, delivery status and the client quick edit — ready for owner UI testing (28 December 2026)
 
 **Bulk:** reminder lists (hand-sent and monthly automatic) with **more than 10** messages waiting go out through the provider's `sendbulk` (up to 1000 per request), each recipient still re-checked and claimed before the call, never resent. 10 or fewer keep the single send. Accepted messages keep the provider's message id.
 
