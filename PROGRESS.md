@@ -1,4 +1,18 @@
-# Latest: M33 First payment year, new customers not excluded, and pickup day — ready for owner UI testing (29 December 2026)
+# Latest: M34 Excel import of estates and customers (new company onboarding) — ready for owner UI testing (29 December 2026)
+
+**Screens:** Estates and Customers each have **Import from Excel** (estates.write / customers.write): Download template → choose the filled .xlsx → **Check file** lists every problem as Row, Column, Problem → **Save N rows** only after a check with no problems. Import estates first; customers name their estate by code or name.
+
+**Rules:** every row runs the same create code as New estate / New customer (unique tel and ID numbers, 07 form, numbering, house code, system account no., opening balance line, balance row, first payment year, pickup day), inside one transaction with a savepoint per row, so duplicates inside the file are caught too. Check always rolls back; save writes the whole file or nothing. Blank cells take the form defaults (today, estate charges, Monthly, default first payment month/year, SMS Yes, WhatsApp No). Type: Cash or Credit ("Invoice" = Credit). Status always Active. Create only; .xlsx only, max 5 MB and 5,000 rows.
+
+**Template:** Customers sheet with text-formatted Tel/ID columns, drop-downs (Type, Estate codes, Payment period, First payment month, Pickup day) from a hidden Lists sheet, and an Instructions sheet. Estates sheet: Code, Name, Start no, Charges.
+
+**Endpoints:** `GET /api/imports/{estates|customers}/template`, `POST /api/imports/{estates|customers}/check` and `/save` with `{ fileName, content(base64) }`. New server library: ClosedXML. No migration.
+
+**Verification:** full backend suite **458/458 passed** (11 import tests); leftover test databases dropped. Strict TypeScript and Angular development build passed. Headless browser check with a stubbed API only. No owner acceptance claimed.
+
+**Design / plan:** docs/superpowers/specs/2026-12-29-excel-import-design.md, docs/superpowers/plans/2026-12-29-excel-import.md.
+
+# Previous: M33 First payment year, new customers not excluded, and pickup day — ready for owner UI testing (29 December 2026)
 
 **First payment year:** the New customer form shows a **Year** next to First payment month (this year or next) and "Billing starts <Month YYYY>". Default: next year when the month is before the account date's month (registered December, first payment January → January next year). A first payment next year creates only next year's balance row, billing from that month (nothing prepaid, no row for this year). This year is unchanged (desktop prepaid months). The server applies the same default when the year is left out and refuses other years (400). Note: the rule covers any earlier month, so a June registration with an April first payment also defaults to next April unless this year is picked.
 
@@ -12,7 +26,7 @@
 
 **Design / plan:** docs/superpowers/specs/2026-12-29-first-payment-year-and-pickup-day-design.md, docs/superpowers/plans/2026-12-29-first-payment-year-and-pickup-day.md.
 
-# Previous: M32 Generate a year can leave out customers who stopped paying, and Reactivate brings them back — ready for owner UI testing (28 December 2026)
+# Earlier: M32 Generate a year can leave out customers who stopped paying, and Reactivate brings them back — ready for owner UI testing (28 December 2026)
 
 **Exclude box (Billing › Generate a year):** "Exclude customers with no payment in 12 months who owe (they become InActive)", off by default. A customer is excluded when the run would create their new row, their new B/F is above zero and their net `Payment` statement lines in the 12 months up to today (EAT) are zero or less (a reversed payment does not count). Customers in credit and existing rows with missing bills are never excluded. The new flag **No payment 12 months** is always shown and filterable; with the box ticked the totals leave those customers out and show "To be made inactive: N". Generate sets them InActive (no row, no bills) and records them on the run.
 
