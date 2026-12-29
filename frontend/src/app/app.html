@@ -59,6 +59,7 @@
       <button type="button" class="primary" [disabled]="pwa.reloading()" (click)="pwa.reload()">{{ pwa.reloading() ? 'Reloading…' : 'Reload' }}</button>
     </div>
   }
+  @if (auth.session() && !auth.session()?.mustChangePassword) { <app-licence-banner /> }
   <main id="main-content" class="main-content" [attr.aria-busy]="navigating() ? 'true' : null">
     @if (auth.state() === 'checking') {
       <section class="status-panel" role="status">

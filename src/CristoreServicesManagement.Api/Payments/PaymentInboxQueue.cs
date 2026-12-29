@@ -1,3 +1,4 @@
+using CristoreServicesManagement.Api.Platform;
 using System.Threading.Channels;
 using CristoreServicesManagement.Api.Messaging;
 using CristoreServicesManagement.Application;
@@ -55,6 +56,8 @@ public sealed class PaymentInboxQueue(IServiceScopeFactory scopes, ILogger<Payme
         await scope.ServiceProvider.GetRequiredService<ITenantContextResolver>().ResolveByIdAsync(tenantId, ct);
         var stored = await scope.ServiceProvider.GetRequiredService<IPaymentIntakeStore>().ProcessPending(Batch, ct);
         var matched = 0;
+        // Owner 29 Dec 2026: an expired licence still stores payments (above) but leaves matching until peter renews it.
+        if (!await LicenceGate.Expired(scope.ServiceProvider, tenantId, ct))
         try { matched = await scope.ServiceProvider.GetRequiredService<IAutoMatchStore>().MatchPending(Batch, ct); }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {

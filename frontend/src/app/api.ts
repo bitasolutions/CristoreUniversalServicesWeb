@@ -5,8 +5,17 @@ import { firstValueFrom, Subject } from 'rxjs';
 export interface TenantSession { id: string; code: string; name: string }
 export interface Session { id: number; username: string; permissions: string[]; /** 'admin', 'user' or a custom role code (M07). */ role: string; tenant: TenantSession; mustChangePassword: boolean; /** Peter (the protected administrator) after his first password change: the only account that manages companies. */ superadmin?: boolean }
 /** Platform › Companies: a company in the master registry. ready = enabled; false means its setup has not finished. */
-export interface PlatformTenant { id: string; code: string; name: string; databaseName: string; ready: boolean; createdUtc: string }
-export interface CreateTenantInput { code: string; name: string; databaseName: string | null }
+/** Licence fields (owner 29 Dec 2026) are null until peter sets a licence. Dates are yyyy-mm-ddT00:00:00 (EAT calendar days). */
+export interface PlatformTenant { id: string; code: string; name: string; databaseName: string; ready: boolean; createdUtc: string;
+  licenceEndsOn: string | null; licenceCharge: number | null; licencePeriodMonths: number | null }
+export interface CreateTenantInput { code: string; name: string; databaseName: string | null;
+  licenceEndsOn?: string | null; licenceCharge?: number | null; licencePeriodMonths?: number | null }
+/** Peter renews or reactivates a company: endsOn is the last usable day. */
+export interface LicenceInput { endsOn: string; charge: number; periodMonths: number; note: string | null }
+export interface LicenceHistory { oldEndsOn: string | null; newEndsOn: string; charge: number; periodMonths: number; note: string | null; recordedBy: string; recordedUtc: string }
+export type LicenceState = 'NotSet' | 'Active' | 'EndsSoon' | 'Expired';
+/** The signed-in company's licence; Expired = view only. */
+export interface LicenceView { state: LicenceState; endsOn: string | null; daysLeft: number | null }
 /** steps: the setup steps that finished, in order; failedStep/error: where and why setup stopped. */
 export interface ProvisionResult { tenant: PlatformTenant; steps: string[]; failedStep: string | null; error: string | null }
 export interface LoginRequest { tenantCode: string; username: string; password: string }
@@ -104,6 +113,9 @@ export class Api {
   private tenantCode: string | null = null;
   private readonly expired = new Subject<void>();
   readonly sessionExpired = this.expired.asObservable();
+  private readonly licenceRefused = new Subject<void>();
+  /** A change was refused because the licence has expired (the banner then re-reads the licence). */
+  readonly licenceRefusals = this.licenceRefused.asObservable();
   clearCsrf(): void { this.csrf = ''; }
   setTenantBinding(code: string | null): void { this.tenantCode = code; this.clearCsrf(); }
   private tenantHeaders(): HttpHeaders {
@@ -143,6 +155,9 @@ export class Api {
   private failure(error: unknown, path: string): ApiError {
     if (error instanceof ApiError) return error;
     const status = error instanceof HttpErrorResponse ? error.status : 0;
+    // Owner 29 Dec 2026: an expired licence refuses changes; say so in the server's words (end date, view only).
+    const refusal = error instanceof HttpErrorResponse && error.error && typeof error.error === 'object' ? error.error as { type?: unknown; title?: unknown } : null;
+    if (status === 403 && refusal?.type === 'licence-expired' && typeof refusal.title === 'string') { this.licenceRefused.next(); return new ApiError(403, refusal.title, ''); }
     if (status === 401 && path !== '/auth/login') { this.setTenantBinding(null); this.expired.next(); }
     const message = status === 401
       ? path === '/auth/login' ? 'Check your company code, username and password. Your account or company may be unavailable.' : 'Your session has ended. Please sign in again.'

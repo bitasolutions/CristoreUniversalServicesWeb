@@ -14,7 +14,7 @@ namespace CristoreServicesManagement.Infrastructure.SqlServer.Platform;
 /// starting rows → enabled. All database work uses the Provisioning identity. A failed step leaves the row disabled and is
 /// reported; Retry setup reruns the remaining steps, each of which is safe to repeat. Nothing is ever dropped.
 /// </summary>
-public sealed partial class SqlTenantProvisioner(TenantConnectionSettings settings, SqlDatabaseMigrator migrator) : ITenantProvisioner
+public sealed partial class SqlTenantProvisioner(TenantConnectionSettings settings, SqlDatabaseMigrator migrator, TimeProvider clock) : ITenantProvisioner
 {
     public const string CreatingDatabase = "Creating database…";
     public const string BuildingTables = "Building tables…";
@@ -31,7 +31,7 @@ public sealed partial class SqlTenantProvisioner(TenantConnectionSettings settin
     {
         await using var db = new SqlConnection(settings.Master().ConnectionString);
         return (await db.QueryAsync<PlatformTenantView>(new CommandDefinition(
-            "SELECT Id,Code,Name,DatabaseName,Enabled AS Ready,CreatedUtc FROM platform.Tenants ORDER BY Code", cancellationToken: ct))).AsList();
+            $"SELECT {SqlLicenceStore.ViewColumns} FROM {SqlLicenceStore.ViewFrom} ORDER BY t.Code", cancellationToken: ct))).AsList();
     }
 
     public async Task<ProvisionResult> CreateAsync(CreateTenantInput input, CancellationToken ct)
@@ -47,6 +47,7 @@ public sealed partial class SqlTenantProvisioner(TenantConnectionSettings settin
         if (!TenantConnectionSettings.IsBusinessDatabaseName(database) || database.Equals(registry, StringComparison.OrdinalIgnoreCase) ||
             database.Equals("universal", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Database name: this name is reserved; choose another.");
+        var licence = FirstLicence(input);
 
         await using var master = await OpenRegistry(server, ct);
         await Lock(master, ct);
@@ -63,6 +64,7 @@ public sealed partial class SqlTenantProvisioner(TenantConnectionSettings settin
                 INSERT platform.Tenants(Id,Code,Name,ConnectionName,DatabaseServerName,DatabaseName,Enabled)
                 VALUES(@id,@code,@name,@connection,CONVERT(nvarchar(128),SERVERPROPERTY('ServerName')),@database,0)
                 """, new { id, code, name, connection = TenantConnectionSettings.TemplateConnectionFor(code), database }, cancellationToken: ct));
+            if (licence is not null) await SqlLicenceStore.Set(master, null, id, licence, "peter", ct);
             return await Build(server, master, id, ct);
         }
         finally { await Unlock(master); }
@@ -120,6 +122,17 @@ public sealed partial class SqlTenantProvisioner(TenantConnectionSettings settin
         }
     }
 
+    /// <summary>Owner 29 Dec 2026: the first licence is optional, but all three values come together and are checked before anything is built.</summary>
+    private LicenceInput? FirstLicence(CreateTenantInput input)
+    {
+        if (input.LicenceEndsOn is null && input.LicenceCharge is null && input.LicencePeriodMonths is null) return null;
+        if (input.LicenceEndsOn is not { } endsOn || input.LicenceCharge is not { } charge || input.LicencePeriodMonths is not { } months)
+            throw new ArgumentException("Licence: enter the end date, charge and period together.");
+        var licence = new LicenceInput(endsOn, charge, months, "First licence");
+        SqlLicenceStore.Validate(licence, clock);
+        return licence;
+    }
+
     private static async Task<SqlConnection> OpenRegistry(SqlConnectionStringBuilder server, string registry, CancellationToken ct)
     {
         var db = new SqlConnection(new SqlConnectionStringBuilder(server.ConnectionString) { InitialCatalog = registry }.ConnectionString);
@@ -131,7 +144,7 @@ public sealed partial class SqlTenantProvisioner(TenantConnectionSettings settin
 
     private static Task<PlatformTenantView?> Find(SqlConnection master, Guid id, CancellationToken ct) =>
         master.QuerySingleOrDefaultAsync<PlatformTenantView>(new CommandDefinition(
-            "SELECT Id,Code,Name,DatabaseName,Enabled AS Ready,CreatedUtc FROM platform.Tenants WHERE Id=@id", new { id }, cancellationToken: ct));
+            $"SELECT {SqlLicenceStore.ViewColumns} FROM {SqlLicenceStore.ViewFrom} WHERE t.Id=@id", new { id }, cancellationToken: ct));
 
     private static async Task Lock(SqlConnection master, CancellationToken ct)
     {

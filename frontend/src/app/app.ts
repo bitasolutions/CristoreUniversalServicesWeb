@@ -66,8 +66,9 @@ const NAVIGATION: NavItem[] = [
 ];
 
 import { PwaService } from './core/pwa.service';
+import { LicenceBannerComponent } from './shared/licence-banner.component';
 @Component({
-  selector: 'app-root', imports: [RouterLink, RouterOutlet, AppBarComponent, MenuComponent, LoginComponent, DialogHostComponent, DialogComponent, IconComponent, PasswordDialogComponent],
+  selector: 'app-root', imports: [RouterLink, RouterOutlet, AppBarComponent, MenuComponent, LoginComponent, DialogHostComponent, DialogComponent, IconComponent, PasswordDialogComponent, LicenceBannerComponent],
   templateUrl: './app.html', styleUrl: './app.css'
 })
 export class App {

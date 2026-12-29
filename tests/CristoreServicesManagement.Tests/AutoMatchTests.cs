@@ -161,6 +161,28 @@ public sealed class AutoMatchTests(IsolatedTenantDatabases databases)
     }
 
     [InternalSqlFact]
+    public async Task AnExpiredLicenceStoresPaymentsButPausesMatching()
+    {
+        await using var s = await Start(databases);
+        // The test clock is 15 Mar 2032; a licence that ended on 1 Mar has expired.
+        await TestLicence.Set(databases.Master, s.TenantId, new DateTime(2032, 3, 1));
+        try
+        {
+            var code = Code();
+            Assert.Equal(HttpStatusCode.OK, (await s.Pay(Body(code, s.SysNo, null))).StatusCode);
+            await s.Drain();
+            var stored = await Result(s.Tenant, code);
+            Assert.NotEqual(1, stored.Status);
+            Assert.Null(stored.Account);
+
+            await TestLicence.Set(databases.Master, s.TenantId, new DateTime(2032, 4, 1));
+            await s.Drain();
+            Assert.Equal((1, s.Account), ((await Result(s.Tenant, code)).Status, (await Result(s.Tenant, code)).Account));
+        }
+        finally { await TestLicence.Set(databases.Master, s.TenantId, null); }
+    }
+
+    [InternalSqlFact]
     public async Task PaybillFallsBackToIdThenPhone()
     {
         await using var s = await Start(databases);

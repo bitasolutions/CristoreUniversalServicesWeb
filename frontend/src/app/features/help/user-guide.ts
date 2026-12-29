@@ -142,6 +142,7 @@ export const GUIDE: GuideSection[] = [
       'The user signs in with the company code, username and password.',
       'Forgot password: "Reset password" on the user. Untick "Enabled (can sign in)" to stop access.'
     ],
-    tips: ['Admin can do everything in the company. Give other users only what their work needs.', 'After 5 minutes idle you are signed out; enter your password to continue.']
+    tips: ['Admin can do everything in the company. Give other users only what their work needs.', 'After 5 minutes idle you are signed out; enter your password to continue.',
+      'Amber bar at the top: the licence ends soon. Red bar: it has expired, so you can view, print and export but not save. Contact Cristore to renew.']
   }
 ];

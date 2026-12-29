@@ -1,3 +1,4 @@
+using CristoreServicesManagement.Api.Platform;
 using System.Threading.Channels;
 using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Application.Tenancy;
@@ -49,6 +50,8 @@ public sealed class ReceiptQueue(IServiceScopeFactory scopes, ILogger<ReceiptQue
     {
         using var scope = scopes.CreateScope();
         await scope.ServiceProvider.GetRequiredService<ITenantContextResolver>().ResolveByIdAsync(tenantId, ct);
+        // Owner 29 Dec 2026: an expired licence holds receipts and thank-yous (they go out after renewal).
+        if (await LicenceGate.Expired(scope.ServiceProvider, tenantId, ct)) return 0;
         return await scope.ServiceProvider.GetRequiredService<IReceiptStore>().SendPending(Batch, ct);
     }
 }

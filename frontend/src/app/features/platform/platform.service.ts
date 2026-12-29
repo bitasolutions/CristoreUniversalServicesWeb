@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { Api, CreateTenantInput, PlatformTenant, ProvisionResult } from '../../api';
+import { Api, CreateTenantInput, LicenceHistory, LicenceInput, PlatformTenant, ProvisionResult } from '../../api';
 
 /** The four setup steps, in the order the server runs them (SqlTenantProvisioner). */
 export const PROVISION_STEPS = ['Creating database…', 'Building tables…', 'Applying updates…', 'Finishing…'] as const;
@@ -12,6 +12,9 @@ export class PlatformService {
   list(): Promise<PlatformTenant[]> { return this.api.request<PlatformTenant[]>('/platform/tenants'); }
   create(input: CreateTenantInput): Promise<ProvisionResult> { return this.api.request<ProvisionResult>('/platform/tenants', input); }
   retry(id: string): Promise<ProvisionResult> { return this.api.request<ProvisionResult>(`/platform/tenants/${id}/retry`, {}); }
+  /** Owner 29 Dec 2026: sets the company's licence (renew or reactivate) and records it in the history. */
+  renew(id: string, input: LicenceInput): Promise<PlatformTenant> { return this.api.request<PlatformTenant>(`/platform/tenants/${id}/licence`, input); }
+  history(id: string): Promise<LicenceHistory[]> { return this.api.request<LicenceHistory[]>(`/platform/tenants/${id}/licence-history`); }
 }
 
 /** Default database name, as the server derives it: Cristore_ plus the code with - as _. */

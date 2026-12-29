@@ -1,3 +1,4 @@
+using CristoreServicesManagement.Api.Platform;
 using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Application.Tenancy;
 
@@ -36,6 +37,8 @@ public sealed class MonthlyReminderScheduler(IServiceScopeFactory scopes, SmsRem
     {
         using var scope = scopes.CreateScope();
         await scope.ServiceProvider.GetRequiredService<ITenantContextResolver>().ResolveByIdAsync(tenantId, ct);
+        // Owner 29 Dec 2026: an expired licence pauses monthly reminders until peter renews it.
+        if (await LicenceGate.Expired(scope.ServiceProvider, tenantId, ct)) return MonthlyRunOutcome.NotDue;
         var store = scope.ServiceProvider.GetRequiredService<IMonthlyReminderStore>();
         await store.FinishRuns(ct);
         var outcome = await store.RunDue(ct);

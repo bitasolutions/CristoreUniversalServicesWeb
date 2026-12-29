@@ -73,6 +73,9 @@ public sealed class IsolatedTenantDatabases : IAsyncLifetime, IAsyncDisposable
         await Script(Master, "database/migrations/sqlserver/master/0002_fix_tenant_code_validation.sql");
         await Script(Master, "database/migrations/sqlserver/master/0002_fix_tenant_code_validation.sql");
         await Register(master, TenantAId, "tenant-a", "TenantOne", TenantA);
+        // Licences (owner 29 Dec 2026), twice to prove it is safe to run again.
+        await Script(Master, "database/migrations/sqlserver/master/0003_tenant_licences.sql");
+        await Script(Master, "database/migrations/sqlserver/master/0003_tenant_licences.sql");
         await Register(master, TenantBId, "tenant-b", "TenantTwo", TenantB);
         foreach (var connection in new[] { TenantA, TenantB })
         {

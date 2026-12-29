@@ -29,6 +29,7 @@ builder.Services.AddTenantRouting(builder.Configuration);
 builder.Services.AddSingleton<SqlDatabaseMigrator>();
 // Platform › Companies: creates company databases with the server's Provisioning identity (off when it is not configured).
 builder.Services.AddScoped<CristoreServicesManagement.Application.Platform.ITenantProvisioner, CristoreServicesManagement.Infrastructure.SqlServer.Platform.SqlTenantProvisioner>();
+builder.Services.AddScoped<CristoreServicesManagement.Application.Platform.ILicenceStore, CristoreServicesManagement.Infrastructure.SqlServer.Platform.SqlLicenceStore>();
 builder.Services.AddScoped<IApplicationStore>(sp => new SqlApplicationStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<ICustomerStore>(sp => new SqlCustomerStore(
@@ -206,9 +207,11 @@ app.Use(async (ctx, next) =>
     ctx.Response.Headers["Cache-Control"] = "no-store";
     await next();
 });
+// Owner 29 Dec 2026: an expired company is view only (changes refused; peter's platform area stays open).
+app.UseLicenceGate();
 app.MapApplicationHealth();
 app.MapPaymentEndpoints();
-app.MapPlatform();
+app.MapLicence(app.MapPlatform());
 // v3 version (version.json via Directory.Build.props), so the browser can tell when a newer build is deployed.
 app.MapGet("/api/version", () => Results.Ok(new { version = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Program).Assembly)?.InformationalVersion ?? "" })).AllowAnonymous();
 app.MapGet("/api/auth/csrf", (HttpContext ctx, IAntiforgery antiforgery) => Results.Ok(new { token = antiforgery.GetAndStoreTokens(ctx).RequestToken })).AllowAnonymous();

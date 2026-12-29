@@ -182,4 +182,78 @@ public class TenantProvisioningTests(IsolatedTenantDatabases databases)
         Assert.Equal(HttpStatusCode.OK, list.StatusCode);
         Assert.Equal("off", list.Headers.GetValues("X-Provisioning").Single());
     }
+
+    // Owner 29 Dec 2026: each company has its own licence (end date, charge, period); peter reactivates it from Companies.
+    [InternalSqlFact]
+    public async Task PeterRenewsACompanyLicenceWithHistory()
+    {
+        await using var host = Host();
+        using var peter = await Peter(host);
+        var tenantB = databases.TenantBId;
+        var endsOn = DateTime.Today.AddMonths(3);
+        try
+        {
+            var response = await peter.PostAsJsonAsync($"/api/platform/tenants/{tenantB}/licence", new LicenceInput(endsOn, 2500, 3, " Paid Jan to Mar "));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var view = (await response.Content.ReadFromJsonAsync<PlatformTenantView>())!;
+            Assert.Equal((endsOn, 2500m, 3), (view.LicenceEndsOn, view.LicenceCharge, view.LicencePeriodMonths));
+            Assert.Contains((await peter.GetFromJsonAsync<PlatformTenantView[]>("/api/platform/tenants"))!, t => t.Id == tenantB && t.LicenceEndsOn == endsOn);
+
+            var second = endsOn.AddMonths(3);
+            Assert.Equal(HttpStatusCode.OK, (await peter.PostAsJsonAsync($"/api/platform/tenants/{tenantB}/licence", new LicenceInput(second, 2600, 3, null))).StatusCode);
+            var history = (await peter.GetFromJsonAsync<LicenceHistoryView[]>($"/api/platform/tenants/{tenantB}/licence-history"))!;
+            Assert.Equal(2, history.Length);
+            // Newest first.
+            Assert.Equal((endsOn, second, 2600m, "peter"), (history[0].OldEndsOn, history[0].NewEndsOn, history[0].Charge, history[0].RecordedBy));
+            Assert.Equal(((DateTime?)null, endsOn, "Paid Jan to Mar"), (history[1].OldEndsOn, history[1].NewEndsOn, history[1].Note));
+
+            Assert.Equal(HttpStatusCode.BadRequest, (await peter.PostAsJsonAsync($"/api/platform/tenants/{tenantB}/licence", new LicenceInput(second, 0, 3, null))).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await peter.PostAsJsonAsync($"/api/platform/tenants/{tenantB}/licence", new LicenceInput(second, 100, 0, null))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await peter.PostAsJsonAsync($"/api/platform/tenants/{Guid.NewGuid()}/licence", new LicenceInput(second, 100, 1, null))).StatusCode);
+        }
+        finally
+        {
+            await TestLicence.Set(databases.Master, tenantB, null);
+        }
+    }
+
+    [InternalSqlFact]
+    public async Task PeterReactivatesEvenWhenHisOwnCompanyHasExpired()
+    {
+        await using var host = Host();
+        using var peter = await Peter(host);
+        var tenantA = databases.TenantAId;
+        await TestLicence.Set(databases.Master, tenantA, DateTime.Today.AddDays(-2));
+        try
+        {
+            var response = await peter.PostAsJsonAsync($"/api/platform/tenants/{tenantA}/licence", new LicenceInput(DateTime.Today.AddMonths(1), 1500, 1, "Reactivated"));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("Active", (await peter.GetFromJsonAsync<LicenceView>("/api/licence"))!.State);
+        }
+        finally { await TestLicence.Set(databases.Master, tenantA, null); }
+    }
+
+    [InternalSqlFact]
+    public async Task OthersCannotRenewLicences()
+    {
+        var (host, client) = await M12.SignIn(databases);
+        await using var _ = host;
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync($"/api/platform/tenants/{databases.TenantAId}/licence",
+            new LicenceInput(DateTime.Today.AddYears(1), 100, 12, null))).StatusCode);
+    }
+
+    [InternalSqlFact]
+    public async Task ANewCompanyCanStartWithItsLicence()
+    {
+        await using var host = Host();
+        using var peter = await Peter(host);
+        var endsOn = DateTime.Today.AddMonths(1);
+        var result = (await (await peter.PostAsJsonAsync("/api/platform/tenants",
+            new CreateTenantInput("lic-co", "Licensed Co", Database("P6"), endsOn, 1800, 1))).Content.ReadFromJsonAsync<ProvisionResult>())!;
+        Assert.True(result.Tenant.Ready);
+        Assert.Equal((endsOn, 1800m, 1), (result.Tenant.LicenceEndsOn, result.Tenant.LicenceCharge, result.Tenant.LicencePeriodMonths));
+        Assert.Single((await peter.GetFromJsonAsync<LicenceHistoryView[]>($"/api/platform/tenants/{result.Tenant.Id}/licence-history"))!);
+        Assert.Equal(HttpStatusCode.BadRequest, (await peter.PostAsJsonAsync("/api/platform/tenants",
+            new CreateTenantInput("lic-bad", "Bad Licence", Database("P9"), endsOn, -5, 1))).StatusCode);
+    }
 }

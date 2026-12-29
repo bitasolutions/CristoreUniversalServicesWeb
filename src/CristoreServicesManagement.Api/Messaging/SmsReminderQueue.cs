@@ -1,3 +1,4 @@
+using CristoreServicesManagement.Api.Platform;
 using System.Threading.Channels;
 using CristoreServicesManagement.Application;
 using CristoreServicesManagement.Application.Tenancy;
@@ -54,6 +55,8 @@ public sealed class SmsReminderQueue(IServiceScopeFactory scopes, ILogger<SmsRem
     {
         using var scope = scopes.CreateScope();
         await scope.ServiceProvider.GetRequiredService<ITenantContextResolver>().ResolveByIdAsync(tenantId, ct);
+        // Owner 29 Dec 2026: an expired licence pauses queued reminder batches until peter renews it.
+        if (await LicenceGate.Expired(scope.ServiceProvider, tenantId, ct)) return 0;
         var store = scope.ServiceProvider.GetRequiredService<ISmsReminderStore>();
         var processed = 0;
         foreach (var batch in await store.QueuedBatches(ct))

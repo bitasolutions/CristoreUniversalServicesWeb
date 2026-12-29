@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, output, signal, untracked }
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { ApiError, PlatformTenant, ProvisionResult } from '../../api';
 import { DialogComponent } from '../../shared/dialog.component';
+import { addMonths, todayEat } from '../../core/licence';
 import { defaultDatabaseName, PlatformService, PROVISION_STEPS, PROVISIONING_OFF } from './platform.service';
 
 type StepState = 'pending' | 'done' | 'failed';
@@ -30,6 +31,19 @@ type StepState = 'pending' | 'done' | 'failed';
               (input)="databaseEdited.set(true)" />
             <span class="mt-1 block text-xs text-slate-500">A new database on this server. Letters, digits or _.</span>
           </label>
+          <fieldset class="grid gap-3 rounded-md border border-slate-200 p-3 sm:grid-cols-3" [disabled]="locked()">
+            <legend class="px-1 text-xs font-semibold text-slate-600">First licence</legend>
+            <label>Charge (KES)<span class="text-red-600" aria-hidden="true"> *</span>
+              <input class="mt-1" type="number" min="0.01" step="0.01" [formControl]="charge" />
+            </label>
+            <label>Period (months)<span class="text-red-600" aria-hidden="true"> *</span>
+              <input class="mt-1" type="number" min="1" max="120" step="1" [formControl]="months" (input)="monthsChanged()" />
+            </label>
+            <label>Ends on<span class="text-red-600" aria-hidden="true"> *</span>
+              <input class="mt-1" type="date" [formControl]="endsOn" (input)="endsOnEdited.set(true)" />
+            </label>
+            <span class="text-xs text-slate-500 sm:col-span-3">Each company pays its own amount. The end date is the last day it works; after that it is view only until you renew it.</span>
+          </fieldset>
         }
         @if (busy()) {
           <p role="status" class="flex items-center gap-2 text-sm text-slate-700"><span class="step-spinner" aria-hidden="true"></span>Setting up {{ retrying() ? (retryOf()?.name ?? 'the company') : name.value.trim() }}… This usually takes a few seconds.</p>
@@ -82,6 +96,10 @@ export class CreateCompanyDialogComponent {
   readonly code = new FormControl('', { nonNullable: true });
   readonly name = new FormControl('', { nonNullable: true });
   readonly database = new FormControl('', { nonNullable: true });
+  readonly charge = new FormControl<number | null>(null);
+  readonly months = new FormControl<number | null>(1);
+  readonly endsOn = new FormControl('', { nonNullable: true });
+  readonly endsOnEdited = signal(false);
   readonly databaseEdited = signal(false);
   readonly busy = signal(false);
   readonly started = signal(false);
@@ -106,6 +124,7 @@ export class CreateCompanyDialogComponent {
       const retry = this.retryOf();
       untracked(() => {
         this.code.setValue(''); this.name.setValue(''); this.database.setValue(''); this.databaseEdited.set(false);
+        this.charge.setValue(null); this.months.setValue(1); this.endsOn.setValue(addMonths(todayEat(), 1)); this.endsOnEdited.set(false);
         this.started.set(false); this.outcome.set(null); this.error.set(''); this.busy.set(false);
         this.retryId.set(retry?.id ?? null);
       });
@@ -114,6 +133,12 @@ export class CreateCompanyDialogComponent {
 
   /** "Applying updates…" reads as "Applying updates" inside a sentence. */
   stepName(step: string | null): string { return (step ?? '').replace(/…$/, ''); }
+
+  /** Until the end date is typed, it follows the period: today plus that many months. */
+  monthsChanged(): void {
+    const m = Number(this.months.value);
+    if (!this.endsOnEdited() && Number.isInteger(m) && m >= 1 && m <= 120) this.endsOn.setValue(addMonths(todayEat(), m));
+  }
 
   codeChanged(): void {
     if (!this.databaseEdited()) this.database.setValue(this.code.value.trim() ? defaultDatabaseName(this.code.value) : '');
@@ -124,7 +149,12 @@ export class CreateCompanyDialogComponent {
     if (this.retrying()) { await this.retry(); return; }
     this.error.set('');
     if (!this.code.value.trim() || !this.name.value.trim() || !this.database.value.trim()) { this.error.set('Enter the company code, company name and database name.'); return; }
-    await this.run(() => this.platform.create({ code: this.code.value, name: this.name.value, databaseName: this.database.value }));
+    const charge = Number(this.charge.value), months = Number(this.months.value), endsOn = this.endsOn.value;
+    if (!(charge > 0) || Math.round(charge * 100) !== charge * 100) { this.error.set('Licence charge must be more than zero, with at most two decimal places.'); return; }
+    if (!Number.isInteger(months) || months < 1 || months > 120) { this.error.set('Licence period must be 1 to 120 months.'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(endsOn)) { this.error.set('Choose the licence end date.'); return; }
+    await this.run(() => this.platform.create({ code: this.code.value, name: this.name.value, databaseName: this.database.value,
+      licenceEndsOn: endsOn, licenceCharge: charge, licencePeriodMonths: months }));
   }
 
   async retry(): Promise<void> {
