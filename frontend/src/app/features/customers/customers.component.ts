@@ -79,7 +79,7 @@ const PAGE = 15;
             <e-column field="charges" headerText="Charges" width="110" textAlign="Right" format="N2" [allowGrouping]="false"></e-column>
             <e-column field="currentBalance" headerText="Opening bal." width="125" textAlign="Right" format="N2" [allowGrouping]="false"></e-column>
             <e-column headerText="Actions" width="200" [allowGrouping]="false" [allowSorting]="false">
-              <ng-template #template let-c>@if (canStatement()) { <button type="button" class="row-action" (click)="statementAccount.set(c.account)" title="Customer statement" [attr.aria-label]="'Customer statement for ' + c.name"><app-icon name="balance" class="h-4 w-4" /></button> }<button type="button" class="row-action" (click)="openCustomer(c)" [attr.title]="canWrite() ? 'Edit' : 'View'" [attr.aria-label]="(canWrite() ? 'Edit customer ' : 'View customer ') + c.name"><app-icon [name]="canWrite() ? 'edit' : 'view'" class="h-4 w-4" /></button>@if (canWrite() && c.status === 'InActive') { <button type="button" class="secondary ml-1 border-emerald-400 bg-emerald-50 px-2 py-0.5 text-xs text-emerald-900 hover:bg-emerald-100" [disabled]="reactivating() !== null" title="Set Active again and add the year rows and bills they missed" [attr.aria-label]="'Reactivate ' + c.name" (click)="reactivate(c)">{{ reactivating() === c.id ? 'Reactivating…' : 'Reactivate' }}</button> }</ng-template>
+              <ng-template #template let-c>@if (canStatement()) { <button type="button" class="row-action" (click)="statementAccount.set(c.account)" title="Customer statement" [attr.aria-label]="'Customer statement for ' + c.name"><app-icon name="balance" class="h-4 w-4" /></button> }<button type="button" class="row-action" (click)="openCustomer(c)" [attr.title]="canWrite() ? 'Edit' : 'View'" [attr.aria-label]="(canWrite() ? 'Edit customer ' : 'View customer ') + c.name"><app-icon [name]="canWrite() ? 'edit' : 'view'" class="h-4 w-4" /></button>@if (canWrite() && c.status === 'InActive') { <button type="button" class="secondary ml-1 border-emerald-400 bg-emerald-50 px-2 py-0.5 text-xs text-emerald-900 hover:bg-emerald-100" [disabled]="reactivating() !== null" title="Set Active again and add the year rows and bills they missed" [attr.aria-label]="'Reactivate ' + c.name" (click)="reactivate(c)">{{ reactivating() === c.id ? 'Reactivating…' : 'Reactivate' }}</button> }@if (isAdmin()) { <button type="button" class="row-action ml-1 text-red-700" [disabled]="deleting() !== null" title="Delete (only with no payment history)" [attr.aria-label]="'Delete customer ' + c.name" (click)="remove(c)"><app-icon name="delete" class="h-4 w-4" /></button> }</ng-template>
             </e-column>
           </e-columns>
           <ng-template #emptyRecordTemplate><span role="status">{{ loading() ? 'Loading customers…' : error() ? 'Customers could not be loaded. Try again.' : filtered() ? 'No customers match the current filters.' : 'No customers yet.' }}</span></ng-template>
@@ -96,6 +96,8 @@ export class CustomersComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly customers = inject(CustomersService);
   readonly canWrite = computed(() => this.auth.can('customers.write'));
+  /** Owner 29 Dec 2026: admins delete a customer added by mistake; the server refuses any customer with payment history. */
+  readonly deleting = signal<number | null>(null);
   readonly isAdmin = computed(() => this.auth.isAdmin());
   readonly phoneIssuesOpen = signal(false);
   readonly canSend = computed(() => this.auth.can('messages.send'));
@@ -169,6 +171,19 @@ export class CustomersComponent implements OnInit, OnDestroy {
       await this.reload();
     } catch (error) { this.error.set(error instanceof ApiError ? (error.detail || error.message) : 'The customer could not be reactivated.'); }
     finally { this.reactivating.set(null); }
+  }
+  async remove(c: Customer): Promise<void> {
+    if (this.deleting() !== null) return;
+    const ok = await this.dialogs.confirm(`Delete ${c.name} (${c.account})?`,
+      'The customer, their billing rows and opening balance line are removed for good. Only possible when they have no payment history at all.', 'Delete customer', 'Keep');
+    if (!ok) return;
+    this.deleting.set(c.id); this.notice.set(''); this.error.set('');
+    try {
+      await this.customers.remove(c.id, c.account);
+      this.notice.set(`${c.name} (${c.account}) was deleted.`);
+      await this.reload();
+    } catch (error) { this.error.set(error instanceof ApiError ? (error.detail || error.message) : 'The customer could not be deleted.'); }
+    finally { this.deleting.set(null); }
   }
   async more(): Promise<void> { if (!this.loading()) await this.fetch(this.items().length); }
 

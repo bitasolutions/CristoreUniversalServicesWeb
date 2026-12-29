@@ -44,6 +44,8 @@ public interface ICustomerStore
     Task<CustomerView?> Update(int id, CustomerUpdate update, Actor actor, CancellationToken ct);
     /// <summary>Changes only name / tel / a missing required ID number; checks only those. null when not found; 409 when the tel changed since loaded.</summary>
     Task<CustomerView?> UpdateContact(int id, CustomerContactUpdate update, Actor actor, CancellationToken ct);
+    /// <summary>Deletes a customer with no payment history (with its billing rows and unpaid statement lines). false when not found; 409 when the account no longer matches.</summary>
+    Task<bool> Delete(int id, CustomerDeleteInput input, Actor actor, CancellationToken ct);
 }
 
 /// <summary>M05 opening balances on canonical dbo.balance (desktop GeneralList + CustomerOpeningBalance port), one year row at a time.</summary>

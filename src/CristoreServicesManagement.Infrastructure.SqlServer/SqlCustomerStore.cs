@@ -276,6 +276,51 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
         return after;
     }
 
+    /// <summary>
+    /// Owner 29 Dec 2026: delete a customer added by mistake, only with no payment history at all. Anything showing money received
+    /// (payments, month entries, paid statement lines, month edits, receipts) or an invoice keeps the customer; deactivate it instead.
+    /// Its billing rows and unpaid statement lines (opening balance, bills) go with it. Logs that name the account are kept as history.
+    /// </summary>
+    public async Task<bool> Delete(int id, CustomerDeleteInput input, Actor actor, CancellationToken ct)
+    {
+        await using var c = await Open(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var before = await Load(c, tx, id, ct, locked: true);
+        if (before is null) { await tx.RollbackAsync(ct); return false; }
+        if (!string.Equals(before.Account, (input?.Account ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new ConcurrencyConflictException("This customer was changed since you opened it. Reload the list and try again.");
+        var account = Ansi(before.Account, 45);
+        var h = await c.QuerySingleAsync<(int Payments, int Edits, int Receipts, int Invoices)>(new CommandDefinition("""
+            SELECT
+              (SELECT COUNT(*) FROM dbo.regular_payment WHERE account=@account)
+              + (SELECT COUNT(*) FROM dbo.paidtoday WHERE customer=@account)
+              + (SELECT COUNT(*) FROM dbo.customer_statement WHERE cust_acc=@account AND ISNULL(paid,0)<>0)
+              + (SELECT COUNT(*) FROM dbo.balance WHERE account=@account AND (ISNULL(january,0)<>0 OR ISNULL(february,0)<>0 OR ISNULL(march,0)<>0
+                  OR ISNULL(april,0)<>0 OR ISNULL(may,0)<>0 OR ISNULL(june,0)<>0 OR ISNULL(july,0)<>0 OR ISNULL(august,0)<>0 OR ISNULL(september,0)<>0
+                  OR ISNULL(october,0)<>0 OR ISNULL(november,0)<>0 OR ISNULL(december,0)<>0)),
+              (SELECT COUNT(*) FROM dbo.regular_month_edit WHERE account=@account),
+              (SELECT COUNT(*) FROM dbo.customer_receipt WHERE customerid=@id),
+              (SELECT COUNT(*) FROM dbo.sales_invoice WHERE customerid=@id)
+            """, new { account, id }, tx, cancellationToken: ct));
+        var found = new List<string>();
+        if (h.Payments > 0) found.Add("payments");
+        if (h.Edits > 0) found.Add("month edits");
+        if (h.Receipts > 0) found.Add("receipts");
+        if (h.Invoices > 0) found.Add("invoices");
+        if (found.Count > 0)
+            throw new ArgumentException($"{before.Account} {before.Name} has payment history ({string.Join(", ", found)}) and cannot be deleted. Make the customer inactive instead.");
+
+        var removed = await c.QuerySingleAsync<(int Statement, int Balance)>(new CommandDefinition("""
+            DELETE dbo.customer_statement WHERE cust_acc=@account; DECLARE @s int = @@ROWCOUNT;
+            DELETE dbo.balance WHERE account=@account; DECLARE @b int = @@ROWCOUNT;
+            DELETE dbo.customer WHERE idcustomer=@id;
+            SELECT @s, @b;
+            """, new { account, id }, tx, cancellationToken: ct));
+        await Audit(c, tx, actor, "CustomerDeleted", id, new { before, removed = new { statementLines = removed.Statement, balanceRows = removed.Balance } }, ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
     private static CustomerRules.Values Normalize(CustomerInput x) => CustomerRules.Normalize(x.Name, x.MpesaName, x.Contact1, x.Contact2, x.Status,
         x.AccountDate, x.Category, x.EstateId, x.HouseNo, x.Road, x.PaymentPeriod, x.Charges, x.PreviousPayDate, x.OpeningBalance,
         x.SmsAllowed, x.WhatsAppAllowed, x.FirstPaymentMonth);

@@ -109,6 +109,13 @@ builder.Services.AddScoped<ISettingsStore>(sp => new SqlSettingsStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IDesktopSecretProtector>()));
 builder.Services.AddSingleton<IPasswordHasher<UserRecord>, PasswordHasher<UserRecord>>();
 builder.Services.AddSingleton<IAntiforgeryAdditionalDataProvider, TenantAntiforgeryData>();
+// IIS hosting (as the salon): when the browser app is served from another host, list it in Cors:AllowedOrigins. None listed = same-site only.
+// Credentials are allowed for the listed origins because sign-in uses the session cookie (salon uses tokens and does not need this).
+var corsOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+builder.Services.AddCors(o => o.AddPolicy("BrowserApp", p =>
+{
+    if (corsOrigins.Length > 0) p.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials();
+}));
 builder.Services.AddAntiforgery(o => { o.HeaderName = "X-CSRF-TOKEN"; o.Cookie.SecurePolicy = CookieSecurePolicy.Always; o.Cookie.SameSite = SameSiteMode.Strict; });
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {
@@ -162,6 +169,7 @@ app.Use(async (ctx, next) =>
     { await Results.Problem(statusCode: 409, title: "The code already exists or a referenced record is unavailable.").ExecuteAsync(ctx); }
 });
 app.UseHttpsRedirection();
+app.UseCors("BrowserApp");
 app.UseApiDocumentation();
 app.UseAuthentication();
 app.Use(async (ctx, next) =>
@@ -278,6 +286,9 @@ app.MapGet("/api/customers/{id:int}", async (int id, ICustomerStore store, Cance
 app.MapPost("/api/customers", async (CustomerInput input, ICustomerStore store, HttpContext ctx, CancellationToken ct) => { var customer = await store.Create(input, GetActor(ctx), ct); return Results.Created($"/api/customers/{customer.Id}", customer); }).RequireAuthorization("customers.write");
 app.MapPut("/api/customers/{id:int}", async (int id, CustomerUpdate update, ICustomerStore store, HttpContext ctx, CancellationToken ct) => await store.Update(id, update, GetActor(ctx), ct) is { } customer ? Results.Ok(customer) : Results.NotFound()).RequireAuthorization("customers.write");
 app.MapPost("/api/customers/{id:int}/reactivate", async (int id, IBillingStore store, HttpContext ctx, CancellationToken ct) => await store.Reactivate(id, GetActor(ctx), ct) is { } r ? Results.Ok(r) : Results.NotFound()).RequireAuthorization("customers.write");
+// Owner 29 Dec 2026: admins delete a customer added by mistake, only with no payment history at all.
+app.MapPost("/api/customers/{id:int}/delete", async (int id, CustomerDeleteInput input, ICustomerStore store, HttpContext ctx, CancellationToken ct) =>
+    await store.Delete(id, input, GetActor(ctx), ct) ? Results.NoContent() : Results.NotFound()).RequireAuthorization("admin");
 app.MapPut("/api/customers/{id:int}/contact", async (int id, CustomerContactUpdate update, ICustomerStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateContact(id, update, GetActor(ctx), ct) is { } customer ? Results.Ok(customer) : Results.NotFound()).RequireAuthorization("customers.write");
 app.MapGet("/api/opening-balances/years", async (IOpeningBalanceStore store, CancellationToken ct) => Results.Ok(await store.Years(ct))).RequireAuthorization("opening-balances.read");
 // Estate filter choices, so opening-balance readers need no separate estates.read grant.
