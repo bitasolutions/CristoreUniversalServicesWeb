@@ -32,6 +32,9 @@ builder.Services.AddScoped<IApplicationStore>(sp => new SqlApplicationStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<ICustomerStore>(sp => new SqlCustomerStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
+// M34: Excel import (new-company onboarding).
+builder.Services.AddScoped<IImportStore>(sp => new SqlImportStore(
+    sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IOpeningBalanceStore>(sp => new SqlOpeningBalanceStore(
     sp.GetRequiredService<ITenantConnectionFactory>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IMoneyStore>(sp => new SqlMoneyStore(
@@ -252,6 +255,13 @@ app.MapPost("/api/users/{id:long}/reset-password", async (long id, UserPasswordR
 app.MapGet("/api/estates", async (IApplicationStore store, CancellationToken ct) => Results.Ok(await store.Estates(ct))).RequireAuthorization("estates.read");
 app.MapGet("/api/estates/{id:int}", async (int id, IApplicationStore store, CancellationToken ct) => await store.Estate(id, ct) is { } estate ? Results.Ok(estate) : Results.NotFound()).RequireAuthorization("estates.read");
 app.MapPost("/api/estates", async (EstateInput input, IApplicationStore store, HttpContext ctx, CancellationToken ct) => { var estate = await store.CreateEstate(input, GetActor(ctx), ct); return Results.Created($"/api/estates/{estate.Id}", estate); }).RequireAuthorization("estates.write");
+// M34: Excel import. Check never writes; save writes the whole file only when no row has an error.
+app.MapGet("/api/imports/estates/template", async (IImportStore store, CancellationToken ct) => Results.File(await store.EstatesTemplate(ct), XlsxWriter.ContentType, "estates-template.xlsx")).RequireAuthorization("estates.write");
+app.MapPost("/api/imports/estates/check", async (ImportFile file, IImportStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.Estates(file, false, GetActor(ctx), ct))).RequireAuthorization("estates.write");
+app.MapPost("/api/imports/estates/save", async (ImportFile file, IImportStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.Estates(file, true, GetActor(ctx), ct))).RequireAuthorization("estates.write");
+app.MapGet("/api/imports/customers/template", async (IImportStore store, CancellationToken ct) => Results.File(await store.CustomersTemplate(ct), XlsxWriter.ContentType, "customers-template.xlsx")).RequireAuthorization("customers.write");
+app.MapPost("/api/imports/customers/check", async (ImportFile file, IImportStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.Customers(file, false, GetActor(ctx), ct))).RequireAuthorization("customers.write");
+app.MapPost("/api/imports/customers/save", async (ImportFile file, IImportStore store, HttpContext ctx, CancellationToken ct) => Results.Ok(await store.Customers(file, true, GetActor(ctx), ct))).RequireAuthorization("customers.write");
 app.MapPut("/api/estates/{id:int}", async (int id, EstateUpdate update, IApplicationStore store, HttpContext ctx, CancellationToken ct) => await store.UpdateEstate(id, update, GetActor(ctx), ct) is { } estate ? Results.Ok(estate) : Results.NotFound()).RequireAuthorization("estates.write");
 app.MapGet("/api/customers", async (string? search, string? status, int? estateId, string? houseNo, int? skip, int? take, string? sort, bool? descending, bool? groupByEstate, string? pickupDay, ICustomerStore store, CancellationToken ct) => Results.Ok(await store.Customers(search, status, estateId, houseNo, skip ?? 0, take ?? 15, ct, sort, descending ?? false, groupByEstate ?? false, pickupDay))).RequireAuthorization("customers.read");
 app.MapGet("/api/customers/defaults", async (ICustomerStore store, CancellationToken ct) => Results.Ok(await store.Defaults(ct))).RequireAuthorization("customers.write");
