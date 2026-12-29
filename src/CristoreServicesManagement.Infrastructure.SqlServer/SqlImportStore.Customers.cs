@@ -45,11 +45,13 @@ public sealed partial class SqlImportStore
         var codes = (await c.QueryAsync<string>(new CommandDefinition("SELECT estate_no FROM dbo.estate WHERE ISNULL(estate_no,'')<>'' ORDER BY estate_no", cancellationToken: ct))).ToList();
         var (book, ws) = Template("Customers", CustomerHeaders, "Tel", "Second tel", "ID number", "House no.");
 
+        Example(ws, "EXAMPLE CUSTOMER " + ExampleMarker, "EXAMPLE CUSTOMER", "0712345678", null, null, "Cash", codes.FirstOrDefault() ?? "EX1", "A1", "Main Road",
+            "Monthly", 300, BusinessTime.Now(clock.GetUtcNow()).ToString("yyyy-MM-dd"), "January", null, 0, null, "Yes", "No", "Monday");
         var help = book.AddWorksheet("Instructions");
         help.Cell(1, 1).Value = "Column"; help.Cell(1, 2).Value = "How to fill it";
         help.Row(1).Style.Font.Bold = true;
         for (var i = 0; i < Instructions.Length; i++) { help.Cell(i + 2, 1).Value = Instructions[i].Column; help.Cell(i + 2, 2).Value = Instructions[i].Rule; }
-        help.Cell(Instructions.Length + 3, 1).Value = "Fill the Customers sheet from row 2. Check the file before saving; nothing is saved while any row has a problem.";
+        help.Cell(Instructions.Length + 3, 1).Value = "Fill the Customers sheet from row 3. Row 2 is an example: it is skipped while its name ends with " + ExampleMarker + "; delete it or overwrite it. Check the file before saving; nothing is saved while any row has a problem.";
         help.Column(1).Width = 22; help.Column(2).Width = 110;
 
         // Drop-down sources on a hidden sheet: Type, Payment period, months, pickup days, current estate codes.
@@ -81,7 +83,7 @@ public sealed partial class SqlImportStore
 
     /// <summary>Each row runs New customer (SqlCustomerStore.CreateIn) with the template defaults; Status is always Active.</summary>
     public Task<ImportResult> Customers(ImportFile file, bool save, Actor actor, CancellationToken ct) =>
-        Run(file, save, "Customers", CustomerHeaders, ["Name", "M-Pesa name", "Tel", "Type", "Estate"], async (c, tx) =>
+        Run(file, save, "Customers", CustomerHeaders, ["Name", "M-Pesa name", "Tel", "Type", "Estate"], "Name", async (c, tx) =>
         {
             var estates = (await c.QueryAsync<EstateRow>(new CommandDefinition(
                 "SELECT id AS Id, ISNULL(estate_no,'') AS Code, ISNULL(estate,'') AS Name, charges AS Charges FROM dbo.estate", transaction: tx, cancellationToken: ct))).ToList();

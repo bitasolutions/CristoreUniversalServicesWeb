@@ -15,7 +15,7 @@ const MAX_BYTES = 5 * 1024 * 1024;
         <li class="flex flex-wrap items-center gap-3">
           <span class="font-semibold">1. Template</span>
           <button type="button" class="secondary" [disabled]="busy() !== ''" (click)="download()">{{ busy() === 'template' ? 'Downloading…' : 'Download template' }}</button>
-          <span class="text-slate-600">Keep the headers; fill from row 2.</span>
+          <span class="text-slate-600">Keep the headers. Row 2 is a grey example that is skipped; fill from row 3.</span>
         </li>
         <li class="flex flex-wrap items-center gap-3">
           <label class="font-semibold" for="import-file">2. Filled file (.xlsx)</label>

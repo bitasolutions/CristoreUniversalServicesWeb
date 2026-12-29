@@ -202,4 +202,49 @@ public sealed class ImportTests(IsolatedTenantDatabases databases)
         var result = await M12.Read<ImportResult>(await client.PostAsJsonAsync("/api/imports/customers/check", file));
         Assert.Empty(result.Errors); Assert.Equal(1, result.Rows);
     }
+
+    [InternalSqlFact]
+    public async Task TemplateExampleRowIsSkippedWhenKept()
+    {
+        var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
+        foreach (var (kind, sheet) in new[] { ("estates", "Estates"), ("customers", "Customers") })
+        {
+            using var template = new XLWorkbook(await (await client.GetAsync($"/api/imports/{kind}/template")).Content.ReadAsStreamAsync());
+            var ws = template.Worksheet(sheet);
+            Assert.Contains("(ignored on import)", ws.Cell(2, sheet == "Estates" ? 2 : 1).GetString(), StringComparison.OrdinalIgnoreCase);
+            // Kept as downloaded (example row only): nothing to import, no errors.
+            using var stream = new MemoryStream(); template.SaveAs(stream);
+            var result = await M12.Read<ImportResult>(await client.PostAsJsonAsync($"/api/imports/{kind}/check", new ImportFile("t.xlsx", Convert.ToBase64String(stream.ToArray()))));
+            Assert.Equal((0, 0), (result.Rows, result.Errors.Count));
+        }
+
+        // The example row kept above a real row: only the real row is read.
+        var (_, code) = await NewEstate();
+        using var book = new XLWorkbook(await (await client.GetAsync("/api/imports/customers/template")).Content.ReadAsStreamAsync());
+        var sheet3 = book.Worksheet("Customers");
+        var row = Customer("import after example", Tel(), "Cash", code);
+        for (var c = 0; c < row.Length; c++) if (row[c] is { } v) sheet3.Cell(3, c + 1).Value = XLCellValue.FromObject(v);
+        using var s2 = new MemoryStream(); book.SaveAs(s2);
+        var mixed = await M12.Read<ImportResult>(await client.PostAsJsonAsync("/api/imports/customers/check", new ImportFile("t.xlsx", Convert.ToBase64String(s2.ToArray()))));
+        Assert.Equal((1, 0), (mixed.Rows, mixed.Errors.Count));
+    }
+
+    [InternalSqlFact]
+    public async Task TelInEveryKenyanFormIsSavedAs07()
+    {
+        var (host, client) = await M12.SignIn(databases); await using var _h = host; using var _c = client;
+        var (_, code) = await NewEstate();
+        string Eight() => Random.Shared.Next(10_000_000, 100_000_000).ToString();
+        var (a, b, c, d) = (Eight(), Eight(), Eight(), Eight());
+        var file = Book("Customers", CustomerHeader,
+            Customer("import plus", "+2547" + a, "Cash", code),
+            Customer("import 254 text", "2547" + b, "Cash", code),
+            Customer("import 254 number", 254_700_000_000L + long.Parse(c), "Cash", code),
+            Customer("import nine", "7" + d, "Cash", code));
+        var result = await M12.Read<ImportResult>(await client.PostAsJsonAsync("/api/imports/customers/save", file));
+        Assert.Empty(result.Errors); Assert.Equal(4, result.Saved);
+        await using var db = new SqlConnection(databases.TenantA);
+        foreach (var x in new[] { a, b, c, d })
+            Assert.Equal(1, await db.QuerySingleAsync<int>("SELECT COUNT(*) FROM dbo.customer WHERE contact1=@t", new { t = "07" + x }));
+    }
 }

@@ -18,6 +18,8 @@ public sealed partial class SqlImportStore(ITenantConnectionFactory connections,
 {
     public const int MaxBytes = 5 * 1024 * 1024;
     public const int MaxRows = 5000;
+    /// <summary>The template's example row (row 2) is skipped while its name still ends with this marker.</summary>
+    public const string ExampleMarker = "(ignored on import)";
 
     /// <summary>A cell that cannot be read as its column needs; Column names the template header.</summary>
     private sealed class CellException(string column, string message) : ArgumentException(message)
@@ -107,7 +109,7 @@ public sealed partial class SqlImportStore(ITenantConnectionFactory connections,
     /// savepoint per row. Validation errors (ArgumentException, ConcurrencyConflictException) are collected per row; anything else
     /// aborts the import. Commits only when <paramref name="save"/> and no row failed.
     /// </summary>
-    private async Task<ImportResult> Run(ImportFile file, bool save, string sheet, string[] headers, string[] required,
+    private async Task<ImportResult> Run(ImportFile file, bool save, string sheet, string[] headers, string[] required, string exampleHeader,
         Func<SqlConnection, DbTransaction, Task<Func<Row, Task>>> prepare, CancellationToken ct)
     {
         using var book = OpenBook(file);
@@ -123,7 +125,7 @@ public sealed partial class SqlImportStore(ITenantConnectionFactory connections,
         if (errors.Count > 0) return new(0, errors, 0);
 
         var last = ws.LastRowUsed()?.RowNumber() ?? 1;
-        var rows = Enumerable.Range(2, Math.Max(0, last - 1)).Select(n => new Row(ws, n, columns)).Where(r => !r.IsEmpty).ToList();
+        var rows = Enumerable.Range(2, Math.Max(0, last - 1)).Select(n => new Row(ws, n, columns)).Where(r => !r.IsEmpty && !IsExample(r, exampleHeader)).ToList();
         if (rows.Count > MaxRows) throw new ArgumentException($"The file has {rows.Count} rows; import at most {MaxRows} at a time.");
 
         await using var c = (SqlConnection)await connections.OpenAsync(ct);
@@ -146,6 +148,16 @@ public sealed partial class SqlImportStore(ITenantConnectionFactory connections,
         }
         await tx.RollbackAsync(ct);
         return new(rows.Count, errors, 0);
+    }
+
+    private static bool IsExample(Row row, string header) => row.Text(header)?.EndsWith(ExampleMarker, StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>Writes the greyed example row (row 2) of a template.</summary>
+    private static void Example(IXLWorksheet ws, params object?[] values)
+    {
+        for (var i = 0; i < values.Length; i++) if (values[i] is { } v) ws.Cell(2, i + 1).Value = XLCellValue.FromObject(v);
+        ws.Row(2).Style.Font.Italic = true;
+        ws.Row(2).Style.Font.FontColor = XLColor.Gray;
     }
 
     /// <summary>A template workbook: one data sheet with bold, frozen headers; <paramref name="textColumns"/> keep leading zeros.</summary>
