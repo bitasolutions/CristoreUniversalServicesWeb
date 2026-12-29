@@ -182,7 +182,9 @@ public sealed partial class SqlBillingStore(ITenantConnectionFactory connections
             var start = found ? 1 : BillingRules.StartingMonth(year, r.AccountDate);
             var bf = found ? BillingRules.NewBf(r.PrevStart ?? 1, r.PrevCharges ?? 0, r.PrevBf ?? 0, r.PrevReceived ?? 0) : 0;
             result.Add(new(r.Account, r.Name, r.EstateName, r.HouseNo ?? "", r.EstateId, r.Charges, start, false, found, r.PrevCharges, r.PrevBf, r.PrevReceived,
-                bf, Missing(r.Account, start), BillingRules.Flags(found, bf, r.PrevReceived ?? 0, false, (r.Paid12 ?? 0) <= 0)));
+                bf, Missing(r.Account, start), BillingRules.Flags(found, bf, r.PrevReceived ?? 0, false,
+                    // M33: customers registered less than 12 months ago have had no full year to pay in.
+                    (r.Paid12 ?? 0) <= 0 && r.AccountDate.Date <= today.Date.AddYears(-1))));
         }
         foreach (var r in existing)
         {

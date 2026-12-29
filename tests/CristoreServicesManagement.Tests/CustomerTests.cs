@@ -57,7 +57,8 @@ public sealed class CustomerTests(IsolatedTenantDatabases databases)
         var defaults = (await client.GetFromJsonAsync<CustomerDefaults>("/api/customers/defaults"))!;
         Assert.Equal("CA" + nextBefore, defaults.NextAccount);
 
-        var response = await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone(), name: "  jane doe ", opening: 1500.50m));
+        // M33: April is before the June account date, so this year is chosen explicitly (the default would be next year).
+        var response = await client.PostAsJsonAsync("/api/customers", Input(estate.Id, Phone(), name: "  jane doe ", opening: 1500.50m) with { FirstPaymentYear = Year });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var customer = (await response.Content.ReadFromJsonAsync<CustomerView>())!;
         Assert.Equal("CA" + nextBefore, customer.Account);

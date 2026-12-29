@@ -99,6 +99,7 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
         if (v.EstateId is null) throw new ArgumentException("Select an estate.");
         var now = Now();
         CustomerRules.AccountDateInCurrentYear(v.AccountDate, now);
+        var fpYear = CustomerRules.FirstPaymentYear(v.AccountDate, v.FirstPaymentMonth, input.FirstPaymentYear);
         var phones = CustomerRules.Phones(v.Contact1, v.Contact2);
         var idNo = SystemAccountRules.NormalizeIdNo(input.IdNo);
         await using var c = await Open(ct);
@@ -142,7 +143,18 @@ public sealed partial class SqlCustomerStore(ITenantConnectionFactory connection
 
         // Desktop MonthlyBilling, only for Cash + Monthly (2024+ branch; OpeningBalance/bf/CBalance come from an always-zero field).
         object? balance = null;
-        if (v.Category == "Cash" && v.PaymentPeriod == 1)
+        if (v.Category == "Cash" && v.PaymentPeriod == 1 && fpYear > now.Year)
+        {
+            // M33: first payment next year (e.g. registered December, first payment January): only that year's row,
+            // billing from the first payment month, nothing prepaid and no row for the registration year.
+            var start = Array.IndexOf(CustomerRules.Months, v.FirstPaymentMonth) + 1;
+            await c.ExecuteAsync(new CommandDefinition("""
+                INSERT dbo.balance(account,code,january,february,march,april,may,june,july,august,september,october,november,december,[year],estateid,charges,cbalance,openingbalance,bf,StartingMonth)
+                VALUES(@account,'',0,0,0,0,0,0,0,0,0,0,0,0,@year,@EstateId,@Charges,0,0,0,@start)
+                """, new { account = Ansi(account, 45), year = fpYear, v.EstateId, v.Charges, start }, tx, cancellationToken: ct));
+            balance = new { year = fpYear, startingMonth = start };
+        }
+        else if (v.Category == "Cash" && v.PaymentPeriod == 1)
         {
             await c.ExecuteAsync(new CommandDefinition("""
                 INSERT dbo.balance(account,code,january,february,march,april,may,june,july,august,september,october,november,december,[year],estateid,charges,cbalance)

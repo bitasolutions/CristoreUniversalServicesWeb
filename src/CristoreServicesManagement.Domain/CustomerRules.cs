@@ -27,6 +27,16 @@ public static class CustomerRules
         return Months[index is >= 2 and <= 12 ? index - 1 : 0];
     }
 
+    /// <summary>M33: the year of the first payment. A month before the account date's month means next year (December + January → January
+    /// next year); requested must be the account date's year or the next one.</summary>
+    public static int FirstPaymentYear(DateTime accountDate, string firstPaymentMonth, int? requested)
+    {
+        var year = accountDate.Year;
+        if (requested is { } r)
+            return r == year || r == year + 1 ? r : throw new ArgumentException($"First payment year must be {year} or {year + 1}.");
+        return Array.IndexOf(Months, firstPaymentMonth) + 1 < accountDate.Month ? year + 1 : year;
+    }
+
     /// <summary>Desktop CurrentNumber: estate code + RIGHT(start_no, 3).</summary>
     public static string HouseCode(string estateCode, int startNo)
     {
