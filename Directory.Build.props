@@ -5,4 +5,13 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
+  <!-- One version for the whole product (v3; the WinForms app was v2): version.json at the repo root, e.g. 3.0.0.0001.
+       InformationalVersion keeps the 4-digit build as written; Version/FileVersion use the numeric form (3.0.0.1). -->
+  <PropertyGroup>
+    <CristoreVersionJson>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)version.json'))</CristoreVersionJson>
+    <CristoreVersion>$([System.Text.RegularExpressions.Regex]::Match($(CristoreVersionJson), '"version"\s*:\s*"([0-9.]+)"').Groups[1].Value)</CristoreVersion>
+    <InformationalVersion>$(CristoreVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Version>$([System.Version]::Parse($(CristoreVersion)).ToString())</Version>
+  </PropertyGroup>
 </Project>

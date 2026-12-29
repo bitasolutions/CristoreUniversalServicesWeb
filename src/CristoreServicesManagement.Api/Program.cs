@@ -176,7 +176,7 @@ app.Use(async (ctx, next) =>
     if (ctx.User.Identity?.IsAuthenticated == true && ctx.User.HasClaim("must_change_password", "true") &&
         ctx.Request.Path.StartsWithSegments("/api") &&
         ctx.Request.Path != "/api/auth/me" && ctx.Request.Path != "/api/auth/csrf" &&
-        ctx.Request.Path != "/api/auth/change-password" && ctx.Request.Path != "/api/auth/logout")
+        ctx.Request.Path != "/api/auth/change-password" && ctx.Request.Path != "/api/auth/logout" && ctx.Request.Path != "/api/version")
     { await Results.Problem(statusCode: 403, title: "Change your password before continuing.").ExecuteAsync(ctx); return; }
     await next();
 });
@@ -196,6 +196,8 @@ app.Use(async (ctx, next) =>
 app.MapApplicationHealth();
 app.MapPaymentEndpoints();
 app.MapPlatform();
+// v3 version (version.json via Directory.Build.props), so the browser can tell when a newer build is deployed.
+app.MapGet("/api/version", () => Results.Ok(new { version = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Program).Assembly)?.InformationalVersion ?? "" })).AllowAnonymous();
 app.MapGet("/api/auth/csrf", (HttpContext ctx, IAntiforgery antiforgery) => Results.Ok(new { token = antiforgery.GetAndStoreTokens(ctx).RequestToken })).AllowAnonymous();
 app.MapPost("/api/auth/login", async (LoginRequest request, HttpContext ctx, IApplicationStore store, IPasswordHasher<UserRecord> hasher, ITenantContextResolver resolver, CancellationToken ct) =>
 {

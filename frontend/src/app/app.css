@@ -28,6 +28,10 @@
 .workspace-notice { display: flex; flex-shrink: 0; max-height: 30%; align-items: center; gap: 12px; overflow: auto; padding: 8px 16px; background: #fff5d7; color: #855a0e; font-size: 13px; }
 .workspace-notice span { min-width: 0; overflow-wrap: anywhere; }
 .workspace-notice button { margin-left: auto; flex-shrink: 0; }
+/* A newer build is ready: offered, never applied by itself. */
+.update-bar { display: flex; flex-shrink: 0; align-items: center; gap: 12px; padding: 6px 16px; background: #e8f1fb; color: #0f2a44; font-size: 13px; }
+.update-bar span { min-width: 0; overflow-wrap: anywhere; }
+.update-bar button { margin-left: auto; flex-shrink: 0; }
 .status-panel { display: flex; flex: 1; min-height: 0; flex-direction: column; align-items: center; gap: 16px; overflow: auto; padding: 32px 20px; text-align: center; }
 .status-panel > :first-child { margin-top: auto; }
 .status-panel > :last-child { margin-bottom: auto; }

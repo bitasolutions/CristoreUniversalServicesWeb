@@ -92,6 +92,7 @@
 .login-card-body form > label { margin-bottom: -8px; }
 .login-footer { flex-shrink: 0; padding: 16px 28px; border-top: 1px solid #eef1f5; }
 .login-note { flex-shrink: 0; font-size: 11px; color: #64748b; text-align: center; }
+.login-version { flex-shrink: 0; font-size: 11px; color: #64748b; text-align: center; }
 /* Company code kept from the last sign-in: locked, with an X that clears it after a confirm. */
 .locked-field { position: relative; }
 .locked-field.is-locked input { padding-right: 40px; background: #f1f5f9; color: #334155; cursor: default; }

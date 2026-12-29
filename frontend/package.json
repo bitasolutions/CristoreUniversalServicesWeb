@@ -10,7 +10,8 @@
     "build": "ng build",
     "prewatch": "syncfusion-license activate",
     "watch": "ng build --watch --configuration development",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "version:bump": "node tools/bump-version.mjs"
   },
   "private": true,
   "packageManager": "npm@10.9.0",
@@ -21,6 +22,7 @@
     "@angular/forms": "^22.3.0",
     "@angular/platform-browser": "^22.3.0",
     "@angular/router": "^22.3.0",
+    "@angular/service-worker": "^22.3.4",
     "@syncfusion/ej2-angular-grids": "~36.1.28",
     "@syncfusion/ej2-angular-navigations": "~36.1.28",
     "@syncfusion/ej2-angular-splitbuttons": "~36.1.28",

@@ -2,6 +2,7 @@ import { afterNextRender, Component, ElementRef, inject, signal, viewChild } fro
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { AuthService } from '../../core/auth.service';
 import { DialogService } from '../../shared/dialog.service';
+import { APP_VERSION } from '../../version';
 
 @Component({
   selector: 'app-login',
@@ -98,9 +99,12 @@ import { DialogService } from '../../shared/dialog.service';
       </footer>
     </section>
     <p class="login-note">Your company. Your secure workspace.</p>
+    <p class="login-version">Cristore Services v{{ version }}</p>
   `,
 })
 export class LoginComponent {
+  /** v3: version.json at the repo root. */
+  readonly version = APP_VERSION;
   readonly auth = inject(AuthService);
   readonly form = inject(FormBuilder).nonNullable.group({
     tenantCode: [

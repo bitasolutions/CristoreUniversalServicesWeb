@@ -64,11 +64,13 @@ const NAVIGATION: NavItem[] = [
     { label: 'Companies (all)', route: '/platform/companies', superadmin: true }] }
 ];
 
+import { PwaService } from './core/pwa.service';
 @Component({
   selector: 'app-root', imports: [RouterLink, RouterOutlet, AppBarComponent, MenuComponent, LoginComponent, DialogHostComponent, DialogComponent, IconComponent, PasswordDialogComponent],
   templateUrl: './app.html', styleUrl: './app.css'
 })
 export class App {
+  readonly pwa = inject(PwaService);
   readonly auth = inject(AuthService);
   /** Signs out after 5 minutes without use; its warning is drawn in app.html. */
   readonly idle = inject(IdleService);
@@ -202,7 +204,7 @@ export class App {
 
   showAccess(): void {
     const session = this.auth.session(); if (!session) return;
-    this.dialogs.showMessage('My account', `Company: ${session.tenant.name}\nCompany code: ${session.tenant.code}\nUsername: ${session.username}\nRole: ${session.role === 'admin' ? 'Admin' : 'User'}`);
+    this.dialogs.showMessage('My account', `Company: ${session.tenant.name}\nCompany code: ${session.tenant.code}\nUsername: ${session.username}\nRole: ${session.role === 'admin' ? 'Admin' : 'User'}\nVersion: ${this.pwa.version}`);
   }
   closeAccountMenu(menu: HTMLDetailsElement): void {
     menu.open = false;

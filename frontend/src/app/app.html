@@ -53,6 +53,12 @@
     }
   </ejs-appbar>
   @if (navigating()) { <div class="route-progress" role="progressbar" aria-label="Opening the screen"><span></span></div> }
+  @if (pwa.available() !== null) {
+    <div class="update-bar" role="status">
+      <span>{{ pwa.available() ? 'Version ' + pwa.available() + ' is available.' : 'A new version is available.' }} Save your work, then reload.</span>
+      <button type="button" class="primary" [disabled]="pwa.reloading()" (click)="pwa.reload()">{{ pwa.reloading() ? 'Reloading…' : 'Reload' }}</button>
+    </div>
+  }
   <main id="main-content" class="main-content" [attr.aria-busy]="navigating() ? 'true' : null">
     @if (auth.state() === 'checking') {
       <section class="status-panel" role="status">
