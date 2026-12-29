@@ -7,7 +7,7 @@ reactivate a tenant from the tenant panel." Owner chose **read-only** for an exp
 ## Goals
 - One licence per company: end date, charge (KES) and billing period in months, set per company. No packages or price list.
 - Expired (end date before today, EAT) = view only: the server refuses every change for that company.
-- Banner on every screen after sign-in: grey (active, closable), amber (5 days or fewer left), red (expired, view only).
+- Banner on every screen after sign-in: amber (5 days or fewer left), red (expired, view only). Owner 29 Dec 2026: nothing is shown while more than 5 days are left (the grey "active" bar was removed).
 - Peter renews/reactivates from Platform › Companies, with a renewal history.
 
 ## Non-goals / anti-goals
